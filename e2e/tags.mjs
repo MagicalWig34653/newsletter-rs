@@ -1097,6 +1097,8 @@ assert.equal(await p.getByText('Personen mit dem Tag „Shop-Eröffnung“', { e
 await bilder(p, 'send-audience-changed');
 await box('Shop-Eröffnung').check();
 await audienceIs('3 Personen', 'mit dem Tag „Shop-Eröffnung“', 10000);
+// The new choice is stored a moment later; a reload before that would bring the old one back.
+await p.getByText('Gespeichert', { exact: true }).first().waitFor();
 await p.reload();
 await h1(p, SUBJECT);
 await audienceIs('3 Personen', 'mit dem Tag „Shop-Eröffnung“');
