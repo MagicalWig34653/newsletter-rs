@@ -305,6 +305,8 @@ const SILENT_AFTER_DATA: u8 = 1;
 const REJECTS_LOGIN: u8 = 2;
 /// Takes the whole mail and then resets the connection.
 const DROPS_AFTER_DATA: u8 = 3;
+/// Decides by the recipient: `full…` is refused for now, `gone…` for good, `drop…` gets a reset after the data.
+const BY_RECIPIENT: u8 = 4;
 
 /// Fake outgoing server: its port, its behaviour (changeable) and the recipients of every mail it fully received.
 async fn fake_smtp(mode: u8) -> (u16, Arc<AtomicU8>, Arc<Mutex<Vec<String>>>) {
@@ -318,7 +320,7 @@ async fn fake_smtp(mode: u8) -> (u16, Arc<AtomicU8>, Arc<Mutex<Vec<String>>>) {
             let (socket, _) = listener.accept().await.unwrap();
             let (behaviour, received) = (behaviour.clone(), received.clone());
             // Closing then sends a reset instead of an orderly end.
-            if behaviour.load(SeqCst) == DROPS_AFTER_DATA {
+            if matches!(behaviour.load(SeqCst), DROPS_AFTER_DATA | BY_RECIPIENT) {
                 #[allow(deprecated)]
                 socket.set_linger(Some(std::time::Duration::ZERO)).ok();
             }
@@ -339,7 +341,14 @@ async fn fake_smtp(mode: u8) -> (u16, Arc<AtomicU8>, Arc<Mutex<Vec<String>>>) {
                         }
                     } else if upper.starts_with("RCPT") {
                         to = line.split(['<', '>']).nth(1).unwrap_or("").to_string();
-                        "250 ok\r\n"
+                        let refusing = behaviour.load(SeqCst) == BY_RECIPIENT;
+                        if refusing && to.starts_with("full") {
+                            "451 4.7.1 try again later\r\n"
+                        } else if refusing && to.starts_with("gone") {
+                            "550 5.1.1 user unknown\r\n"
+                        } else {
+                            "250 ok\r\n"
+                        }
                     } else if upper.starts_with("DATA") {
                         write.write_all(b"354 go\r\n").await.ok();
                         while let Ok(Some(l)) = lines.next_line().await {
@@ -351,7 +360,9 @@ async fn fake_smtp(mode: u8) -> (u16, Arc<AtomicU8>, Arc<Mutex<Vec<String>>>) {
                         if behaviour.load(SeqCst) == SILENT_AFTER_DATA {
                             std::future::pending::<()>().await;
                         }
-                        if behaviour.load(SeqCst) == DROPS_AFTER_DATA {
+                        let mode = behaviour.load(SeqCst);
+                        if mode == DROPS_AFTER_DATA || (mode == BY_RECIPIENT && to.starts_with("drop"))
+                        {
                             return;
                         }
                         "250 queued\r\n"
@@ -469,6 +480,144 @@ async fn a_connection_reset_after_the_mail_was_handed_over_sends_no_second_mail(
     assert_eq!((report.pending, report.failed.len()), (0, 1));
     let reason = newsletter::versand::grund_einfach(&report.failed[0].error);
     assert!(reason.contains("unklar"), "{reason}");
+}
+
+/// Card 8F648176: after an outage only the ones the send did not reach get it again.
+#[tokio::test]
+async fn only_the_unreached_get_a_finished_send_again() {
+    use newsletter::versand::{FailureGroup, resend_unreached};
+    let (port, mode, got) = fake_smtp(BY_RECIPIENT).await;
+    let st = testdb::fresh().await;
+    let m = server(&st, port).await;
+    sender(
+        &st,
+        &input("A", "post@a.example.test", m, DkimMode::Provider),
+    )
+    .await;
+    // The order matters: the broken connection pauses the server, so it comes last.
+    for n in ["ok", "full", "gone", "drop"] {
+        contact(&st, &format!("{n}@example.test")).await;
+    }
+    let id = draft(&st).await;
+    st.approve_campaign(id, t0()).await.unwrap();
+    let mailer = smtp_mailer();
+    for minutes in [0, 2, 20, 60, 100] {
+        run_at(&st, &mailer, minutes).await;
+    }
+    let groups = |r: &newsletter::versand::Report| {
+        let mut g: Vec<(String, FailureGroup)> = r
+            .failed
+            .iter()
+            .map(|f| (f.email.split('@').next().unwrap().to_string(), f.group))
+            .collect();
+        g.sort_by(|a, b| a.0.cmp(&b.0));
+        g
+    };
+    let report = st.report(id).await.unwrap();
+    assert_eq!(report.status, "done");
+    assert_eq!(
+        groups(&report),
+        [
+            ("drop".to_string(), FailureGroup::Unclear),
+            ("full".to_string(), FailureGroup::NotDelivered),
+            ("gone".to_string(), FailureGroup::Dead),
+        ]
+    );
+    let received = |name: &str| {
+        let address = format!("{name}@example.test");
+        got.lock().unwrap().iter().filter(|a| **a == address).count()
+    };
+
+    // The server still does not answer: nothing is queued.
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let nobody = closed.local_addr().unwrap().port();
+    drop(closed);
+    let set_port = |p: u16| {
+        sqlx::query("UPDATE mailserver SET port = ?, updated_at = CURRENT_TIMESTAMP(6) WHERE id = ?")
+            .bind(p)
+            .bind(m)
+            .execute(st.pool())
+    };
+    set_port(nobody).await.unwrap();
+    let refused = resend_unreached(&st, &mailer, id, false, t0() + chrono::Duration::minutes(110))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("Es wurde nichts gesendet"), "{refused}");
+    assert_eq!(st.report(id).await.unwrap().status, "done");
+    set_port(port).await.unwrap();
+
+    // Recovered: without the tick only the certainly not delivered one.
+    mode.store(WORKS, SeqCst);
+    let n = resend_unreached(&st, &mailer, id, false, t0() + chrono::Duration::minutes(120))
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+    // A second click finds a running send.
+    assert!(
+        resend_unreached(&st, &mailer, id, false, t0() + chrono::Duration::minutes(120))
+            .await
+            .is_err()
+    );
+    run_at(&st, &mailer, 121).await;
+    assert_eq!(
+        (received("ok"), received("full"), received("drop"), received("gone")),
+        (1, 1, 1, 0)
+    );
+    let report = st.report(id).await.unwrap();
+    assert_eq!((report.status.as_str(), report.sent), ("done", 2));
+
+    // With the tick the unclear one too; the dead address never.
+    let n = resend_unreached(&st, &mailer, id, true, t0() + chrono::Duration::minutes(130))
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+    run_at(&st, &mailer, 131).await;
+    assert_eq!(
+        (received("ok"), received("drop"), received("gone")),
+        (1, 2, 0)
+    );
+    let left = resend_unreached(&st, &mailer, id, true, t0() + chrono::Duration::minutes(140))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(left.contains("niemanden"), "{left}");
+}
+
+/// Sends from before the reason group was noted: only unmistakable texts count as certainly not delivered.
+#[tokio::test]
+async fn failures_of_old_sends_are_unclear_unless_the_text_leaves_no_doubt() {
+    use newsletter::versand::FailureGroup::{Dead, NotDelivered, Unclear};
+    let st = testdb::fresh().await;
+    let cases = [
+        ("SMTP: transient error (451): 4.7.1 later", NotDelivered),
+        ("SMTP: Connection error: Connection refused", NotDelivered),
+        ("SMTP: permanent error (550): 5.1.1 unknown", Dead),
+        ("SMTP: network error: reset", Unclear),
+        ("SMTP: response error: incomplete response", Unclear),
+        ("irgendetwas", Unclear),
+    ];
+    for i in 0..cases.len() {
+        contact(&st, &format!("p{i}@example.test")).await;
+    }
+    let id = draft(&st).await;
+    st.approve_campaign(id, t0()).await.unwrap();
+    for (i, (text, _)) in cases.iter().enumerate() {
+        sqlx::query(
+            "UPDATE deliveries d JOIN contacts c ON c.id = d.contact_id SET d.status = 'failed', d.last_error = ? \
+             WHERE c.email = ?",
+        )
+        .bind(text)
+        .bind(format!("p{i}@example.test"))
+        .execute(st.pool())
+        .await
+        .unwrap();
+    }
+    let report = st.report(id).await.unwrap();
+    for (f, (text, group)) in report.failed.iter().zip(cases) {
+        assert_eq!(f.group, group, "{text}");
+    }
+    assert_eq!(report.failed.len(), cases.len());
 }
 
 #[tokio::test]
