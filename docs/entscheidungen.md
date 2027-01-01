@@ -5262,3 +5262,12 @@ of both.
   auch für „Personen verwalten“ in einem einzelnen Newsletter nur mit `block: true`. Ohne das ändert sich nichts und die
   Antwort nennt die Folge; danach nennt sie die Sperre. **Grund:** Die Oberfläche sagt die Folge im Dialog, der Assistent
   hat keinen. Damit erfährt diese Person, dass es der letzte Newsletter war; die Oberfläche zeigt das danach ebenso.
+
+## 2027-01-01 – Recipient rows on the phone, picture only (card D69A42C9)
+
+- **Proposal, not built:** `docs/konzept/recipient-row-mockups.mjs` draws the phone list today beside the proposal. The
+  mark of the chosen newsletter stays only where it says more than the status symbol; a waiting row says „wartet auf
+  Bestätigung“ beside the symbol; origin and date 14 px. The overview charts stay (Lino: no). **Reason:** Lino asked for
+  a picture first (question CC4AB3A9).
+- **Open:** „wartet auf Bestätigung“ differs from the one word „unbestätigt“ (card A4AC80AD above, which stays in force
+  until Lino decides on the picture).
