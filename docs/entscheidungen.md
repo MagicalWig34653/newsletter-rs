@@ -4604,6 +4604,16 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
   (aus der Liste nur über einen zweiten Newsletter und „Entfernen“ beim ersten). Ein Rückweg auf 0.28.0 oder älter trägt
   wie bisher nach.
 
+
+## 2026-12-25 – Update von alten Ständen: Rollennamen und Vorprüfung (Karte 0D38D658)
+
+- **Entscheidung:** Ob zwei Rollennamen gleich sind, entscheidet bei der Umstellung die Datenbank, nicht das Programm.
+  Gleich für die Datenbank und gleiche Rechte: eine Rolle; andere Rechte: Zusatz wie bisher. **Grund:** Der
+  Eindeutigkeitsschlüssel unterscheidet weder Akzente noch „ß“/„ss“; das Update brach sonst jedes Mal ab.
+- **Entscheidung:** Solange Migration 0062 noch aussteht, zählt die Vorprüfung bestätigte Tag-Anmeldungen nicht als
+  „nur vorgemerkt“ (dieselbe Bedingung wie 0062). **Grund:** Die Vorprüfung läuft vor den Migrationen und lehnte
+  Updates von 0.20.0 oder älter ab, obwohl 0062 diese Personen zu Abonnenten macht (Entscheidung vom 21.12.).
+
 ## 2026-12-25 – Vorlagen-Werkzeuge nehmen `newsletter`; geprüfte Rechte-Fälle (Karte DD214C80)
 
 - **Entscheidung:** `template_save`, `template_list`, `template_rename`, `template_delete` und
@@ -5206,3 +5216,18 @@ of both.
   certainly did not arrive, unclear ones only after an explicit tick (empty by default), dead addresses never.
   **Reason:** the order („ausgenommen oder vorher gefragt“); the automatic rule „unclear is not retried“ stays.
 - **Open:** Lino decides whether the tick for unclear ones exists at all.
+
+## 2026-12-25 – Gleichstand bei Personen und beim CSV-Export (Karte DD214C80)
+
+- **Entscheidung:** Die Personen-Werkzeuge (`people`, `person`, `person_edit`, `person_create`, `person_access`,
+  `person_newsletters`) gelten auch für „Personen verwalten“ in einem einzelnen Newsletter, mit dem Chat-Recht wie
+  bisher. Sie nutzen die Prüfungen der Verwaltung: nur Personen dieses Newsletters (andere Adressen: „gibt es nicht“),
+  keine höheren Rechte, keine Personen mit weiteren Newslettern, „Alle Newsletter verwalten“, Hinzufügen und
+  Gruppenrollen nur für die Installation. **Grund:** Jede Funktion gibt es für Menschen und für Agenten.
+- **Entscheidung:** Der Assistent verlangt keine erneute Passkey-Bestätigung, auch nicht für den CSV-Export
+  (`interessenten`) und die Personen-Werkzeuge. **Grund:** Ein Werkzeugaufruf kann keinen Passkey zeigen; die
+  Zustimmung beim Verbinden (OAuth) steht dafür, die Rechte werden bei jedem Aufruf geprüft, der Export steht im
+  Protokoll, und `contacts` zeigt dieselben Adressen ohnehin seitenweise.
+- **Ergänzung 2027-01-01:** Die inzwischen auf `main` dazugekommenen Filter von `people` (Suche, Stand, Rollen) laufen
+  für diese Personen nur über den gewählten eigenen Newsletter; `statistics_level` in `person_edit` gilt mit den
+  Grenzen der Verwaltung. **Grund:** Sonst nennt ein Filter Personen fremder Newsletter.

@@ -647,6 +647,7 @@ pub async fn remove_from_customer(
     st: &Store,
     id: u64,
     actor: Option<u64>,
+    way: &str,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
     if actor == Some(id) {
@@ -667,11 +668,11 @@ pub async fn remove_from_customer(
     let name = st.customer().await?.name;
     require_no_group_access(st, id, st.mandant()).await?;
     if others > 0 {
-        return crate::people::remove(st, st.mandant(), &name, id, actor, "web", now).await;
+        return crate::people::remove(st, st.mandant(), &name, id, actor, way, now).await;
     }
     check_person_of(st, actor, id).await?;
     let reason = format!("Letzter Newsletter entfernt: {name}");
-    match sperren_als(st, id, actor, ("web", &reason), now).await {
+    match sperren_als(st, id, actor, (way, &reason), now).await {
         // Already locked.
         Ok(()) | Err(StoreError::NotFound) => {}
         Err(e) => return Err(e),

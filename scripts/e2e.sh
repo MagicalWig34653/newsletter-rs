@@ -386,7 +386,7 @@ access_browser() {
   echo "Browser E2E: access by role …"
   if [[ -n "${APP_PID:-}" ]]; then kill "$APP_PID" 2>/dev/null || true; wait "$APP_PID" 2>/dev/null || true; APP_PID=""; fi
   neue_db "$DB_CONTAINER" "${E2E_BROWSER_DB_ACCESS:-browser_access}"
-  APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/access.log"
+  APP_SMTP_FROM='' app_start "$ROOT/target/debug/newsletter" "$TMP/access.log" -- --mcp-http
   ACCESS_ADMIN=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email chef@example.test --name "Clara Chef")
   ACCESS_MEMBER=$(app_befehl "$ROOT/target/debug/newsletter" benutzer anlegen --email noah.neu@example.test --name "Noah Neu")
   BASE=$BASE SMTP_ADDR=$E2E_SMTP_ADDR ADMIN_LINK=$ACCESS_ADMIN MEMBER_LINK=$ACCESS_MEMBER \
