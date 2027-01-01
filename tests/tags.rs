@@ -6065,3 +6065,24 @@ async fn blocked_address_is_not_stored_again() {
         0
     );
 }
+
+/// Card A4AC80AD: the assistant names a state like the recipient list does.
+#[tokio::test]
+async fn assistant_names_an_unconfirmed_address_like_the_recipient_list() {
+    let e = env().await;
+    e.post(
+        None,
+        "/api/subscribe",
+        json!({"email": "open@example.test", "einwilligung": true, "website": "", "quelle": ""}),
+    )
+    .await
+    .ok();
+    let (err, _, text) = e
+        .mcp(None, "contact", json!({"email": "open@example.test"}))
+        .await;
+    assert!(!err, "{text}");
+    assert!(
+        text.starts_with("open@example.test · unbestätigt\n"),
+        "{text}"
+    );
+}

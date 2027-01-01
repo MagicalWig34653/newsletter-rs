@@ -3068,7 +3068,7 @@ fn confirmation_prompt(
             crate::store::STATUS_OHNE => "Diese Adresse ist bisher nur vorgemerkt. Newsletter gehen erst nach \
                  der Bestätigung an sie."
                 .to_string(),
-            _ => "Die Adresse steht schon in der Liste, ist aber noch nicht bestätigt. Newsletter gehen erst nach \
+            _ => "Die Adresse steht schon in der Liste, ist aber noch unbestätigt. Newsletter gehen erst nach \
                  der Bestätigung an sie."
                 .to_string(),
         },

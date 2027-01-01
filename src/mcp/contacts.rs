@@ -1,5 +1,6 @@
 use super::tags::{fehler as tag_error, umfang};
 use super::{Ergebnis, Server, zeit_de};
+use crate::status_words::{status_word, word};
 use crate::{
     abos::{AddPlan, Newsletter, NoMail},
     customer::Customer,
@@ -44,7 +45,8 @@ impl Server {
         let tags = self.store.tags_von(&[id]).await.map_err(tag_error)?;
         let tags: Vec<Value> = tags.get(&id).cloned().unwrap_or_default();
         let tag_names: Vec<&str> = tags.iter().filter_map(|t| t["name"].as_str()).collect();
-        let mut lines = vec![format!("{} · {}", person.email, person.status)];
+        let state = status_word(&person.status).unwrap_or(&person.status);
+        let mut lines = vec![format!("{} · {state}", person.email)];
         lines.push(if tag_names.is_empty() {
             "Tags: keine".to_string()
         } else {
@@ -103,12 +105,7 @@ impl Server {
             lines.push(format!("Zugestimmt zu: {w}"));
         }
         for x in &subscriptions {
-            let state = match x.status.as_str() {
-                "subscribed" => "angemeldet",
-                "unsubscribed" => "abgemeldet",
-                "pending" => "noch nicht bestätigt",
-                _ => "nur vorgemerkt",
-            };
+            let state = status_word(&x.status).unwrap_or_else(|| word("none"));
             let since = x.unsubscribed_at.or(x.confirmed_at).or(x.signed_up_at);
             let since = since.map_or_else(String::new, |t| format!(" ({})", zeit_de(t)));
             lines.push(format!("{}: {state}{since}", x.newsletter));
@@ -707,7 +704,7 @@ pub(super) fn address_tools() -> Vec<Value> {
         json!({
             "name":"contact_add","title":"Empfänger hinzufügen",
             "description":"Trägt eine Adresse ein, wie „Empfänger hinzufügen“ in der Verwaltung: Sie bekommt immer eine Bestätigungs-Mail und ist erst nach dem Klick darauf angemeldet; ohne Bestätigung geht es nicht. Schon Bestätigte bekommen keine Mail. Wartet eine Adresse noch auf die Bestätigung, schickt derselbe Aufruf die Bestätigungs-Mail erneut (höchstens alle 15 Minuten, 5 in 24 Stunden; bei mehreren Newslettern den nennen, auf den sie wartet). Nur auf ausdrücklichen Wunsch und nur mit einer Adresse, die die Person selbst nennt.",
-            "inputSchema":{"type":"object","properties":{"newsletter":newsletter.clone(),"email":{"type":"string","description":"Neue oder noch nicht bestätigte Adresse"},"unblock":unblock.clone()},"required":["email"]},
+            "inputSchema":{"type":"object","properties":{"newsletter":newsletter.clone(),"email":{"type":"string","description":"Neue oder unbestätigte Adresse"},"unblock":unblock.clone()},"required":["email"]},
             "annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":true}
         }),
         json!({

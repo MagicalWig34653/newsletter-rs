@@ -651,7 +651,7 @@ await p.getByText('Zuerst eine Datei wählen.').waitFor();
 await p.getByText('Stattdessen einzelne CSV-Dateien wählen').click();
 await p.getByLabel('Angemeldete', { exact: true }).setInputFiles(`${FIXTURES}angemeldet.csv`);
 await p.getByLabel('Abgemeldete', { exact: true }).setInputFiles(`${FIXTURES}abgemeldet.csv`);
-await p.getByLabel('Nicht mehr erreichbare', { exact: true }).setInputFiles(`${FIXTURES}bereinigt.csv`);
+await p.getByLabel('Dauerhaft ausgeschlossene', { exact: true }).setInputFiles(`${FIXTURES}bereinigt.csv`);
 // German file picker with the chosen name.
 await p.getByText('bereinigt.csv').waitFor();
 assert.ok(await p.getByRole('button', { name: 'Import ausführen' }).isDisabled(), 'erst nach Probelauf');
@@ -693,7 +693,7 @@ await p.getByRole('button', { name: 'Probelauf' }).click();
 await p.getByText('Probelauf: Es wurde nichts gespeichert.').waitFor();
 assert.equal(await p.getByTestId('import-neu').innerText(), '5');
 // Per status without expanding: in the files, new, changed.
-for (const zeile of ['Angemeldet 3 3 0', 'Abgemeldet 1 1 0', 'Nicht mehr erreichbar 1 1 0']) {
+for (const zeile of ['Angemeldet 3 3 0', 'Abgemeldet 1 1 0', 'Dauerhaft ausgeschlossen 1 1 0']) {
   await p.getByRole('row', { name: zeile }).waitFor({ timeout: 5000 });
 }
 assert.match(await p.getByTestId('import-ohne-bestaetigung').innerText(), /^1 /);
