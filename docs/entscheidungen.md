@@ -5144,6 +5144,14 @@ of both.
   The click-through report is now `test-report-ui-check`. **Reason:** the Actions storage was full.
 - **Decision:** an upload no later job downloads never turns a run red (`continue-on-error`).
 
+## 2027-01-01 – A late AI answer belongs to its closed window (card DB4F2490)
+
+- **Decision:** closing „KI-Hilfe“ (or asking anew) discards the answer still on its way, including its error and its
+  preview; the same `round` counter as in „In Bausteine umwandeln“. The request itself is not cancelled and still
+  counts towards the daily limit, and the shown count follows it. What was typed into the window stays.
+  **Reason:** a proposal for the whole mail appeared as „only this part“ in the reopened window, and „Übernehmen“
+  replaced everything. The server has already asked Claude, so the use is real.
+
 ## 2027-01-01 – A send time skipped by summer time is explained (card CC2CC8EC)
 
 - **Decision:** `parse_send_time` still refuses the skipped hour; it is not moved to 3:00. The administration and the
