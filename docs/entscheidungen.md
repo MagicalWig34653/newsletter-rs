@@ -4059,3 +4059,15 @@ Secrets:
   `mailserver.verwalten` hat, sieht, prüft und weist zu; Zugangsdaten bleiben verborgen, 20./21.12.), Rollen gelten
   für die Installation und ihre Namen sind sichtbar (22.12.), das Aussehen der Verwaltung liest jede Anmeldung.
   **Grund:** frühere Entscheidungen; keine Daten eines anderen Newsletters.
+
+## 2026-12-25 – Gleichstand bei Personen und beim CSV-Export (Karte DD214C80)
+
+- **Entscheidung:** Die Personen-Werkzeuge (`people`, `person`, `person_edit`, `person_create`, `person_access`,
+  `person_newsletters`) gelten auch für „Personen verwalten“ in einem einzelnen Newsletter, mit dem Chat-Recht wie
+  bisher. Sie nutzen die Prüfungen der Verwaltung: nur Personen dieses Newsletters (andere Adressen: „gibt es nicht“),
+  keine höheren Rechte, keine Personen mit weiteren Newslettern, „Alle Newsletter verwalten“, Hinzufügen und
+  Gruppenrollen nur für die Installation. **Grund:** Jede Funktion gibt es für Menschen und für Agenten.
+- **Entscheidung:** Der Assistent verlangt keine erneute Passkey-Bestätigung, auch nicht für den CSV-Export
+  (`interessenten`) und die Personen-Werkzeuge. **Grund:** Ein Werkzeugaufruf kann keinen Passkey zeigen; die
+  Zustimmung beim Verbinden (OAuth) steht dafür, die Rechte werden bei jedem Aufruf geprüft, der Export steht im
+  Protokoll, und `contacts` zeigt dieselben Adressen ohnehin seitenweise.

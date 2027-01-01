@@ -5,6 +5,12 @@ vor jedem Update; sie liegt im Abbild unter `/usr/share/newsletter/CHANGELOG.md`
 
 ## [Unveröffentlicht]
 
+### Personen im Assistenten auch für einen einzelnen Newsletter
+- Wer bei einem Newsletter „Personen verwalten“ darf, kann das jetzt auch im Assistenten: die Personen dieses
+  Newsletters ansehen, anlegen, sperren, entsperren, einladen, abmelden, Rollen ändern und entfernen. Es gelten
+  dieselben Grenzen wie in der Verwaltung; Personen anderer Newsletter gibt es dort nicht.
+- Die Vorlagen-Werkzeuge des Assistenten nehmen jetzt die Angabe des Newsletters an.
+
 ### Update von älteren Ständen
 - Das Update von 0.22.0 oder älter bricht nicht mehr ab, wenn sich die Namen zweier Rechtegruppen verschiedener
   Newsletter nur in Akzenten, „ß“/„ss“ oder einem Leerzeichen am Ende unterscheiden („Büro“ und „Buro“). Die Rechte

@@ -14,9 +14,11 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "people",
             "title": "List people and their newsletters",
-            "description": "All people with access to the administration, per person the newsletters and roles. Only for \
-                            people who manage all newsletters.",
-            "inputSchema": {"type": "object", "properties": {}},
+            "description": "All people with access to the administration, per person the newsletters and roles. Who manages \
+                            people at one newsletter gets the people and roles of that one.",
+            "inputSchema": {"type": "object", "properties": {
+                "newsletter": {"type": "string", "description": "Name of the newsletter, for who manages people at more than one but not all"}
+            }},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }),
         json!({
@@ -26,7 +28,8 @@ pub(super) fn tools() -> Vec<Value> {
                             unlocks the access; group_roles sets their roles for all newsletters of a newsletter \
                             group, also ones added later (empty roles take it away). Removing the last newsletter blocks the access: only with block: true and \
                             only after the user explicitly confirmed that. A newly added person gets a hint mail. To \
-                            move a person to another newsletter use assign_to_newsletter. Only on explicit request.",
+                            move a person to another newsletter use assign_to_newsletter. Who manages people at one newsletter \
+                            may use roles, remove and unlock there. Only on explicit request.",
             "inputSchema": {"type": "object", "properties": {
                 "email": {"type": "string", "description": "Sign-in address of the person (see people)"},
                 "action": {"type": "string", "enum": ["add", "roles", "group_roles", "remove", "unlock"]},
@@ -144,16 +147,29 @@ impl Server {
     }
 
     pub(super) async fn people(&self, user: Option<u64>) -> Ergebnis {
-        self.only_superadmin(user).await?;
-        let ids: Vec<u64> = sqlx::query_scalar("SELECT id FROM users ORDER BY name, id")
-            .fetch_all(self.store.pool())
-            .await
-            .map_err(|e| e.to_string())?;
+        let limit = self.people_limit(user).await;
+        let ids: Vec<u64> = match limit {
+            // The list of the administration.
+            Some(_) => crate::benutzer::liste(&self.store)
+                .await
+                .map_err(message)?
+                .into_iter()
+                .map(|b| b.id)
+                .collect(),
+            None => sqlx::query_scalar("SELECT id FROM users ORDER BY name, id")
+                .fetch_all(self.store.pool())
+                .await
+                .map_err(|e| e.to_string())?,
+        };
         let mut data = Vec::new();
         let mut lines = Vec::new();
         for id in ids {
             let p = people::overview(&self.store, id).await.map_err(message)?;
-            let member: Vec<_> = p.customers.iter().filter(|k| k.member).collect();
+            let member: Vec<_> = p
+                .customers
+                .iter()
+                .filter(|k| k.member && limit.is_none_or(|own| k.id == own))
+                .collect();
             let names: Vec<String> = member
                 .iter()
                 .map(|k| {
@@ -185,12 +201,26 @@ impl Server {
                     .collect::<Vec<_>>(),
             }));
         }
-        Ok((lines.join("\n"), json!({"people": data})))
+        let mut answer = json!({"people": data});
+        if limit.is_some() {
+            // What the administration offers when roles are chosen.
+            let roles: Vec<String> = crate::benutzer::roles(&self.store)
+                .await
+                .map_err(message)?
+                .into_iter()
+                .map(|r| r.name)
+                .collect();
+            lines.push(format!("Rollen: {}", roles.join(", ")));
+            answer["roles"] = json!(roles);
+        }
+        Ok((lines.join("\n"), answer))
     }
 
     pub(super) async fn person_newsletters(&self, a: &Value, user: Option<u64>) -> Ergebnis {
-        self.only_superadmin(user).await?;
         let email = text(a, "email")?.trim();
+        if self.people_limit(user).await.is_some() {
+            return self.own_person_newsletter(a, email, user).await;
+        }
         let id = self.user_by_email(email).await?;
         let customers = crate::customer::active(&self.store)
             .await
@@ -241,6 +271,30 @@ impl Server {
             },
         };
         Ok((answer, json!({"email": email})))
+    }
+
+    /// Who manages people at one newsletter: what the buttons of the administration do there, and no more.
+    async fn own_person_newsletter(&self, a: &Value, email: &str, user: Option<u64>) -> Ergebnis {
+        let id = self.person_id(email, Some(self.store.mandant())).await?;
+        let now = chrono::Utc::now();
+        match text(a, "action")? {
+            "roles" => {
+                let roles = strings(a, "roles");
+                let roles: Vec<&str> = roles.iter().map(String::as_str).collect();
+                crate::benutzer::set_person_roles_as(&self.store, id, &roles, user, "mcp", now)
+                    .await
+            }
+            "remove" => {
+                crate::benutzer::remove_from_customer(&self.store, id, user, "mcp", now).await
+            }
+            "unlock" => crate::benutzer::entsperren_als(&self.store, id, user, "mcp", now).await,
+            "add" | "group_roles" => {
+                return Err(self.only_superadmin(user).await.err().unwrap_or_default());
+            }
+            _ => return Err("Diese Aktion gibt es nicht.".into()),
+        }
+        .map_err(message)?;
+        Ok(("Gespeichert.".into(), json!({"email": email})))
     }
 
     /// Ids of the objects named by `names` at the customer `source`.

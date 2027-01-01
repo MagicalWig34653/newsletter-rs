@@ -2528,9 +2528,8 @@ async fn refused_role_save_changes_nothing() {
 async fn assistant_manages_people_of_the_own_newsletter_only() {
     let e = Env::neu().await;
     let n2 = second_newsletter(&e).await;
-    let (first, first_key) = newsletter_name(&e, 1).await;
-    let own_only =
-        format!("Diesen Newsletter gibt es für dich nicht. Zur Wahl: {first} ({first_key}).");
+    let (first, _) = newsletter_name(&e, 1).await;
+    let own_only = format!("Diesen Newsletter gibt es für dich nicht. Zur Wahl: {first}.");
     e.role(
         "Personenpflege",
         &[
@@ -2543,9 +2542,13 @@ async fn assistant_manages_people_of_the_own_newsletter_only() {
     .await;
     e.role("Leser", &["versand.lesen"]).await;
     e.role("Kontaktpflege", &["kontakte.loeschen"]).await;
-    // The first person of an installation manages all newsletters.
     let chief = e.person("chief@example.test", &["Leser"]).await;
     let manager = e.person("manager@example.test", &["Personenpflege"]).await;
+    sqlx::query("UPDATE users SET superadmin = 1 WHERE id = ?")
+        .bind(chief.id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
     // Without an actor somebody who manages people also manages all newsletters; this person does not.
     sqlx::query("UPDATE users SET superadmin = 0 WHERE id = ?")
         .bind(manager.id)
@@ -2554,6 +2557,7 @@ async fn assistant_manages_people_of_the_own_newsletter_only() {
         .unwrap();
     let own = e.person("own@example.test", &["Leser"]).await;
     let reader = e.person("reader@example.test", &["Leser"]).await;
+    e.person("stronger@example.test", &["Kontaktpflege"]).await;
     let other = e.st.fuer(n2);
     let (foreign, _) = benutzer::anlegen(
         &other,
@@ -2673,12 +2677,28 @@ async fn assistant_manages_people_of_the_own_newsletter_only() {
             "person_access",
             json!({"email": "chief@example.test", "action": "lock"}),
         ),
+        (
+            "person_access",
+            json!({"email": "stronger@example.test", "action": "lock"}),
+        ),
+        (
+            "person_access",
+            json!({"email": "stronger@example.test", "action": "sign_out_everywhere"}),
+        ),
+        (
+            "person_access",
+            json!({"email": "stronger@example.test", "action": "send_setup_link"}),
+        ),
+        (
+            "person_access",
+            json!({"email": "stronger@example.test", "action": "reset_access"}),
+        ),
     ] {
         let (f, t) = werkzeug(&e, &manager, tool, args.clone()).await;
         assert!(f, "{tool} {args}: {t}");
     }
     assert!(!state(own.id).await.3);
-    assert!(!state(chief.id).await.2);
+    assert!(!state(chief.id).await.2 && state(chief.id).await.3);
     assert!(!state(both.id).await.2);
 
     // Allowed, as in the administration.
