@@ -5191,3 +5191,10 @@ of both.
   deleted. **Reason:** nothing imports or calls them; updates are checked by `scripts/update-probe.sh`.
 - **Old reports stay unchanged:** `docs/abnahme/update-0.*-auf-1.0.0.md` still name the script; it is in the git history
   (last in commit `95350064`).
+
+## 2027-01-01 – Resend to the unreached only, concept (card 8F648176)
+
+- **Proposal, not built:** `docs/konzept/resend-unreached.md`. Same send and same report; preselected only what
+  certainly did not arrive, unclear ones only after an explicit tick (empty by default), dead addresses never.
+  **Reason:** the order („ausgenommen oder vorher gefragt“); the automatic rule „unclear is not retried“ stays.
+- **Open:** Lino decides whether the tick for unclear ones exists at all.
