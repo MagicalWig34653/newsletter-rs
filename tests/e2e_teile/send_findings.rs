@@ -206,6 +206,17 @@ async fn sf_refused_server_creation_and_spf_value_with_plus_all() {
         )
         .await;
     assert_eq!(s, 200, "{r}");
+    // „Antworten gehen an“ of a sender goes through the same check: replies to a forgotten dot are lost.
+    let (status, refused) = app
+        .v_post(
+            &chef,
+            "senders",
+            json!({"name": "Beispielpraxis", "address": "post@spf.example.test", "reply_to": "info@praxisde",
+                "mail_server": r["id"], "dkim_mode": "provider"}),
+        )
+        .await;
+    assert_ne!(status, 200, "{refused}");
+    assert!(refused.to_string().contains("Antworten gehen an"), "{refused}");
     let (s, created) = app
         .v_post(
             &chef,
