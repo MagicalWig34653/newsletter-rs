@@ -303,6 +303,8 @@ const WORKS: u8 = 0;
 /// Takes the whole mail and never answers.
 const SILENT_AFTER_DATA: u8 = 1;
 const REJECTS_LOGIN: u8 = 2;
+/// Takes the whole mail and then resets the connection.
+const DROPS_AFTER_DATA: u8 = 3;
 
 /// Fake outgoing server: its port, its behaviour (changeable) and the recipients of every mail it fully received.
 async fn fake_smtp(mode: u8) -> (u16, Arc<AtomicU8>, Arc<Mutex<Vec<String>>>) {
@@ -315,6 +317,11 @@ async fn fake_smtp(mode: u8) -> (u16, Arc<AtomicU8>, Arc<Mutex<Vec<String>>>) {
         loop {
             let (socket, _) = listener.accept().await.unwrap();
             let (behaviour, received) = (behaviour.clone(), received.clone());
+            // Closing then sends a reset instead of an orderly end.
+            if behaviour.load(SeqCst) == DROPS_AFTER_DATA {
+                #[allow(deprecated)]
+                socket.set_linger(Some(std::time::Duration::ZERO)).ok();
+            }
             tokio::spawn(async move {
                 let (read, mut write) = socket.into_split();
                 let mut lines = BufReader::new(read).lines();
@@ -343,6 +350,9 @@ async fn fake_smtp(mode: u8) -> (u16, Arc<AtomicU8>, Arc<Mutex<Vec<String>>>) {
                         received.lock().unwrap().push(to.clone());
                         if behaviour.load(SeqCst) == SILENT_AFTER_DATA {
                             std::future::pending::<()>().await;
+                        }
+                        if behaviour.load(SeqCst) == DROPS_AFTER_DATA {
+                            return;
                         }
                         "250 queued\r\n"
                     } else if upper.starts_with("QUIT") {
@@ -433,6 +443,32 @@ async fn a_silent_mail_server_does_not_hold_up_the_send_loop() {
         report.failed[0].error
     );
     assert_eq!(*working_got.lock().unwrap(), ["drei@example.test"]);
+}
+
+/// Card 043186DB: the mail may well have arrived, so the program must not send it again by itself.
+#[tokio::test]
+async fn a_connection_reset_after_the_mail_was_handed_over_sends_no_second_mail() {
+    let (port, _, got) = fake_smtp(DROPS_AFTER_DATA).await;
+    let st = testdb::fresh().await;
+    let m = server(&st, port).await;
+    sender(
+        &st,
+        &input("A", "post@a.example.test", m, DkimMode::Provider),
+    )
+    .await;
+    contact(&st, "leser@example.test").await;
+    let id = draft(&st).await;
+    st.approve_campaign(id, t0()).await.unwrap();
+
+    let mailer = smtp_mailer();
+    for minutes in [0, 3, 10, 45, 80] {
+        run_at(&st, &mailer, minutes).await;
+    }
+    assert_eq!(got.lock().unwrap().len(), 1, "no second mail");
+    let report = st.report(id).await.unwrap();
+    assert_eq!((report.pending, report.failed.len()), (0, 1));
+    let reason = newsletter::versand::grund_einfach(&report.failed[0].error);
+    assert!(reason.contains("unklar"), "{reason}");
 }
 
 #[tokio::test]
