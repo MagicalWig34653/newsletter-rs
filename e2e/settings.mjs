@@ -501,7 +501,7 @@ await yes.waitFor({ state: 'hidden' });
 // The page while the numbers load, and when they do not come.
 let showNumbers;
 const wait = new Promise((done) => { showNumbers = done; });
-await p.route('**/admin/api/deletion-periods*', async (r) => { await wait; await r.fulfill({ status: 500, json: { fehler: 'Bitte später noch einmal versuchen.' } }); });
+await p.route('**/admin/api/deletion-periods*', async (r) => { await wait; await r.fulfill({ status: 422, json: { fehler: 'stoerung' } }); });
 await p.reload();
 await p.getByTestId('deletion-due').waitFor({ state: 'attached' });
 await images('deletion-loading', 'Während die Zahlen laden, steht die Seite schon in ihrer Form.');
