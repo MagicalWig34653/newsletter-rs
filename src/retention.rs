@@ -134,7 +134,8 @@ fn never_confirmed(now: DateTime<Utc>) -> String {
     )
 }
 
-/// Condition on `contacts c`: unsubscribed from everything, no open request to come back, and the period is over.
+/// Condition on `contacts c`: unsubscribed from everything, no open request to come back, no tag confirmed since, and
+/// the period is over.
 fn long_unsubscribed(years: u8, now: DateTime<Utc>) -> String {
     let before = expired_before(now);
     // Who left in a year that ended `years` years ago or earlier, by the German calendar.
@@ -147,7 +148,10 @@ fn long_unsubscribed(years: u8, now: DateTime<Utc>) -> String {
         "(c.status = 'unsubscribed' AND COALESCE(c.confirm_expires_at, '1970-01-01') < {before} \
           AND GREATEST(COALESCE(c.unsubscribed_at, a_last.at), COALESCE(a_last.at, c.unsubscribed_at)) < {first_kept} \
           AND NOT EXISTS (SELECT 1 FROM abos a WHERE a.contact_id = c.id AND (a.status = 'subscribed' \
-            OR a.confirm_expires_at >= {before})))"
+            OR a.confirm_expires_at >= {before})) \
+          AND NOT EXISTS (SELECT 1 FROM tag_anmeldungen t WHERE t.mandant_id = c.mandant_id \
+            AND (t.contact_id = c.id OR t.email_norm = c.email_norm) AND t.widerrufen_at IS NULL \
+            AND (t.confirmed_at >= {first_kept} OR t.expires_at >= {before})))"
     )
 }
 

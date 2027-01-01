@@ -118,7 +118,19 @@ async fn fill(st: &Store) {
     let entry = "INSERT INTO tag_anmeldungen (mandant_id, tag_id, tag_name, contact_id, email, offen, token, \
                  einwilligung_version, quelle, signup_at, expires_at, confirmed_at) \
                  VALUES (?, ?, 'Kurs', ?, ?, ?, ?, 'v1', 'formular', '2020-05-01', '2020-05-08', ?)";
+    // Left the newsletter long ago and asked for a tag lately.
+    let left = Some(now() - Duration::days(3000));
+    let course = person(
+        st,
+        "keep.course@example.test",
+        "unsubscribed",
+        true,
+        None,
+        left,
+    )
+    .await;
     for (contact, email, confirmed) in [
+        (Some(course), "keep.course@example.test", Some("2026-05-02")),
         (Some(tagged), "keep.tagged@example.test", Some("2020-05-02")),
         // Entered for a tag and never confirmed; this address never became a recipient.
         (None, "due.loose@example.test", None),
@@ -185,8 +197,9 @@ async fn fill(st: &Store) {
     .await;
 }
 
-const KEPT: [&str; 8] = [
+const KEPT: [&str; 9] = [
     "keep.back@example.test",
+    "keep.course@example.test",
     "keep.left@example.test",
     "keep.open@example.test",
     "keep.reader@example.test",

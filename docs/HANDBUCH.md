@@ -118,7 +118,7 @@ page first says how many addresses are affected today, and nothing is switched o
 |---|---|
 | Never confirmed (no newsletter, no tag) | At the latest 30 days after the link in the confirmation mail expired (fixed) |
 | A new address nobody confirmed | The same; the person stays with the address in use |
-| Unsubscribed from everything | After the end of the n-th year after unsubscribing, 1 to 10 years, suggested 3 |
+| Unsubscribed from everything, no tag confirmed since | After the end of the n-th year after unsubscribing, 1 to 10 years, suggested 3 |
 
 The first addresses go 24 hours after switching on or changing the period at the earliest, then the program checks every
 hour. Subscribers, undeliverable addresses and people with an open confirmation stay. An address goes with history, tags
