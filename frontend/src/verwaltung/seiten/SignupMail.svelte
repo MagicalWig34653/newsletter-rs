@@ -266,6 +266,8 @@
   });
   /** Phone or desktop width: one switch in the editor's toolbar for the canvas and the page preview. */
   let width = $state<'phone' | 'desktop'>(startWidth());
+  /** Invitation and report go to people who work with the newsletter, not to readers. */
+  const who = $derived(mail?.section === 'team' ? 'Die Empfänger' : 'Leser');
   const audience = $derived(isPage ? 'Leser sehen' : mail?.kind === 'invitation' ? 'Neue Einladungen bekommen' : mail?.kind === 'send_report' ? 'Neue Berichte bekommen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : mail?.kind === 'already_subscribed' ? 'Neue Eintragungen bekommen' : 'Neue Anmeldungen bekommen');
 </script>
 
@@ -287,9 +289,9 @@
     {#if mail.state === 'draft' && isPage}
       <Alert art="warnung">Ihre Änderung ist gespeichert. Leser sehen noch die bisherige Fassung. Prüfen Sie die Vorschau; danach übernehmen Sie.</Alert>
     {:else if mail.state === 'draft' && !mail.draft_tested}
-      <Alert art="warnung">Ihre Änderung ist gespeichert. Leser bekommen noch die bisherige Fassung. Schicken Sie eine Test-Mail; danach können Sie übernehmen.</Alert>
+      <Alert art="warnung">Ihre Änderung ist gespeichert. {who} bekommen noch die bisherige Fassung. Schicken Sie eine Test-Mail; danach können Sie übernehmen.</Alert>
     {:else if mail.state === 'draft'}
-      <Alert art="info">Die Test-Mail mit diesem Stand ist raus. Passt alles, übernehmen Sie die Änderung. Leser bekommen noch die bisherige Fassung.</Alert>
+      <Alert art="info">Die Test-Mail mit diesem Stand ist raus. Passt alles, übernehmen Sie die Änderung. {who} bekommen noch die bisherige Fassung.</Alert>
     {:else if mail.state === 'own'}
       <Alert art="info">{audience} Ihren eigenen Text{mail.published_at ? ` (übernommen ${zeit(mail.published_at)}${mail.published_by ? ` von ${mail.published_by}` : ''})` : ''}.</Alert>
     {:else}
@@ -398,7 +400,7 @@
         {/if}
         <div class="flex flex-col gap-2">
           <span id="placeholders-title" class="text-sm font-medium">Platzhalter</span>
-          <p id="placeholders-hint" class="m-0 text-xs text-muted-foreground">Ein Klick kopiert ihn; dann in einen Text oder als Link eines Knopfs einfügen. Leser sehen den echten Wert.</p>
+          <p id="placeholders-hint" class="m-0 text-xs text-muted-foreground">Ein Klick kopiert ihn; dann in einen Text oder als Link eines Knopfs einfügen. {who} sehen den echten Wert.</p>
           <ul class="m-0 flex list-none flex-wrap gap-2 p-0" aria-labelledby="placeholders-title">
             {#each mail!.placeholders as ph (ph.code)}
               <li>
@@ -469,7 +471,7 @@
     content={versionContent}
     current={{ subject, text, html, blocks }}
     frame={versionFrame}
-    intro="Wiederherstellen setzt eine Fassung wieder in den Editor. Leser bekommen sie erst nach {isPage ? 'Übernehmen' : 'Test-Mail und Übernehmen'}."
+    intro="Wiederherstellen setzt eine Fassung wieder in den Editor. {who} bekommen sie erst nach {isPage ? 'Übernehmen' : 'Test-Mail und Übernehmen'}."
     empty={mail.state === 'own'
       ? 'Ihr übernommener Text ist die erste eigene Fassung. Ändern Sie ihn noch einmal oder setzen Sie ihn zurück, steht er danach hier und lässt sich wiederherstellen.'
       : 'Noch keine. Sobald Sie eine Änderung übernehmen oder auf Standard zurücksetzen, steht die vorige Fassung hier und lässt sich wiederherstellen.'}

@@ -28,8 +28,8 @@ if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
 const HINTS = {
   'team-invitation-default': '„Mails an Leser“, Abschnitt „Mails ans Team“, Mail „Einladung“ unverändert. Hier prüfen: Jede Zeile der bisherigen Einladung steht als Baustein da.',
-  'team-invitation-editor': 'Editor der Mail „Einladung“. Hier prüfen: Überschrift, Knopf und die Zeile ganz unten sind geändert.',
-  'team-invitation-mail': 'Die Einladung, wie sie im Postfach ankommt. Hier prüfen: dieselbe Überschrift, derselbe Knopf und dieselbe Zeile unten wie im Editor.',
+  'team-invitation-editor': 'Editor der Mail „Einladung“. Hier prüfen: Überschrift, Knopf und die kleine Zeile ganz oben sind geändert.',
+  'team-invitation-mail': 'Die Einladung, wie sie im Postfach ankommt. Hier prüfen: dieselbe Überschrift, derselbe Knopf und dieselbe kleine Zeile oben wie im Editor.',
   'team-report-default': 'Mail „Versandbericht“ unverändert. Hier prüfen: Zahlen, Adressliste, Knopf und Schlusszeile stehen als Bausteine da.',
   'team-report-editor': 'Editor der Mail „Versandbericht“. Hier prüfen: Überschrift, „Zugestellt“ vor der Zahl und die Schlusszeile sind geändert.',
   'team-report-mail': 'Test-Mail des Versandberichts im Postfach. Hier prüfen: gleiche Worte wie im Editor, dazu Beispielzahlen und eine Beispieladresse.',
@@ -1150,6 +1150,7 @@ async function changeTeamMail(name, { heading, blockName, change, closing, subje
   await shoot(p, `${image}-editor`, { sizes: EVERY });
   await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
   await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
+  assert.doesNotMatch(await p.locator('main').innerText(), /(^|[^-])\bLeser (bekommen|sehen)\b/, `${name}: speaks of readers`);
   await publish.click();
   await p.getByText(/bekommen Ihren eigenen Text/).waitFor();
 }
