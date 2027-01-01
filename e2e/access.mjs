@@ -242,6 +242,7 @@ const blocked = await tool('person_newsletters', { email: 'alex@example.test', a
 assert.ok(!blocked.failed && blocked.text.includes('Der Zugang ist gesperrt'), blocked.text);
 assert.equal((await person(alex)).blocked, true);
 if (IMAGES) writeFileSync(`${IMAGES}/assistant-transcript.txt`, `${transcript.join('\n\n')}\n`);
+console.log(`Transcript of the assistant (invented data):\n${transcript.join('\n\n')}`);
 
 // ---------------------------------------------------------------- Nothing left: the person is told so again
 sql(`DELETE FROM access_grants WHERE user_id = ${noah.id}`);
