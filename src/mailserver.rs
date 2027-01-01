@@ -1143,7 +1143,15 @@ mod tests {
             f(&mut e);
             e.pruefen().unwrap_err().to_string()
         };
-        assert!(falsch(&|e| e.absender_adresse = "kein-at".into()).contains("Absenderadresse"));
+        // The same check and message as for a sender: a domain without a dot is a typo.
+        for address in ["info@praxisde", "kein-at"] {
+            assert_eq!(
+                falsch(&|e| e.absender_adresse = address.into()),
+                "Die E-Mail-Adresse ist nicht gültig, zum Beispiel newsletter@praxis.example.",
+                "{address}"
+            );
+        }
+        assert!(falsch(&|e| e.antwort_an = "info@praxisde".into()).contains("Antworten"));
         assert!(falsch(&|e| e.absender_name = "A\r\nBcc: x".into()).contains("Absendernamen"));
         for name in [
             "Praxis <",
