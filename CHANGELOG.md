@@ -8,6 +8,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 ### Behoben
 - Ist ein Entwurf nicht gespeichert, steht darin nicht mehr „Bitte später noch einmal versuchen“ direkt vor dem Satz,
   dass das Speichern von selbst erneut versucht wird.
+- KI-Hilfe: Wird das Fenster geschlossen, während Claude noch arbeitet, erscheint die alte Antwort beim nächsten Öffnen
+  nicht mehr. Bisher konnte „Übernehmen“ dann die ganze Mail ersetzen.
 
 ## [1.3.0] – 2026-12-31
 

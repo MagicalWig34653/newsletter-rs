@@ -304,7 +304,6 @@ await dialog.getByTestId('ai-ask').click();
 await dialog.getByTestId('ai-apply').click();
 await dialog.waitFor({ state: 'detached' });
 await shows('Wir laden Sie zum Sommerfest ein');
-const mailText = await canvas.innerText();
 
 // The case of the card: ask for a whole mail, close while Claude works, choose a paragraph, open again.
 await reopen();
@@ -315,6 +314,7 @@ let slow = await askSlowly();
 await dialog.getByTestId('ai-waiting').waitFor();
 await close();
 await blocks.nth(1).click();
+const mailText = await canvas.innerText();
 await reopen();
 assert.ok(!slow.arrived(), 'the window is open again before the old answer is there');
 await dialog.getByTestId('ai-source').getByText(/Text: „Am Samstag feiern wir/).waitFor();

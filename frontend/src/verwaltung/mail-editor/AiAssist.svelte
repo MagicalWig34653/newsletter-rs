@@ -74,9 +74,15 @@
   const canRepair = $derived(!blocks && html.trim() !== '');
   const remaining = $derived(Math.max(0, status.daily_limit - status.used_today));
 
+  // One number per question and per closed window: an answer that arrives for an older one is discarded.
+  let round = 0;
+
   // Every time the dialog opens: start from the form, with the most likely action.
   $effect(() => {
-    if (!open) return;
+    if (!open) {
+      round++;
+      return;
+    }
     untrack(() => {
       step = 'form';
       error = null;
@@ -102,6 +108,7 @@
   }
 
   async function ask() {
+    const mine = ++round;
     error = null;
     step = 'waiting';
     const body: Record<string, unknown> = { action };
@@ -120,6 +127,11 @@
       body.html = html;
     }
     const r = await anfrage<Proposal & { text?: string }>('POST', 'ai-assist', body);
+    if (mine !== round) {
+      // The proposal is gone, the count is not: the server has used it up.
+      if (r.status === 200) onused(Math.max(status.used_today, r.daten.used), r.daten.limit);
+      return;
+    }
     if (r.status !== 200) {
       const d = r.daten as unknown as { text?: string };
       error = d.text ?? r.fehler ?? 'Die KI-Hilfe hat gerade nicht geklappt. Bitte später noch einmal versuchen.';
@@ -127,21 +139,22 @@
       return;
     }
     const p = r.daten;
+    onused(p.used, p.limit);
+    let before: string[] = [];
+    let after: string[] = [];
+    if (p.kind === 'blocks' && p.blocks) {
+      after = await render(p.blocks);
+      before = blocks ? parts : [];
+    } else if (p.kind === 'text' && source?.kind === 'block' && typeof p.text === 'string') {
+      before = await render([{ type: source.type, text: source.text } as Block]);
+      after = await render([{ type: source.type, text: p.text } as Block]);
+    }
+    if (mine !== round) return;
     usedSource = action === 'rewrite' ? source : null;
     previewNote = null;
-    beforeParts = [];
-    afterParts = [];
-    if (p.kind === 'blocks' && p.blocks) {
-      afterParts = await render(p.blocks);
-      beforeParts = blocks ? parts : [];
-    } else if (p.kind === 'text' && source?.kind === 'block' && typeof p.text === 'string') {
-      const before = { type: source.type, text: source.text } as Block;
-      const after = { type: source.type, text: p.text } as Block;
-      beforeParts = await render([before]);
-      afterParts = await render([after]);
-    }
+    beforeParts = before;
+    afterParts = after;
     proposal = p;
-    onused(p.used, p.limit);
     step = 'result';
   }
 
