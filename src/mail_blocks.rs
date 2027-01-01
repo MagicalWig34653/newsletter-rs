@@ -279,7 +279,8 @@ impl ReaderLook {
         let width = if wide {
             "width:100%"
         } else {
-            "min-width:clamp(14rem,(400px - 100%) * 999,100%)"
+            // The editor says "100%" in its phone view.
+            "min-width:var(--reader-button-min,14rem)"
         };
         format!(
             "<{tag} class=\"reader-button\"{attrs} style=\"display:inline-flex;align-items:center;\

@@ -98,6 +98,8 @@
   function fit() {
     const root = doc?.documentElement;
     if (!root || !frame) return;
+    // The button of a reader page is as wide as the card on a phone (`mail_blocks::ReaderLook`).
+    root.style.setProperty('--reader-button-min', width === 'phone' ? '100%' : '14rem');
     // Measured at the smallest height, so the frame also gets smaller again (e.g. from phone to desktop width).
     // The box around it keeps its height meanwhile: the page never gets shorter, so it does not scroll away.
     const box = frame.parentElement;
