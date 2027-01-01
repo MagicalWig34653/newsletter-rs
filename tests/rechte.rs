@@ -3105,6 +3105,10 @@ async fn assistant_blocks_on_the_last_newsletter_only_when_confirmed() {
     let (f, t) = werkzeug(&e, &manager, "person_newsletters", args).await;
     assert!(!f && t.contains("Der Zugang ist gesperrt"), "{t}");
     assert_eq!(access(own.id).await, (true, true, vec![1]));
+    let args = json!({"email": "own@example.test", "action": "unlock"});
+    let (f, t) = werkzeug(&e, &manager, "person_newsletters", args).await;
+    assert!(!f, "{t}");
+    assert_eq!(access(own.id).await, (false, false, vec![1]));
 
     // Somebody with another newsletter keeps the access: nothing to confirm, no word of a block.
     let args = json!({"email": "both@example.test", "action": "remove"});

@@ -9,6 +9,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Wer bei einem Newsletter „Personen verwalten“ darf, kann das jetzt auch im Assistenten: die Personen dieses
   Newsletters ansehen, anlegen, sperren, entsperren, einladen, abmelden, Rollen ändern und entfernen. Es gelten
   dieselben Grenzen wie in der Verwaltung; Personen anderer Newsletter gibt es dort nicht.
+- Entfernt der Assistent jemanden aus dem letzten Newsletter, sagt er vorher, dass das den Zugang sperrt, und macht es
+  erst nach der Bestätigung. Danach nennt die Antwort die Sperre.
 
 ### Neu: nach einem Ausfall nur an die nicht Erreichten noch einmal senden
 - Im Bericht eines fertigen Versands stehen die Gescheiterten in drei Gruppen: „Sicher nicht angekommen“, „Unklar“ und
