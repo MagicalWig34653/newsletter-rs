@@ -140,7 +140,7 @@ input[aria-invalid='true']:not(:focus-visible) {
   margin: 0 0 0.75rem;
   font-size: 0.875rem;
   line-height: 1.25rem;
-  color: var(--muted-foreground);
+  color: var(--text-leise);
   overflow-wrap: break-word;
 }
 .reader-page > :not(.page-small) + .page-small {

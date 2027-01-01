@@ -270,7 +270,7 @@ async function previewIsTheMail(subject, image) {
   assert.equal(cut, 0, `preview on a phone cuts off ${cut} px of the mail`);
   await p.getByTestId('mail-editor').getByRole('button', { name: 'Gestalten', exact: true }).click();
   await p.setViewportSize(DESKTOP);
-  if (!IMAGES || !ONLY.test(name)) return;
+  if (!IMAGES || !ONLY.test(image)) return;
   const toggle = (name) => p.getByTestId('mail-editor').getByRole('button', { name, exact: true });
   // Below 1280 px the preview is behind the editor's own switch; the frame is made tall so the footer is in the image.
   const prepare = async () => {
@@ -531,6 +531,8 @@ for (const [kind, image] of [['page_signup', 'frame-page-signup'], ['page_pendin
     return (await reader.locator('body').innerText()).replace(/\s+/g, ' ');
   };
   assert.match(await seenPage('page-before'), /Beispielpraxis am Markt/);
+  const small = (selector) => reader.locator(selector).first().evaluate((e) => { const c = getComputedStyle(e); return [c.color, c.fontSize, c.lineHeight]; });
+  const usualSmall = await small('footer address');
   await p.goto(`${BASE}/admin/reader-mails/${key}`);
   const canvas = p.getByTestId('mail-canvas');
   const part = (label) => canvas.getByRole('button', { name: new RegExp(`^${label}, Baustein`) });
@@ -549,6 +551,7 @@ for (const [kind, image] of [['page_signup', 'frame-page-signup'], ['page_pendin
   const now = await seenPage('page-after');
   assert.match(now, /Fragen\? Rufen Sie an: 030 000000/);
   assert.doesNotMatch(now, /Beispielpraxis am Markt/, 'the old contact lines stay');
+  assert.deepEqual(await small('.page-small'), usualSmall, 'an own small line looks different from the usual footer');
   assert.equal(Math.round((await reader.getByTestId('marke').locator('img').boundingBox()).width), 120, 'the logo keeps its old width');
   await reader.context().close();
   await p.getByRole('button', { name: 'Zurück auf Standard' }).click();
