@@ -611,6 +611,18 @@ for (const kind of ['confirm', 'welcome', 'unsubscribe_link', 'already_subscribe
     }
   }
   await seen.context().close();
+  // In fullscreen on a phone nothing stands between the toolbar and the mail: the long help text would peek out
+  // there in pieces once scrolled.
+  await p.setViewportSize(PHONE);
+  await p.goto(`${BASE}/admin/reader-mails/${confirmKey.replace(/confirm$/, 'page_signup')}`);
+  await p.getByTestId('mail-editor').getByRole('button', { name: 'Text ändern', exact: true }).click();
+  await p.getByTestId('text-edit-page').waitFor();
+  await p.getByRole('button', { name: 'Vollbild', exact: true }).click();
+  const gap = await p.locator('.editor-fullscreen').evaluate((el) =>
+    el.querySelector('[data-testid="text-edit-page"]').getBoundingClientRect().top - el.querySelector('.mail-toolbar').getBoundingClientRect().bottom);
+  assert.ok(gap <= 40, `phone fullscreen: ${Math.round(gap)} px between the toolbar and the mail`);
+  await p.getByRole('button', { name: 'Vollbild beenden' }).click();
+  await p.setViewportSize(DESKTOP);
 }
 // The hint stands below the footer. Tapped while the footer ends below the edge of the screen, it must still be readable:
 // inside the window and not behind the bar at the bottom.
