@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { statusWords } from '../status-words';
   import { onMount } from 'svelte';
   import { ArrowLeft } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
@@ -501,7 +502,7 @@
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>Für welchen Newsletter?</Dialog.Title>
-      <Dialog.Description class="break-words">{k?.email} hat mehrere Anmeldungen noch nicht bestätigt. Jede Bestätigungs-Mail gilt für einen Newsletter.</Dialog.Description>
+      <Dialog.Description class="break-words">{k?.email} hat mehrere {statusWords.pending}e Anmeldungen. Jede Bestätigungs-Mail gilt für einen Newsletter.</Dialog.Description>
     </Dialog.Header>
     <div class="grid gap-2">
       {#each waiting as w (w.id)}
@@ -521,7 +522,7 @@
         <Dialog.Title>Adresse ändern</Dialog.Title>
         <Dialog.Description class="break-words">
           {#if k?.status === 'pending'}
-            {k.email} ist noch nicht bestätigt und wird sofort ersetzt. Die neue Adresse bekommt eine Bestätigungs-Mail.
+            {k.email} ist noch {statusWords.pending} und wird sofort ersetzt. Die neue Adresse bekommt eine Bestätigungs-Mail.
           {:else}
             Die neue Adresse bekommt eine Bestätigungs-Mail. Bis zur Bestätigung geht der Newsletter weiter an {k?.email}.
           {/if}

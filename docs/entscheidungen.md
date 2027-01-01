@@ -5157,8 +5157,10 @@ of both.
   and the server (`src/status_words.rs`). The words are those of the recipient list (card 30C890BF): „angemeldet“,
   „unbestätigt“, „abgemeldet“, „dauerhaft ausgeschlossen“, „unzustellbar“, „kein Newsletter“. **Reason:** Lino approved
   the list and its symbols; every other place follows it.
-- **Decision:** full sentences, tile headings („Noch offen“ in the simple statistics) and the file kinds of the CLI
-  stay as they are. **Reason:** they describe a page or a file, not the state shown next to a person.
+- **Decision:** sentences that name the state of a person (refusals, confirmation questions, dialogs) use the same
+  word (acceptance of 2027-01-01; replaces „full sentences stay“). The preregistration itself („vormerken“, the
+  operator's `access preflight` report) keeps its name, as do tile headings („Noch offen“ in the simple statistics) and
+  the file kinds of the CLI.
 
 ## 2027-01-01 – One address check for senders and mail servers (card DE47F28B)
 
