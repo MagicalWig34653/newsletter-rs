@@ -4264,6 +4264,7 @@ visible scrollbar.
 - **`latest` only after a full run:** it is no longer set by the image build alone. `test_level.py latest` runs after
   the build (`image.yml`) and after the full run (`ci.yml`); the later one finds both. It never moves to an older
   commit. **Consequence:** after a small change `latest` follows with the nightly run.
+- Abweichung IMAGE-TAGS: Lino 26.12. (card DCDF05FC): `latest` only after a green full run of the commit, so that it never points to an untested image; `:sha-<short>` still comes with every push.
 - **Every commit of `main` gets its own run** (concurrency group per commit); otherwise the next push drops a
   waiting full run and the tested state is lost.
 - **Pull requests of the project page** are tested by the job `site` in `ci.yml`, no longer by `pages.yml`.
@@ -4602,6 +4603,16 @@ detail renders both symbols if the address unsubscribed and is undeliverable.
 - **Grenze:** Schon wieder Eingetragene sind von gewollten Mitgliedern ohne Rolle nicht zu unterscheiden und bleiben,
   (aus der Liste nur über einen zweiten Newsletter und „Entfernen“ beim ersten). Ein Rückweg auf 0.28.0 oder älter trägt
   wie bisher nach.
+
+
+## 2026-12-25 – Update von alten Ständen: Rollennamen und Vorprüfung (Karte 0D38D658)
+
+- **Entscheidung:** Ob zwei Rollennamen gleich sind, entscheidet bei der Umstellung die Datenbank, nicht das Programm.
+  Gleich für die Datenbank und gleiche Rechte: eine Rolle; andere Rechte: Zusatz wie bisher. **Grund:** Der
+  Eindeutigkeitsschlüssel unterscheidet weder Akzente noch „ß“/„ss“; das Update brach sonst jedes Mal ab.
+- **Entscheidung:** Solange Migration 0062 noch aussteht, zählt die Vorprüfung bestätigte Tag-Anmeldungen nicht als
+  „nur vorgemerkt“ (dieselbe Bedingung wie 0062). **Grund:** Die Vorprüfung läuft vor den Migrationen und lehnte
+  Updates von 0.20.0 oder älter ab, obwohl 0062 diese Personen zu Abonnenten macht (Entscheidung vom 21.12.).
 
 ## 2026-12-25 – Vorlagen-Werkzeuge nehmen `newsletter`; geprüfte Rechte-Fälle (Karte DD214C80)
 
@@ -5129,3 +5140,100 @@ of both.
   PR 477 (card D811DF18). The click-through runs again on this state (branch `ui-check/v1.3.0-rc2`).
 - **Reason:** the order for finishing the release (31.12.) says PR 476 is merged and belongs to 1.3.0; main contains it,
   so a tag on a main commit cannot leave it out.
+
+## 2026-12-31 – The unsaved draft does not ask to retry later (card 484823D1)
+
+- **Decision:** the editor drops „Bitte später noch einmal versuchen“ from the reason at its source, for its own
+  warning and for the note on other pages. **Reason:** both say in the next sentence that saving is retried
+  automatically. No new save handling: card 484823D1 itself shipped with PR 447 (1.2.0).
+
+## 2026-12-31 – CI artifacts: three days, on green runs only as review evidence (order f-793fa8b7)
+
+- **Decision:** every artifact is kept for at most three days. Pictures and reports somebody reviews are called
+  `review-pictures…` or `test-report…` and also come from green runs; screenshots of the project page only from red ones.
+  The click-through report is now `test-report-ui-check`. **Reason:** the Actions storage was full.
+- **Decision:** an upload no later job downloads never turns a run red (`continue-on-error`).
+
+## 2027-01-01 – A page of „Empfänger“ that is gone shows the last one there is (card 93E41A32)
+
+- **Decision:** when the list answers with fewer pages than the one asked for, the page goes to the last one and
+  replaces the address. The server answers as before. **Reason:** one place covers every way the list shrinks
+  (deleting, tag, assigning, an old link), and „back“ does not lead to an empty page.
+
+## 2027-01-01 – A late AI answer belongs to its closed window (card DB4F2490)
+
+- **Decision:** closing „KI-Hilfe“ (or asking anew) discards the answer still on its way, including its error and its
+  preview; the same `round` counter as in „In Bausteine umwandeln“. The request itself is not cancelled and still
+  counts towards the daily limit, and the shown count follows it. What was typed into the window stays.
+  **Reason:** a proposal for the whole mail appeared as „only this part“ in the reopened window, and „Übernehmen“
+  replaced everything. The server has already asked Claude, so the use is real.
+
+## 2027-01-01 – A send time skipped by summer time is explained (card CC2CC8EC)
+
+- **Decision:** `parse_send_time` still refuses the skipped hour; it is not moved to 3:00. The administration and the
+  MCP tools answer with the same sentence (`german_time::skipped_send_time`). The repeated hour in October stays the
+  earlier one.
+- **Why:** moving the time silently would send at a time nobody chose.
+
+## 2027-01-01 – Footer and buttons of reader pages in the editor (card E52C9CD7)
+
+- **Decision:** while the editor shows a page to readers („Gestalten“ and „Text ändern“), the server draws its footer and
+  buttons as the reader page does (`Footer::page_lines`, `mail_blocks::ReaderLook`), not as a mail does. **Reason:** card:
+  both looked different from what the reader gets. Both tabs, because pages have one frame for both (29.12.). Mails and
+  the reader pages themselves are unchanged. The two styles repeat `App.svelte` and `app.css`; the browser test in
+  `e2e/signup-mails.mjs` compares them with the real reader page and turns red when they drift apart.
+- **Fill, corner and padding of a button block do not show on a page,** in the editor as for the reader.
+- **Dark mode checked:** the reader page is dark, „Text ändern“ stays light. Kept as decided on 29.12. („Die
+  Arbeitsfläche bleibt in der dunklen Verwaltung hell“).
+- **In fullscreen on a phone the long help of „Text ändern“ is not shown** (screen readers keep it). **Reason:** scrolled,
+  pieces of it peeked out between toolbar and mail; it is read before going fullscreen.
+
+## 2027-01-01 – One word per state of a person (card A4AC80AD)
+
+- **Decision:** the words live in `frontend/src/verwaltung/status-words.json`, read by the interface (`status-words.ts`)
+  and the server (`src/status_words.rs`). The words are those of the recipient list (card 30C890BF): „angemeldet“,
+  „unbestätigt“, „abgemeldet“, „dauerhaft ausgeschlossen“, „unzustellbar“, „kein Newsletter“. **Reason:** Lino approved
+  the list and its symbols; every other place follows it.
+- **Decision:** sentences that name the state of a person (refusals, confirmation questions, dialogs) use the same
+  word (acceptance of 2027-01-01; replaces „full sentences stay“). The preregistration itself („vormerken“, the
+  operator's `access preflight` report) keeps its name, as do tile headings („Noch offen“ in the simple statistics) and
+  the file kinds of the CLI.
+
+## 2027-01-01 – One address check for senders and mail servers (card DE47F28B)
+
+- **Decision:** `mailserver::address_ok` (e-mail syntax and a domain with a dot) is the only check for sender and
+  reply-to addresses, of senders and of mail servers, with the same two messages. It also applies to „Antworten gehen
+  an“ of a sender, which accepted `info@praxisde` until now. **Reason:** sending fails or replies are lost.
+- **Stored values stay:** nothing is rewritten; a sender with a dotless reply-to is refused at its next save until the
+  address is corrected. A mail server change does not check the old sender columns it keeps.
+- **No new field:** the mail server form has no address field (card CE415332); a mail server gets one only through the
+  assistant (`mail_server_save`) or the administration API when it is created.
+
+## 2027-01-01 – Two unused leftovers removed (card BDF648E7)
+
+- **Decision:** the unused shadcn `alert` component (hints use `Meldung.svelte`) and `scripts/update-probe-1.0.py` are
+  deleted. **Reason:** nothing imports or calls them; updates are checked by `scripts/update-probe.sh`.
+- **Old reports stay unchanged:** `docs/abnahme/update-0.*-auf-1.0.0.md` still name the script; it is in the git history
+  (last in commit `95350064`).
+
+## 2027-01-01 – Resend to the unreached only, concept (card 8F648176)
+
+- **Proposal, not built:** `docs/konzept/resend-unreached.md`. Same send and same report; preselected only what
+  certainly did not arrive, unclear ones only after an explicit tick (empty by default), dead addresses never.
+  **Reason:** the order („ausgenommen oder vorher gefragt“); the automatic rule „unclear is not retried“ stays.
+- **Open:** Lino decides whether the tick for unclear ones exists at all.
+
+## 2026-12-25 – Gleichstand bei Personen und beim CSV-Export (Karte DD214C80)
+
+- **Entscheidung:** Die Personen-Werkzeuge (`people`, `person`, `person_edit`, `person_create`, `person_access`,
+  `person_newsletters`) gelten auch für „Personen verwalten“ in einem einzelnen Newsletter, mit dem Chat-Recht wie
+  bisher. Sie nutzen die Prüfungen der Verwaltung: nur Personen dieses Newsletters (andere Adressen: „gibt es nicht“),
+  keine höheren Rechte, keine Personen mit weiteren Newslettern, „Alle Newsletter verwalten“, Hinzufügen und
+  Gruppenrollen nur für die Installation. **Grund:** Jede Funktion gibt es für Menschen und für Agenten.
+- **Entscheidung:** Der Assistent verlangt keine erneute Passkey-Bestätigung, auch nicht für den CSV-Export
+  (`interessenten`) und die Personen-Werkzeuge. **Grund:** Ein Werkzeugaufruf kann keinen Passkey zeigen; die
+  Zustimmung beim Verbinden (OAuth) steht dafür, die Rechte werden bei jedem Aufruf geprüft, der Export steht im
+  Protokoll, und `contacts` zeigt dieselben Adressen ohnehin seitenweise.
+- **Ergänzung 2027-01-01:** Die inzwischen auf `main` dazugekommenen Filter von `people` (Suche, Stand, Rollen) laufen
+  für diese Personen nur über den gewählten eigenen Newsletter; `statistics_level` in `person_edit` gilt mit den
+  Grenzen der Verwaltung. **Grund:** Sonst nennt ein Filter Personen fremder Newsletter.

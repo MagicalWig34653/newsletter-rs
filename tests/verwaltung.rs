@@ -3509,10 +3509,7 @@ async fn empfaenger_hinzufuegen_frage_passt_zum_fall() {
     )
     .await;
     assert!(
-        m["hinweis"]
-            .as_str()
-            .unwrap()
-            .contains("noch nicht bestätigt"),
+        m["hinweis"].as_str().unwrap().contains("noch unbestätigt"),
         "{m}"
     );
     // Already confirmed: no mail, so no question either.
@@ -3567,7 +3564,7 @@ async fn empfaenger_hinzufuegen_abgemeldet_nennt_die_abmeldung() {
     .await;
     let h = m["hinweis"].as_str().unwrap();
     assert!(h.contains("abgemeldet"), "{m}");
-    assert!(!h.contains("noch nicht bestätigt"), "{m}");
+    assert!(!h.contains("unbestätigt"), "{m}");
     // After „Ja“ exactly one mail goes out.
     let r = e
         .post(
@@ -3595,7 +3592,7 @@ async fn empfaenger_hinzufuegen_bereinigt_nennt_die_bereinigung() {
     .await;
     let h = m["hinweis"].as_str().unwrap();
     assert!(h.contains("dauerhaft ausgeschlossen"), "{m}");
-    assert!(!h.contains("noch nicht bestätigt"), "{m}");
+    assert!(!h.contains("unbestätigt"), "{m}");
 }
 
 #[tokio::test]

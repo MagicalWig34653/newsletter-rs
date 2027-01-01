@@ -1,5 +1,6 @@
-//! One person for the assistant: what the page per person shows and changes in the administration. Like the other
-//! person tools only for who manages all newsletters. Locally over stdio (no person) everything is allowed.
+//! People for the assistant: what the administration shows and changes. Who manages all newsletters reaches everyone;
+//! who manages people at one newsletter reaches the people of that one, with the checks of the administration.
+//! Locally over stdio (no person) everything is allowed.
 
 use super::assign::{find, message, strings};
 use super::{Ergebnis, Server, text};
@@ -9,15 +10,18 @@ use crate::verwaltung::{LinkArt, address_changed_mail, setup_mail, zugang_mail};
 use serde_json::{Value, json};
 
 pub(super) fn tools() -> Vec<Value> {
+    let newsletter = json!({"type": "string",
+        "description": "Name of the newsletter, for who manages people at more than one but not all"});
     vec![
         json!({
             "name": "person",
             "title": "Show a person",
             "description": "Everything about one person with access to the administration: state, newsletters and \
-                            groups, sign-in, devices and the latest changes. Only for people who manage all \
-                            newsletters.",
+                            groups, sign-in, devices and the latest changes. Who manages people at one newsletter \
+                            sees its people only.",
             "inputSchema": {"type": "object", "properties": {
-                "email": {"type": "string", "description": "Sign-in address of the person (see people)"}
+                "email": {"type": "string", "description": "Sign-in address of the person (see people)"},
+                "newsletter": newsletter
             }, "required": ["email"]},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }),
@@ -34,6 +38,7 @@ pub(super) fn tools() -> Vec<Value> {
                 "name": {"type": "string"},
                 "new_email": {"type": "string"},
                 "manages_all": {"type": "boolean", "description": "May manage all newsletters"},
+                "newsletter": newsletter,
                 "statistics_level": {"type": "string", "enum": ["simple", "detailed"],
                     "description": "Statistics the person gets: simple (a few totals) or detailed (also the course over time, days and reasons)"},
                 "confirmation_code": {"type": "string"}
@@ -65,7 +70,8 @@ pub(super) fn tools() -> Vec<Value> {
                             and passkeys are gone). Unlock with person_newsletters. Only on explicit request.",
             "inputSchema": {"type": "object", "properties": {
                 "email": {"type": "string", "description": "Sign-in address of the person"},
-                "action": {"type": "string", "enum": ["lock", "sign_out_everywhere", "send_setup_link", "reset_access"]}
+                "action": {"type": "string", "enum": ["lock", "sign_out_everywhere", "send_setup_link", "reset_access"]},
+                "newsletter": newsletter
             }, "required": ["email", "action"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true}
         }),
@@ -112,9 +118,41 @@ fn summary(p: &Page) -> String {
 }
 
 impl Server {
+    pub(super) async fn person_tool(&self, name: &str, a: &Value, user: Option<u64>) -> Ergebnis {
+        match name {
+            "people" => self.people(a, user).await,
+            "person" => self.person(a, user).await,
+            "person_edit" => self.person_edit(a, user).await,
+            "person_access" => self.person_access(a, user).await,
+            "person_create" => self.person_create(a, user).await,
+            _ => self.person_newsletters(a, user).await,
+        }
+    }
+
+    /// `None`: everybody exists for the caller. Otherwise only the people of this newsletter; the tool was let
+    /// through for it with the right to manage people there.
+    pub(super) async fn people_limit(&self, user: Option<u64>) -> Option<u64> {
+        (self.only_superadmin(user).await.is_err()).then(|| self.store.mandant())
+    }
+
+    /// The person behind the address. Outside the limit the answer is the one for an unknown address.
+    pub(super) async fn person_id(&self, email: &str, limit: Option<u64>) -> Result<u64, String> {
+        let id = self.user_by_email(email).await?;
+        if let Some(customer) = limit {
+            let member = crate::people::memberships(&self.store, id)
+                .await
+                .map_err(message)?
+                .contains(&customer);
+            if !member {
+                return Err("Diese Person gibt es nicht (siehe people).".into());
+            }
+        }
+        Ok(id)
+    }
+
     pub(super) async fn person(&self, a: &Value, user: Option<u64>) -> Ergebnis {
-        self.only_superadmin(user).await?;
-        let id = self.user_by_email(text(a, "email")?).await?;
+        let limit = self.people_limit(user).await;
+        let id = self.person_id(text(a, "email")?, limit).await?;
         let page = people::page(&self.store, id, user, chrono::Utc::now())
             .await
             .map_err(message)?;
@@ -122,8 +160,11 @@ impl Server {
     }
 
     pub(super) async fn person_edit(&self, a: &Value, user: Option<u64>) -> Ergebnis {
-        self.only_superadmin(user).await?;
-        let id = self.user_by_email(text(a, "email")?).await?;
+        let limit = self.people_limit(user).await;
+        let id = self.person_id(text(a, "email")?, limit).await?;
+        if limit.is_some() && a["manages_all"].is_boolean() {
+            self.only_superadmin(user).await?;
+        }
         let now = chrono::Utc::now();
         let before = benutzer::benutzer(&self.store, id).await.map_err(message)?;
         let name = a["name"].as_str().filter(|n| n.trim() != before.name);
@@ -232,15 +273,23 @@ impl Server {
     }
 
     pub(super) async fn person_create(&self, a: &Value, user: Option<u64>) -> Ergebnis {
-        self.only_superadmin(user).await?;
         let email = text(a, "email")?.trim();
         let name = text(a, "name")?.trim();
-        let wanted = text(a, "newsletter")?;
-        let customers = crate::customer::list_all(&self.store)
-            .await
-            .map_err(message)?;
-        let customer = find(&customers, wanted)?;
-        let (customer, customer_name) = (customer.id, customer.name.clone());
+        let (customer, customer_name) = match self.people_limit(user).await {
+            // The newsletter the call was let through for; a named other one was already refused.
+            Some(_) => {
+                let own = self.store.customer().await.map_err(|e| e.to_string())?;
+                (own.id, own.name)
+            }
+            None => {
+                let wanted = text(a, "newsletter")?;
+                let customers = crate::customer::list_all(&self.store)
+                    .await
+                    .map_err(message)?;
+                let customer = find(&customers, wanted)?;
+                (customer.id, customer.name.clone())
+            }
+        };
         let roles = strings(a, "roles");
         let roles: Vec<&str> = roles.iter().map(String::as_str).collect();
         if roles.is_empty() {
@@ -310,9 +359,9 @@ impl Server {
     }
 
     pub(super) async fn person_access(&self, a: &Value, user: Option<u64>) -> Ergebnis {
-        self.only_superadmin(user).await?;
+        let limit = self.people_limit(user).await;
         let email = text(a, "email")?.trim();
-        let id = self.user_by_email(email).await?;
+        let id = self.person_id(email, limit).await?;
         let st = people::account_store(&self.store, user, id)
             .await
             .map_err(message)?;
@@ -348,9 +397,18 @@ impl Server {
                             .into(),
                     );
                 }
-                let customer = konto_mandant(self.store.pool(), id)
-                    .await
-                    .map_err(message)?;
+                // As the administration: no link for somebody who may do more than the caller.
+                if let (Some(_), Some(user)) = (limit, user) {
+                    benutzer::check_person(&st, user, id)
+                        .await
+                        .map_err(message)?;
+                }
+                let customer = match limit {
+                    Some(own) => own,
+                    None => konto_mandant(self.store.pool(), id)
+                        .await
+                        .map_err(message)?,
+                };
                 let ms = self
                     .store
                     .mailserver_standard(customer)

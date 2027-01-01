@@ -308,8 +308,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
 }
 
 /// The right the same action needs in the administration. The chat right alone is never enough: every tool needs
-/// both (`newsletter_aendern` decides by field in `aendern`, `kunden` only lists the choices; `people`,
-/// `person_newsletters` and `assign_to_newsletter` are for who manages all customers, who has every right).
+/// both (`newsletter_aendern` decides by field in `aendern`, `kunden` only lists the choices;
+/// `assign_to_newsletter` is for who manages all customers, who has every right).
 fn admin_right(tool: &str) -> Option<&'static str> {
     match tool {
         "bericht" | "campaign_list" | "check_draft" | "media_list" | "media_get" | "draft_read"
@@ -340,7 +340,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "draft_create_from_template"
         | "ai_assist" => Some("versand.bearbeiten"),
         "roles" | "role_save" | "role_delete" => Some("gruppen.verwalten"),
-        "audit_log" => Some("benutzer.verwalten"),
+        "audit_log" | "people" | "person" | "person_edit" | "person_create" | "person_access"
+        | "person_newsletters" => Some("benutzer.verwalten"),
         "newsletter_settings_save"
         | "link_address_set"
         | "signup_protection_save"
@@ -796,13 +797,14 @@ impl Server {
         let args = &current_args(name, args);
         match name {
             "newsletters" => return self.kunden(user).await,
-            // People and assignments reach across all customers: no customer selection, superadmins only.
-            "people" => return self.people(args, user).await,
-            "person_newsletters" => return self.person_newsletters(args, user).await,
-            "person" => return self.person(args, user).await,
-            "person_edit" => return self.person_edit(args, user).await,
-            "person_access" => return self.person_access(args, user).await,
-            "person_create" => return self.person_create(args, user).await,
+            // Who manages all customers reaches everyone and needs no newsletter. Everybody else goes on below: the
+            // people of one newsletter, with the right to manage them there.
+            "people" | "person" | "person_edit" | "person_access" | "person_create"
+            | "person_newsletters"
+                if self.only_superadmin(user).await.is_ok() =>
+            {
+                return self.person_tool(name, args, user).await;
+            }
             "assign_to_newsletter" => return self.assign_to_newsletter(args, user).await,
             "newsletter_rename" => return self.newsletter_rename(args, user).await,
             "newsletter_address_set" => return self.newsletter_address_set(args, user).await,
@@ -931,6 +933,8 @@ impl Server {
             "signup_protection_rejections" => s.signup_protection_rejections(args, user).await,
             "signup_protection_save" => s.signup_protection_save(args, user).await,
             "status_line_save" => s.status_line_save(args, user).await,
+            "people" | "person" | "person_edit" | "person_access" | "person_create"
+            | "person_newsletters" => s.person_tool(name, args, user).await,
             "roles" => s.roles().await,
             "role_save" => s.role_save(args, user).await,
             "role_delete" => s.role_delete(args, user).await,
@@ -1957,7 +1961,11 @@ fn send_time(a: &Value) -> Result<Option<chrono::DateTime<chrono::Utc>>, String>
             .as_str()
             .and_then(crate::german_time::parse_send_time)
             .map(Some)
-            .ok_or_else(|| "send_at ist keine Zeit; Beispiel: 2026-12-28T08:00.".into()),
+            .ok_or_else(|| {
+                v.as_str()
+                    .and_then(crate::german_time::skipped_send_time)
+                    .unwrap_or_else(|| "send_at ist keine Zeit; Beispiel: 2026-12-28T08:00.".into())
+            }),
     }
 }
 

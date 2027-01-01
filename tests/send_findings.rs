@@ -294,10 +294,15 @@ async fn a_changed_mail_server_host_resets_the_dns_state() {
 #[tokio::test]
 async fn a_refused_mail_server_creation_leaves_no_server() {
     let st = testdb::fresh().await;
-    let e = test_eingabe("Praxis", "127.0.0.1", 1025, "post@localhost");
+    // Both checks accept the same addresses, so only the database can still refuse the sender.
+    sqlx::query("ALTER TABLE senders ADD CONSTRAINT refuse_all CHECK (address = '')")
+        .execute(st.pool())
+        .await
+        .unwrap();
+    let e = test_eingabe("Praxis", "127.0.0.1", 1025, "post@example.test");
     st.mailserver_anlegen(&e, &test_key(), t0())
         .await
-        .expect_err("the sender check refuses the address");
+        .expect_err("the sender cannot be stored");
     let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM mailserver")
         .fetch_one(st.pool())
         .await

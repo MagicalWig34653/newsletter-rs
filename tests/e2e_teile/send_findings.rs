@@ -179,8 +179,23 @@ async fn sf_refused_server_creation_and_spf_value_with_plus_all() {
         json!({"label": "Half", "host": host, "port": port.parse::<u16>().unwrap(), "tls": "none",
             "sender_name": "Beispielpraxis", "sender_address": "post@localhost"}),
     );
-    assert!(err, "{text}");
+    let refusal = "Die E-Mail-Adresse ist nicht gültig, zum Beispiel newsletter@praxis.example.";
+    assert!(err && text.contains(refusal), "{text}");
     assert_eq!(servers().await, before, "{text}");
+
+    // The administration refuses the forgotten dot for a mail server as it does for a sender (card DE47F28B).
+    let (s, r) = app
+        .v_post(
+            &chef,
+            "mail-servers",
+            json!({"bezeichnung": unique("Postausgang"), "host": host,
+                "port": port.parse::<u16>().unwrap(), "tls": "none",
+                "absender_name": "Beispielpraxis", "absender_adresse": "info@praxisde"}),
+        )
+        .await;
+    assert_ne!(s, 200, "{r}");
+    assert!(r.to_string().contains(refusal), "{r}");
+    assert_eq!(servers().await, before, "{r}");
 
     let (s, r) = app
         .v_post(
@@ -191,6 +206,20 @@ async fn sf_refused_server_creation_and_spf_value_with_plus_all() {
         )
         .await;
     assert_eq!(s, 200, "{r}");
+    // „Antworten gehen an“ of a sender goes through the same check: replies to a forgotten dot are lost.
+    let (status, refused) = app
+        .v_post(
+            &chef,
+            "senders",
+            json!({"name": "Beispielpraxis", "address": "post@spf.example.test", "reply_to": "info@praxisde",
+                "mail_server": r["id"], "dkim_mode": "provider"}),
+        )
+        .await;
+    assert_ne!(status, 200, "{refused}");
+    assert!(
+        refused.to_string().contains("Antworten gehen an"),
+        "{refused}"
+    );
     let (s, created) = app
         .v_post(
             &chef,

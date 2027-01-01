@@ -298,7 +298,8 @@
       feldFehler = { [r.daten.feld]: r.fehler ?? '' };
       return 'invalid';
     }
-    failure = r.fehler ?? 'Keine Verbindung zum Server.';
+    // „Bitte später noch einmal versuchen“ would contradict the automatic retry named next to it.
+    failure = (r.fehler ?? 'Keine Verbindung zum Server.').replace(' Bitte später noch einmal versuchen.', '');
     // Released or removed in the meantime: show where it went.
     if (!destroyed && (r.status === 409 || r.status === 404)) void laden();
     return 'failed';

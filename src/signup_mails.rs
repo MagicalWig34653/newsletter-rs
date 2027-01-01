@@ -1188,6 +1188,60 @@ impl Footer {
             .collect()
     }
 
+    /// The footer of a reader page as `frontend/src/App.svelte` draws it (light view), for the editor's frame.
+    pub fn page_lines(&self, look: &crate::mail_blocks::ReaderLook) -> String {
+        let link = |href: &str, label: &str, extra: &str| {
+            format!(
+                "<a href=\"{}\" style=\"{extra}color:{};text-decoration:underline;text-decoration-thickness:1px;\
+                 text-underline-offset:0.18em\">{}</a>",
+                html_escape(href),
+                look.fill,
+                html_escape(label)
+            )
+        };
+        let words = format!(
+            "font-family:{};font-size:14px;line-height:20px;color:#4d5761;overflow-wrap:break-word",
+            html_escape(look.font)
+        );
+        let c = &self.contact;
+        let mut address: Vec<String> = [&c.name, &c.street, &c.city]
+            .into_iter()
+            .flatten()
+            .map(|l| html_escape(l))
+            .collect();
+        if let Some(p) = &c.phone {
+            address.push(format!("Telefon: {}", link(&dial(p), p, "")));
+        }
+        if let Some(e) = &c.email {
+            address.push(format!("E-Mail: {}", link(&format!("mailto:{e}"), e, "")));
+        }
+        if let Some(w) = &c.website {
+            let shown = w.trim_start_matches("https://").trim_end_matches('/');
+            address.push(link(w, shown, ""));
+        }
+        let mut out = String::new();
+        if !address.is_empty() {
+            let lines: String = address
+                .iter()
+                .map(|l| format!("<span style=\"display:block\">{l}</span>"))
+                .collect();
+            out.push_str(&format!(
+                "<address style=\"margin:0 0 8px;font-style:normal;{words}\">{lines}</address>"
+            ));
+        }
+        let legal: String = self
+            .legal()
+            .map(|(l, u)| link(u, l, "display:inline-block;padding:4px 0;"))
+            .collect();
+        if !legal.is_empty() {
+            out.push_str(&format!(
+                "<nav style=\"display:flex;flex-wrap:wrap;column-gap:24px;row-gap:4px;margin:0;padding:0;{words}\">\
+                 {legal}</nav>"
+            ));
+        }
+        out
+    }
+
     /// The logo and the footer lines for showing blocks one by one in the editor.
     pub fn frame_values(&self) -> FrameValues {
         let logo = self.logo.as_ref().map_or_else(String::new, |l| {
@@ -1220,6 +1274,16 @@ impl Footer {
             self.html_lines(),
             font = crate::theme::mail_font(self.font.as_deref()),
         )
+    }
+}
+
+/// What the reader pages of this customer draw their button and links with.
+pub fn reader_look(customer: &Customer) -> crate::mail_blocks::ReaderLook {
+    let [fill, _, on_fill] = crate::theme::palette(customer.color()).light;
+    crate::mail_blocks::ReaderLook {
+        fill,
+        on_fill,
+        font: crate::theme::reader_font(customer.font.as_deref()),
     }
 }
 

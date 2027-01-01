@@ -374,15 +374,19 @@ async fn only_who_manages_all_customers_may_assign() {
         json!({"object_type": "recipient", "ids": [c], "target_customer": "Beispielladen Süd"});
     for (tool, args) in [
         ("assign_to_newsletter", args),
-        ("people", json!({})),
         (
             "person_newsletters",
-            json!({"action": "unlock", "email": "nora@example.test"}),
+            json!({"action": "add", "email": "nora@example.test", "roles": ["Verwaltung"]}),
         ),
     ] {
         let (failed, _, text) = e.mcp(Some(admin), tool, args).await;
         assert!(failed && text.contains("alle Newsletter"), "{tool}: {text}");
     }
+    // The people of the own newsletter are there for its administration, nobody else.
+    e.user(e.south, "Sam", &["Verwaltung"]).await;
+    let (failed, _, text) = e.mcp(Some(admin), "people", json!({})).await;
+    assert!(!failed && text.contains("nora@example.test"), "{text}");
+    assert!(!text.contains("sam@example.test"), "{text}");
     assert_eq!(e.owner("contacts", c).await, e.north);
     assert!(e.audit().await.is_empty());
 }

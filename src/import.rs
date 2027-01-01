@@ -2,6 +2,7 @@
 //! proof of consent. The import never sends mails.
 
 use crate::domain_check::{DomainCheck, Verdict};
+use crate::status_words::{status_word, word};
 use crate::store::{STATUS_CLEANED, STATUS_SUBSCRIBED, STATUS_UNSUBSCRIBED, Store, StoreError};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use chrono_tz::Tz;
@@ -627,17 +628,7 @@ impl Bericht {
     /// Report as German text.
     pub fn text(&self) -> String {
         use std::fmt::Write;
-        let status = |s: &str| {
-            match s {
-                "pending" => "wartend",
-                "subscribed" => "angemeldet",
-                "unsubscribed" => "abgemeldet",
-                "cleaned" => "bereinigt",
-                "ohne" => "kein newsletter",
-                x => x,
-            }
-            .to_string()
-        };
+        let status = |s: &str| status_word(s).unwrap_or(s).to_string();
         let mut t = String::new();
         let lauf = if self.gespeichert {
             "gespeichert"
@@ -647,7 +638,13 @@ impl Bericht {
         let _ = writeln!(t, "Import aus Mailchimp ({lauf})\n\n{NO_MAIL_NOTICE}\n");
         let _ = writeln!(t, "Gelesene Zeilen:");
         for d in &self.dateien {
-            let _ = writeln!(t, "  {} ({}): {}", d.art, d.datei, d.zeilen);
+            // The file kind of cleaned addresses is named like the state.
+            let art = if d.art == Art::Bereinigt.name() {
+                word(STATUS_CLEANED)
+            } else {
+                d.art
+            };
+            let _ = writeln!(t, "  {art} ({}): {}", d.datei, d.zeilen);
         }
         let neu: u64 = self.neu.values().sum();
         let _ = writeln!(t, "Neu angelegt: {neu}");

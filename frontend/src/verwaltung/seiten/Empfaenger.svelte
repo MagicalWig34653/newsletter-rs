@@ -136,6 +136,14 @@
     previous = url;
     const r = await anfrage<Daten>('GET', 'recipients?' + query);
     if (request !== revision) return;
+    // The page is gone (its last entry was deleted or left the filter, or the link is old): show the last one there is.
+    // The address is replaced, so "back" does not lead to the page that is gone. Until then the list stays busy.
+    const last = r.status === 200 ? Math.max(1, Math.ceil(r.daten.gesamt / r.daten.pro_seite)) : seite;
+    if (seite > last) {
+      previous = '';
+      seite = last;
+      return;
+    }
     refreshing = false;
     if (r.status === 200) d = r.daten;
     else fehler = r.fehler;

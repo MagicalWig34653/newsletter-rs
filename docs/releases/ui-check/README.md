@@ -3,7 +3,7 @@
 A release tag only builds with `vX.Y.Z.json` in this folder (`scripts/release-gate.mjs`).
 
 1. Bump the version and merge it. Start the workflow “UI check” on that state (by hand, or push a branch
-   `ui-check/vX.Y.Z`). Result: artifact `ui-check-report` with `report.md`, `report.json`, `images/` and `sheets/`.
+   `ui-check/vX.Y.Z`). Result: artifact `test-report-ui-check` (kept for 3 days) with `report.md`, `report.json`, `images/` and `sheets/`.
 2. An agent that did **not** build the change looks at every contact sheet in `sheets/`, then clicks on freely.
    Sheets keep every picture at its own width: phone and tablet of a state share one, each desktop width has its own,
    full pages and movements one per browser. A sheet identical to an earlier one is left out.

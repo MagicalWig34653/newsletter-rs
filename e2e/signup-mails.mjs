@@ -577,6 +577,53 @@ for (const kind of ['confirm', 'welcome', 'unsubscribe_link', 'already_subscribe
   assert.match(await p.getByRole('region', { name: 'Text ändern' }).innerText(), /„Einstellungen“ → „Kontakt und Rechtliches“/, `${kind}: not said where logo and footer are changed`);
   await p.setViewportSize(DESKTOP);
 }
+// Card E52C9CD7: under "Text ändern" the footer and the button of a page look as the reader gets them.
+{
+  const look = (node) => node.evaluate((el) => {
+    const s = getComputedStyle(el);
+    const full = el.parentElement.getBoundingClientRect().width;
+    return { color: s.color, background: s.backgroundColor, size: s.fontSize, weight: s.fontWeight, family: s.fontFamily, radius: s.borderRadius, height: el.offsetHeight, wide: el.getBoundingClientRect().width >= full - 1 };
+  });
+  const words = (node) => node.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { color: s.color, size: s.fontSize, family: s.fontFamily, line: s.lineHeight };
+  });
+  const seen = await (await browser.newContext({ viewport: DESKTOP })).newPage();
+  for (const [kind, path, label, button] of [
+    ['page_signup', 'subscribe', 'Anmelden', 'form button[type=submit]'],
+    ['page_link_expired', 'confirm?token=gibtsnicht', 'Zur Anmeldung', '[data-testid=page-content] a.page-button'],
+  ]) {
+    await seen.goto(`${BASE}/${path}`);
+    await seen.locator(button).waitFor();
+    await p.goto(`${BASE}/admin/reader-mails/${confirmKey.replace(/confirm$/, kind)}`);
+    for (const tab of ['Gestalten', 'Text ändern']) {
+      if (tab === 'Text ändern') await p.getByTestId('mail-editor').getByRole('button', { name: tab, exact: true }).click();
+      const root = p.getByTestId(tab === 'Gestalten' ? 'mail-canvas' : 'text-edit-page');
+      const content = tab === 'Gestalten' ? root : p.frameLocator('iframe[title="Seite zum Ändern"]').locator('body');
+      const shown = content.getByText(label, { exact: true }).last();
+      await shown.waitFor();
+      const own = content.locator('.reader-button').last();
+      await own.waitFor();
+      assert.deepEqual(await look(own), await look(seen.locator(button)), `${kind}, ${tab}: the button differs from the reader's`);
+      const foot = root.getByTestId('frame-foot');
+      assert.deepEqual(await words(foot.locator('address')), await words(seen.locator('footer address')), `${kind}, ${tab}: the footer differs from the reader's`);
+      assert.deepEqual(await words(foot.locator('nav a').first()), await words(seen.locator('footer nav a').first()), `${kind}, ${tab}: the legal links differ from the reader's`);
+    }
+  }
+  await seen.context().close();
+  // In fullscreen on a phone nothing stands between the toolbar and the mail: the long help text would peek out
+  // there in pieces once scrolled.
+  await p.setViewportSize(PHONE);
+  await p.goto(`${BASE}/admin/reader-mails/${confirmKey.replace(/confirm$/, 'page_signup')}`);
+  await p.getByTestId('mail-editor').getByRole('button', { name: 'Text ändern', exact: true }).click();
+  await p.getByTestId('text-edit-page').waitFor();
+  await p.getByRole('button', { name: 'Vollbild', exact: true }).click();
+  const gap = await p.locator('.editor-fullscreen').evaluate((el) =>
+    el.querySelector('[data-testid="text-edit-page"]').getBoundingClientRect().top - el.querySelector('.mail-toolbar').getBoundingClientRect().bottom);
+  assert.ok(gap <= 40, `phone fullscreen: ${Math.round(gap)} px between the toolbar and the mail`);
+  await p.getByRole('button', { name: 'Vollbild beenden' }).click();
+  await p.setViewportSize(DESKTOP);
+}
 // The hint stands below the footer. Tapped while the footer ends below the edge of the screen, it must still be readable:
 // inside the window and not behind the bar at the bottom.
 for (const [kind, image] of [['page_confirmed', 'frame-hint-page-confirmed']]) {
