@@ -319,9 +319,18 @@ pub(crate) fn name_mit_adresse(name: &str) -> bool {
             })
 }
 
-pub(crate) fn adresse_ok(a: &str) -> bool {
-    !a.contains(['\r', '\n']) && a.parse::<lettre::Address>().is_ok()
+/// The one check for sender and reply-to addresses, of senders and of mail servers. A domain without a dot is a
+/// forgotten dot („info@praxisde“): sending fails or replies are lost.
+pub(crate) fn address_ok(a: &str) -> bool {
+    !a.contains(['\r', '\n'])
+        && a.parse::<lettre::Address>()
+            .is_ok_and(|a| a.domain().contains('.'))
 }
+
+pub(crate) const BAD_ADDRESS: &str =
+    "Die E-Mail-Adresse ist nicht gültig, zum Beispiel newsletter@praxis.example.";
+pub(crate) const BAD_REPLY_TO: &str =
+    "„Antworten gehen an“ ist keine gültige E-Mail-Adresse (oder leer lassen).";
 
 impl Eingabe {
     /// The stored values of a server as input; the empty password keeps the stored one.
@@ -379,15 +388,11 @@ impl Eingabe {
                      und keine Zeichen < >. Die Adresse steht im Feld „E-Mail-Adresse“.",
                 ));
             }
-            if !adresse_ok(&e.absender_adresse) {
-                return Err(ungueltig(
-                    "Die Absenderadresse ist keine gültige E-Mail-Adresse.",
-                ));
+            if !address_ok(&e.absender_adresse) {
+                return Err(ungueltig(BAD_ADDRESS));
             }
-            if !e.antwort_an.is_empty() && !adresse_ok(&e.antwort_an) {
-                return Err(ungueltig(
-                    "„Antworten gehen an“ ist keine gültige E-Mail-Adresse (oder leer lassen).",
-                ));
+            if !e.antwort_an.is_empty() && !address_ok(&e.antwort_an) {
+                return Err(ungueltig(BAD_REPLY_TO));
             }
         }
         let host_ok = !e.host.is_empty()

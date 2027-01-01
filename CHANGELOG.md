@@ -6,6 +6,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 ## [Unveröffentlicht]
 
 ### Behoben
+- Eine E-Mail-Adresse ohne Punkt hinter dem @ (z. B. „info@praxisde“) wird jetzt auch beim Anlegen eines Mailservers
+  über Assistent oder Schnittstelle abgelehnt, und bei „Antworten gehen an“ auch bei den Absendern.
 - Ist ein Entwurf nicht gespeichert, steht darin nicht mehr „Bitte später noch einmal versuchen“ direkt vor dem Satz,
   dass das Speichern von selbst erneut versucht wird.
 
