@@ -267,6 +267,119 @@ await open().click();
   await p.keyboard.press('Escape');
 }
 
+// ---------------------------------------------------------------- An answer for a closed window is discarded (card DB4F2490)
+// The request whose answer is still on its way: `arrived()` says whether it is already there.
+async function askSlowly() {
+  const sent = p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/ai-assist'));
+  await dialog.getByTestId('ai-ask').click();
+  const request = await sent;
+  let there = false;
+  const response = request.response().then((r) => ((there = true), r));
+  return { arrived: () => there, done: async () => { await (await response).finished(); await p.waitForTimeout(1000); } };
+}
+const close = async () => {
+  await p.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+};
+const reopen = async () => {
+  await showMenu();
+  await open().click();
+  await dialog.waitFor();
+};
+const oldMail = [{ type: 'heading', text: 'Alte Antwort, die niemand mehr will', align: 'left' }];
+const noOldAnswer = async (why) => {
+  assert.equal(await dialog.getByTestId('ai-result').count(), 0, why);
+  assert.ok(!(await dialog.textContent()).includes('Alte Antwort'), why);
+};
+
+await p.goto(`${BASE}/admin/drafts/new`);
+await p.getByTestId('mail-empty').waitFor();
+await p.getByRole('textbox', { name: 'Betreff' }).fill('Sommerfest in der Beispielpraxis');
+await p.getByRole('button', { name: 'Überschrift und Text' }).click();
+await reopen();
+await action('Mail neu schreiben').click();
+await dialog.getByLabel('Was soll in der Mail stehen?').fill('Einladung zum Sommerfest');
+await queue(result(JSON.stringify(generated)));
+await dialog.getByTestId('ai-ask').click();
+await dialog.getByTestId('ai-apply').click();
+await dialog.waitFor({ state: 'detached' });
+await shows('Wir laden Sie zum Sommerfest ein');
+const mailText = await canvas.innerText();
+
+// The case of the card: ask for a whole mail, close while Claude works, choose a paragraph, open again.
+await reopen();
+await action('Mail neu schreiben').click();
+await dialog.getByLabel('Was soll in der Mail stehen?').fill('Bitte alles neu, mit Hinweis auf den Parkplatz');
+await queue({ ...result(JSON.stringify(oldMail)), delay: 3000 });
+let slow = await askSlowly();
+await dialog.getByTestId('ai-waiting').waitFor();
+await close();
+await blocks.nth(1).click();
+await reopen();
+assert.ok(!slow.arrived(), 'the window is open again before the old answer is there');
+await dialog.getByTestId('ai-source').getByText(/Text: „Am Samstag feiern wir/).waitFor();
+await slow.done();
+await noOldAnswer('the old answer does not appear in the new window');
+await dialog.getByTestId('ai-source').getByText(/Text: „Am Samstag feiern wir/).waitFor();
+assert.equal(await canvas.innerText(), mailText, 'the mail is as it was');
+await image('neu-geoeffnet');
+// What was typed into the window is still there, too.
+await action('Mail neu schreiben').click();
+assert.equal(await dialog.getByLabel('Was soll in der Mail stehen?').inputValue(), 'Bitte alles neu, mit Hinweis auf den Parkplatz');
+
+// A new question while the old one still runs: the old answer must not take its place.
+await queue({ ...result(JSON.stringify(oldMail)), delay: 1500 });
+slow = await askSlowly();
+await close();
+await reopen();
+await action('Mail neu schreiben').click();
+await queue({ ...result(JSON.stringify([{ type: 'heading', text: 'Neue Antwort', align: 'left' }])), delay: 3000 });
+const fresh = await askSlowly();
+assert.ok(!slow.arrived(), 'the new question is out before the old answer is there');
+await slow.done();
+await dialog.getByTestId('ai-waiting').waitFor();
+await noOldAnswer('the old answer does not replace the waiting of the new question');
+await fresh.done();
+await dialog.getByTestId('ai-after').getByText('Neue Antwort').waitFor();
+await close();
+
+// A late error belongs to the closed window as well.
+await reopen();
+await action('Mail neu schreiben').click();
+await queue({ status: 500, delay: 2000 });
+slow = await askSlowly();
+await close();
+await reopen();
+assert.ok(!slow.arrived(), 'the window is open again before the old error is there');
+await slow.done();
+assert.equal(await dialog.getByRole('alert').count(), 0, 'no old error in the new window');
+
+// The answer is there, only its preview is still being built: closing discards it, too.
+await action('Mail neu schreiben').click();
+let release;
+const held = new Promise((done) => (release = done));
+let building;
+const asksPreview = new Promise((done) => (building = done));
+await p.route('**/mail-blocks/render', async (route) => {
+  if (!route.request().postData()?.includes('Alte Antwort')) return route.continue();
+  building();
+  await held;
+  await route.continue();
+});
+await queue(result(JSON.stringify(oldMail)));
+await dialog.getByTestId('ai-ask').click();
+await asksPreview;
+await close();
+await reopen();
+const built = p.waitForResponse((r) => r.url().endsWith('/mail-blocks/render') && r.request().postData()?.includes('Alte Antwort'));
+release();
+await (await built).finished();
+await p.waitForTimeout(1000);
+await noOldAnswer('the old preview does not appear in the new window');
+await p.unroute('**/mail-blocks/render');
+await close();
+assert.equal(await canvas.innerText(), mailText, 'the mail is as it was');
+
 assert.deepEqual(errors, [], 'no errors in the browser console');
 await browser.close();
 console.log('Browser E2E AI help: green');
