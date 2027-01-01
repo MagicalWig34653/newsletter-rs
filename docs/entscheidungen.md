@@ -4264,6 +4264,7 @@ visible scrollbar.
 - **`latest` only after a full run:** it is no longer set by the image build alone. `test_level.py latest` runs after
   the build (`image.yml`) and after the full run (`ci.yml`); the later one finds both. It never moves to an older
   commit. **Consequence:** after a small change `latest` follows with the nightly run.
+- Abweichung IMAGE-TAGS: Lino 26.12. (card DCDF05FC): `latest` only after a green full run of the commit, so that it never points to an untested image; `:sha-<short>` still comes with every push.
 - **Every commit of `main` gets its own run** (concurrency group per commit); otherwise the next push drops a
   waiting full run and the tested state is lost.
 - **Pull requests of the project page** are tested by the job `site` in `ci.yml`, no longer by `pages.yml`.
@@ -5135,3 +5136,10 @@ of both.
 - **Decision:** the editor drops „Bitte später noch einmal versuchen“ from the reason at its source, for its own
   warning and for the note on other pages. **Reason:** both say in the next sentence that saving is retried
   automatically. No new save handling: card 484823D1 itself shipped with PR 447 (1.2.0).
+
+## 2026-12-31 – CI artifacts: three days, on green runs only as review evidence (order f-793fa8b7)
+
+- **Decision:** every artifact is kept for at most three days. Pictures and reports somebody reviews are called
+  `review-pictures…` or `test-report…` and also come from green runs; screenshots of the project page only from red ones.
+  The click-through report is now `test-report-ui-check`. **Reason:** the Actions storage was full.
+- **Decision:** an upload no later job downloads never turns a run red (`continue-on-error`).
