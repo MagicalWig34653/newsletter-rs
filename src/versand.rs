@@ -2426,8 +2426,7 @@ pub fn grund_einfach(roh: &str) -> &'static str {
         "Der Mailserver für den Versand hat die Mail abgelehnt (zum Beispiel als unerwünscht eingestuft). \
          Passiert das bei vielen Adressen, bitte die technische Betreuung informieren."
     } else if r.starts_with("smtp:") {
-        "Der Mailserver für den Versand hat die Mail mehrmals nur vorübergehend abgelehnt; sie ist nicht \
-         rausgegangen. Bitte bei vielen Adressen die technische Betreuung informieren."
+        "Der Mailserver für den Versand hat sie mehrmals abgelehnt. Bitte die technische Betreuung informieren."
     } else if antwort_endgueltig {
         "Der Mailserver des Empfängers hat die Mail abgelehnt (zum Beispiel als unerwünscht eingestuft). \
          Passiert das bei vielen Adressen, bitte die technische Betreuung informieren."

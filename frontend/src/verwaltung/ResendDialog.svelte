@@ -40,8 +40,8 @@
     <Dialog.Header>
       <Dialog.Title>Noch einmal senden?</Dialog.Title>
       <Dialog.Description>
-        {#if resend.not_delivered}Dieselbe Mail geht an {people(resend.not_delivered)}, die sie sicher nicht bekommen {resend.not_delivered === 1 ? 'hat' : 'haben'}.{:else}Sicher nicht angekommen ist bei niemandem etwas. Offen ist nur, wer unklar ist.{/if}
-        Wer sie schon hat, bekommt nichts. Wer sich inzwischen abgemeldet hat, wird übersprungen.
+        {#if resend.not_delivered}Dieselbe Mail geht an {people(resend.not_delivered)}, die sie sicher nicht bekommen {resend.not_delivered === 1 ? 'hat' : 'haben'}.{:else}Übrig sind nur unklare Adressen. Senden geht erst mit Haken.{/if}
+        Wer schon zugestellt ist, bekommt nichts. Wer sich inzwischen abgemeldet hat, wird übersprungen.
       </Dialog.Description>
     </Dialog.Header>
     {#if resend.unclear_count}

@@ -162,14 +162,26 @@ async fn ru_after_an_outage_only_the_unreached_get_the_newsletter_again() {
 
     // The same walk in a real browser, with `RESEND_BROWSER` (scripts/e2e.sh and `make resend-images`).
     if std::env::var_os("RESEND_BROWSER").is_some() {
-        browser(&app, &chef, "outage", id).await;
+        newsletter::benutzer::create_role(
+            &app.store,
+            "Report only",
+            "",
+            &["versand.lesen"],
+            "web",
+            None,
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+        let reader = app.verwalter(&["Report only"]).await;
+        browser(&app, &chef, "outage", id, Some(&reader)).await;
         // Nothing was queued while the server was still down; now it recovers.
         mode.store(DOWN, SeqCst);
-        browser(&app, &chef, "down", id).await;
+        browser(&app, &chef, "down", id, None).await;
         mode.store(WORKS, SeqCst);
-        browser(&app, &chef, "send", id).await;
+        browser(&app, &chef, "send", id, None).await;
         finish(&app, id).await;
-        browser(&app, &chef, "after", id).await;
+        browser(&app, &chef, "after", id, None).await;
     } else {
         let page = app.v_get(&chef, &format!("campaigns/{id}")).await.1;
         assert_eq!(page["resend"]["not_delivered"], 5, "{page}");
@@ -218,13 +230,22 @@ async fn ru_after_an_outage_only_the_unreached_get_the_newsletter_again() {
 }
 
 /// Runs e2e/resend.mjs on the state the test has prepared.
-async fn browser(app: &App, staff: &Verwalter, mode: &str, campaign: u64) {
+async fn browser(
+    app: &App,
+    staff: &Verwalter,
+    mode: &str,
+    campaign: u64,
+    reader: Option<&Verwalter>,
+) {
     let mut node = Command::new("node");
     node.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/e2e/resend.mjs"))
         .env("BASE", &app.base)
         .env("SESSION", &staff.token)
         .env("MODE", mode)
         .env("CAMPAIGN", campaign.to_string());
+    if let Some(reader) = reader {
+        node.env("READONLY_SESSION", &reader.token);
+    }
     let status = tokio::task::spawn_blocking(move || node.status())
         .await
         .unwrap()

@@ -5198,3 +5198,24 @@ of both.
   certainly did not arrive, unclear ones only after an explicit tick (empty by default), dead addresses never.
   **Reason:** the order („ausgenommen oder vorher gefragt“); the automatic rule „unclear is not retried“ stays.
 - **Open:** Lino decides whether the tick for unclear ones exists at all.
+
+## 2027-01-01 – Resend to the unreached only, built (cards ECA27C32, 043186DB)
+
+- **Decided by Lino (1.1., review BF9A48FE):** variant with the tick: unclear ones are left out at first; with the tick
+  they go along, with a warning.
+- **Group noted at the failure** (`deliveries.failure_group`), not guessed from the text. 4xx, connection and TLS errors
+  after all attempts: not delivered. 5xx and bounces: dead. Broken connection, silence, unintelligible answer, crash:
+  unclear. Older failures count as not delivered only with an unmistakable text. **Reason:** the concept table; in doubt
+  unclear.
+- **Every network error is unclear** and pauses the server like silence, also one before the mail data. **Reason:**
+  lettre does not tell the phase, and a second mail is worse than a tick. A connection that never comes up is still
+  retried.
+- **A 5xx that is not about the address** (for example the own server refusing as spam) also counts as dead and is not
+  offered again. **Reason:** the concept (“refused for good”); the report names the reason, „Als neuen Entwurf
+  übernehmen“ remains.
+- **Server check before queueing** (`Mailer::check`, connect and sign in). **Reason:** concept: still down means a
+  message in the window and nothing sent.
+- **Refused after a changed, untested text:** a send finished while paused with a text that had no test mail offers no
+  resend (answer names „Als neuen Entwurf übernehmen“).
+- **MCP** `send_unreached` asks the same question: without `confirm` nothing is sent; `confirm` is the number of
+  recipients shown.

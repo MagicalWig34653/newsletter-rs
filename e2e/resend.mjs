@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { foto, setScreenshotColorScheme } from '../scripts/browser-hilfen.mjs';
 
-const { BASE, SESSION, MODE, CAMPAIGN, RESEND_IMAGES: IMAGES, CHROMIUM } = process.env;
+const { BASE, SESSION, READONLY_SESSION, MODE, CAMPAIGN, RESEND_IMAGES: IMAGES, CHROMIUM } = process.env;
 assert.ok(BASE && SESSION && MODE && CAMPAIGN, 'environment incomplete');
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
@@ -57,6 +57,21 @@ if (MODE === 'outage') {
   await dialog.getByRole('button', { name: 'Abbrechen' }).click();
   await button.click();
   assert.equal(await dialog.getByRole('checkbox').isChecked(), false);
+  await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+  // "Einfach": the same button, no list of addresses.
+  await page.getByRole('button', { name: 'Einfach', exact: true }).click();
+  await page.getByTestId('simple-report').getByRole('button', { name: 'An die 5 nicht Erreichten senden' }).waitFor();
+  assert.equal(await page.getByTestId('group-unclear').count(), 0);
+  await images('simple', 'Ansicht „Einfach“: derselbe Knopf, ohne Adressliste.');
+  await page.getByRole('button', { name: 'Ausführlich', exact: true }).click();
+  await page.getByTestId('group-unclear').waitFor();
+  // Without the right to release: a sentence instead of the button.
+  await context.clearCookies();
+  await context.addCookies([{ name: 'nl_verwaltung', value: READONLY_SESSION, url: BASE }]);
+  await page.reload();
+  await page.getByText('darf eine Person mit dem Recht „Versand freigeben“').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'An die 5 nicht Erreichten senden' }).count(), 0);
+  await images('no-right', 'Ohne Freigabe-Recht: statt des Knopfs steht, wer senden darf.');
 } else if (MODE === 'down') {
   await button.click();
   await dialog.getByRole('button', { name: 'An 5 Personen senden' }).click();
