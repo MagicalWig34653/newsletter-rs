@@ -7,7 +7,8 @@
   import { mailPart } from './mail-part';
   import type { CanvasFrame } from '../signupMails';
 
-  let { frame, page, children }: { frame: CanvasFrame; page: boolean; children: Snippet } = $props();
+  /** `own`: logo and footer are blocks of this page. */
+  let { frame, page, own = false, children }: { frame: CanvasFrame; page: boolean; own?: boolean; children: Snippet } = $props();
 
   let hint = $state<'logo' | 'foot' | null>(null);
   // The mail's own rule: up to a 480 px window (a card of 456 px) the insets shrink from 48 to 24 px.
@@ -26,7 +27,7 @@
     node.scrollIntoView({ block: 'nearest', behavior });
   };
   const tap = 'absolute inset-0 cursor-help rounded-md border-0 bg-transparent p-0 focus-visible:ring-3 focus-visible:ring-[#0054a3] focus-visible:ring-inset active:bg-black/5';
-  const hints = $derived({
+  const hints = $derived(own ? { logo: { text: 'Das Logo ändern Sie unter „Gestalten“.', to: '' }, foot: { text: 'Den Fuß ändern Sie unter „Gestalten“.', to: '' } } : {
     logo: { text: 'Das Logo ändern Sie unter „Einstellungen“ → „Branding“.', to: '/settings/branding' },
     // Without a logo there is nothing to tap at the top, so the footer says where to choose one.
     foot: { text: `Kontaktdaten, Impressum und Datenschutz ändern Sie unter „Einstellungen“ → „Kontakt und Rechtliches“.${frame.logo ? '' : ' Ein Logo wählen Sie unter „Branding“.'}`, to: '/settings/contact' },
@@ -38,7 +39,7 @@
     <!-- The margin keeps it clear of the bar with "Übernehmen" at the lower edge of a phone. -->
     <p use:reveal class="m-0 scroll-mb-28 border-y border-[#bfdbfe] bg-[#eff6ff] px-3 py-2 text-sm text-[#1e3a8a]" role="status">
       {hints[part].text}
-      {#if app.darf('einstellungen.lesen')}<a class="frame-link inline-flex min-h-7 items-center underline underline-offset-2" href={href(hints[part].to)}>Zu den Einstellungen</a>{/if}
+      {#if hints[part].to && app.darf('einstellungen.lesen')}<a class="frame-link inline-flex min-h-7 items-center underline underline-offset-2" href={href(hints[part].to)}>Zu den Einstellungen</a>{/if}
     </p>
   {/if}
 {/snippet}
@@ -52,7 +53,7 @@
       </div>
       {@render note('logo')}
     </div>
-  {:else if page}
+  {:else if page && frame.sender}
     <div role="listitem"><p class="m-0 text-lg font-bold text-[#0054a3]" style:padding="24px {side}px 0">{frame.sender}</p></div>
   {/if}
 

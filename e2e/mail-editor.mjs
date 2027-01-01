@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { randomBytes } from 'node:crypto';
-import { plainVersion, mailJa, setScreenshotColorScheme, blockPalette, fromMenu, mailView } from '../scripts/browser-hilfen.mjs';
+import { verwaltungsApi, plainVersion, mailJa, setScreenshotColorScheme, blockPalette, fromMenu, mailView } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw', MAIL_EDITOR_IMAGES: IMAGES } =
   process.env;
@@ -119,9 +119,11 @@ const block = (n) => blocks.nth(n);
 /** Waits until the mail in the editor shows `text` (it is rebuilt by the program after a short pause). */
 const shows = (text) => canvas.getByText(text).first().waitFor();
 
+/** IMAGES_ONLY=<regular expression>: only these pictures. */
+const ONLY = new RegExp(process.env.IMAGES_ONLY ?? '');
 /** Images of the current state; on the phone the page is first scrolled to `focus` (the part the state is about). */
 async function image(name, focus = editor) {
-  if (!IMAGES) return;
+  if (!IMAGES || !ONLY.test(name)) return;
   const before = p.viewportSize();
   for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE]]) {
     await p.setViewportSize(size);
@@ -852,6 +854,72 @@ await imageSettings.getByRole('button', { name: 'Bild wählen' }).click();
 await picker.getByRole('button', { name: /ohne-beschreibung\.png/ }).click();
 await canvas.locator(`img[src*="/media/${bareToken}/"]`).waitFor();
 await saved();
+
+// ---------------------------------------------------------------- The footer is part of the mail (card 7B2A7130)
+const footerMail = async (title) => {
+  await p.getByRole('button', { name: /Erneut senden|Test-Mail an mich/ }).click();
+  await p.getByText(/Geschickt an .*\./).waitFor();
+  for (let i = 0; i < 100; i++) {
+    const r = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent(`to:"${EDITOR}"`)}`)).json();
+    const m = (r.messages ?? []).find((x) => x.Subject.includes(title));
+    if (m) return (await fetch(`${API}/api/v1/message/${m.ID}`)).json();
+    await new Promise((d) => setTimeout(d, 100));
+  }
+  throw new Error(`test mail „${title}“ not found`);
+};
+/** The received mail on computer and phone, light and dark. */
+const mailImage = async (m, name) => {
+  if (!IMAGES || !ONLY.test(name)) return;
+  const view = await p.context().newPage();
+  await view.goto(`${API}/view/${m.ID}.html`);
+  for (const [device, size] of [['rechner', DESKTOP], ['handy', PHONE]])
+    for (const scheme of ['light', 'dark']) {
+      await view.setViewportSize(size);
+      await view.emulateMedia({ colorScheme: scheme });
+      await view.screenshot({ path: `${IMAGES}/${name}-${device}-${scheme === 'light' ? 'hell' : 'dunkel'}.png`, fullPage: true });
+    }
+  await view.close();
+};
+const footerLines = canvas.getByTestId('footer-lines');
+await p.goto(`${BASE}/admin/drafts/new`);
+await subject.fill('Fußzeile geändert');
+await p.getByRole('button', { name: 'Überschrift und Text' }).click();
+await footerLines.getByText(/Newsletter abbestellen|abmelden/i).first().waitFor();
+await image('footer-usual', footerLines);
+await footerLines.getByRole('button', { name: 'Grund der Mail, Fußzeile' }).click();
+// A line without the link to unsubscribe: the editor says so, and the mail still gets it.
+await p.locator('#block-small').fill('Diese Mail bekommen Sie, weil Sie sie bestellt haben.');
+await p.getByTestId('footer-link-missing').first().waitFor();
+await image('footer-link-missing', p.getByTestId('footer-link-missing'));
+await p.locator('#block-small').fill('Diese Mail bekommen Sie, weil Sie sie bestellt haben. [Nicht mehr bekommen]({{unsubscribe_link}})');
+await p.getByTestId('footer-link-missing').waitFor({ state: 'detached' });
+await closeBlock();
+await footerLines.getByText('Nicht mehr bekommen').waitFor();
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
+await p.waitForURL(/\/admin\/drafts\/\d+$/);
+await saved();
+await image('footer-changed', footerLines);
+const changedFooter = await footerMail('Fußzeile geändert');
+assert.match(changedFooter.HTML, /weil Sie sie bestellt haben/);
+assert.match(changedFooter.Text, /weil Sie sie bestellt haben/);
+assert.match(changedFooter.HTML, />Nicht mehr bekommen</);
+await mailImage(changedFooter, 'footer-changed-mail');
+
+// Own HTML: the usual footer is written out into it and then belongs to the person.
+const footerApi = await verwaltungsApi(p.context(), BASE);
+const own = await footerApi.post('campaigns', { betreff: 'Eigenes HTML mit Fuß', html: '<h1>Neues im Januar</h1><p>Wir haben wieder geöffnet.</p>', text: 'Wir haben wieder geöffnet.' });
+await p.goto(`${BASE}/admin/drafts/${own.id}`);
+await p.getByTestId('footer-offer').waitFor();
+await image('footer-html-offer', p.getByTestId('footer-offer'));
+await p.getByRole('button', { name: 'Fußzeile bearbeiten' }).click();
+await p.getByTestId('footer-offer').waitFor({ state: 'detached' });
+await saved();
+await image('footer-html-written', editor);
+const written = await footerMail('Eigenes HTML mit Fuß');
+// The footer stands in the mail once; the personal link exists only in the real newsletter.
+assert.equal(written.HTML.match(/Vom Newsletter abmelden/g)?.length, 1, written.HTML);
+assert.doesNotMatch(written.HTML, /\{\{/);
+await mailImage(written, 'footer-html-mail');
 
 assert.deepEqual(errors, [], 'no errors in the browser console');
 await browser.close();

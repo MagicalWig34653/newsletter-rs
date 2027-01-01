@@ -1993,7 +1993,7 @@ const anmeldeseite = await p.getByRole('link', { name: /\/c\/beispielverein\/sub
 await p.getByRole('link', { name: 'Anmeldeseite bearbeiten' }).click();
 await h1(p, 'Seite „Anmeldeseite“');
 await p.getByTestId('mail-canvas').getByLabel('Titel der Seite', { exact: true }).fill('Neues vom Verein');
-await p.getByTestId('mail-block').first().click();
+await p.getByTestId('mail-canvas').getByRole('button', { name: /^Text, Baustein/ }).first().click();
 await p.locator('#block-text').fill('Termine und Berichte per E-Mail.');
 await p.getByTestId('mail-block').filter({ hasText: 'E-Mail-Adresse' }).click();
 await p.locator('#block-form-button').fill('Dabei sein');

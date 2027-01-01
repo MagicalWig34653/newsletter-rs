@@ -12,8 +12,10 @@ export type Kind =
   | 'page_pending'
   | 'page_confirmed'
   | 'page_unsubscribed'
-  | 'page_link_expired';
-export type Section = 'signup' | 'system' | 'pages';
+  | 'page_link_expired'
+  | 'invitation'
+  | 'send_report';
+export type Section = 'signup' | 'system' | 'pages' | 'team';
 
 export type MailSummary = {
   key: string;
@@ -85,6 +87,7 @@ export const sections: { id: Section; title: string; hint: string }[] = [
   { id: 'signup', title: 'Anmeldung', hint: 'Die Mails nach dem Eintragen und nach dem Klick auf den Bestätigungslink.' },
   { id: 'system', title: 'Systemmails', hint: 'Mails, die Leser selbst anfordern.' },
   { id: 'pages', title: 'Seiten', hint: 'Die Anmeldeseite und was Leser im Browser sehen, nachdem sie sich eingetragen, bestätigt oder abgemeldet haben.' },
+  { id: 'team', title: 'Mails ans Team', hint: 'Mails an Personen, die in der Verwaltung mitarbeiten, nicht an Leser.' },
 ];
 
 export function stateLabel(state: MailState): string {

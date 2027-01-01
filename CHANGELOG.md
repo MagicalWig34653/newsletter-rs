@@ -25,6 +25,16 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   Bestätigungs-Mail. Die PHP-Bibliothek kann den Wortlaut der eigenen Website mitgeben (`consentText`); ältere Aufrufe
   gelten weiter.
 
+### Alle Mails und Seiten ganz bearbeiten
+- Fußzeile unter Newslettern: Grund der Mail mit Abmeldelink, Kontakt, Impressum und Datenschutz stehen im Entwurf als
+  Bausteine unter der Mail und lassen sich dort ändern, verschieben oder weglassen. Bei eigenem HTML schreibt
+  „Fußzeile bearbeiten“ die übliche Fußzeile in die Mail, danach gehört sie Ihnen. Fehlt der Abmeldelink, sagt der
+  Editor das, und die Mail bekommt ihn trotzdem.
+- Seiten für Leser: Logo, Kontakt, Impressum und Datenschutz sind Bausteine der Seite, ebenso die festen Sätze des
+  Anmeldeformulars und die Liste „Weitere Newsletter“ nach dem Abmelden.
+- Neu unter „Mails an Leser“: der Abschnitt „Mails ans Team“ mit „Einladung“ und „Versandbericht“.
+- Was niemand ändert, geht genau wie vorher raus. Alles geht auch über den Assistenten.
+
 ### Personen im Assistenten auch für einen einzelnen Newsletter
 - Wer bei einem Newsletter „Personen verwalten“ darf, kann das jetzt auch im Assistenten: die Personen dieses
   Newsletters ansehen, anlegen, sperren, entsperren, einladen, abmelden, Rollen ändern und entfernen. Es gelten

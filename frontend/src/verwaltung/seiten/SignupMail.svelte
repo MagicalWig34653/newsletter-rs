@@ -21,7 +21,7 @@
   import VersionHistory, { type VersionContent } from '../mail-editor/VersionHistory.svelte';
   import TextVersion from '../mail-editor/TextVersion.svelte';
   import TextEdit from '../mail-editor/TextEdit.svelte';
-  import { isWhole, type Block } from '../mail-editor/blocks';
+  import { isWhole, kindsOf, type Block } from '../mail-editor/blocks';
   import type { MailDetail, Template, Version } from '../signupMails';
 
   let { mailKey }: { mailKey: string } = $props();
@@ -238,6 +238,10 @@
         return 'Sehen Leser, nachdem sie sich abgemeldet haben.';
       case 'page_link_expired':
         return 'Sehen Leser, wenn ihr Bestätigungslink abgelaufen oder schon benutzt ist.';
+      case 'invitation':
+        return 'Geht raus, wenn Sie jemanden in die Verwaltung einladen. Wer schon ein Konto hat, bekommt stattdessen einen kurzen Hinweis.';
+      case 'send_report':
+        return 'Geht nach dem Versand eines Newsletters an die Personen, die diesen Bericht eingeschaltet haben.';
       default:
         return 'Geht gleich nach dem Eintragen raus; erst der Klick darin meldet an.';
     }
@@ -246,6 +250,8 @@
   const whole = $derived(isWhole(blocks));
   /** What the program adds to one's own text version: differs per mail (only the welcome mail has an unsubscribe link). */
   const textNote = $derived.by(() => {
+    if (mail?.kind === 'invitation') return 'Für Mailprogramme ohne HTML. Der Einrichtungslink muss darin stehen.';
+    if (mail?.kind === 'send_report') return 'Für Mailprogramme ohne HTML.';
     if (whole) return `Für Mailprogramme ohne HTML. Der ${mail?.kind === 'confirm' ? 'Bestätigungslink' : 'Abmeldelink'} muss darin stehen; die Zeilen unten in der Mail kommen dazu.`;
     switch (mail?.kind) {
       case 'welcome':
@@ -260,7 +266,9 @@
   });
   /** Phone or desktop width: one switch in the editor's toolbar for the canvas and the page preview. */
   let width = $state<'phone' | 'desktop'>(startWidth());
-  const audience = $derived(isPage ? 'Leser sehen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : mail?.kind === 'already_subscribed' ? 'Neue Eintragungen bekommen' : 'Neue Anmeldungen bekommen');
+  /** Invitation and report go to people who work with the newsletter, not to readers. */
+  const who = $derived(mail?.section === 'team' ? 'Die Empfänger' : 'Leser');
+  const audience = $derived(isPage ? 'Leser sehen' : mail?.kind === 'invitation' ? 'Neue Einladungen bekommen' : mail?.kind === 'send_report' ? 'Neue Berichte bekommen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : mail?.kind === 'already_subscribed' ? 'Neue Eintragungen bekommen' : 'Neue Anmeldungen bekommen');
 </script>
 
 <a class="mb-3 inline-flex items-center gap-1 text-sm max-lg:min-h-11" href={href('/reader-mails')}><ArrowLeft size={16} aria-hidden="true" />Alle Mails und Seiten</a>
@@ -281,9 +289,9 @@
     {#if mail.state === 'draft' && isPage}
       <Alert art="warnung">Ihre Änderung ist gespeichert. Leser sehen noch die bisherige Fassung. Prüfen Sie die Vorschau; danach übernehmen Sie.</Alert>
     {:else if mail.state === 'draft' && !mail.draft_tested}
-      <Alert art="warnung">Ihre Änderung ist gespeichert. Leser bekommen noch die bisherige Fassung. Schicken Sie eine Test-Mail; danach können Sie übernehmen.</Alert>
+      <Alert art="warnung">Ihre Änderung ist gespeichert. {who} bekommen noch die bisherige Fassung. Schicken Sie eine Test-Mail; danach können Sie übernehmen.</Alert>
     {:else if mail.state === 'draft'}
-      <Alert art="info">Die Test-Mail mit diesem Stand ist raus. Passt alles, übernehmen Sie die Änderung. Leser bekommen noch die bisherige Fassung.</Alert>
+      <Alert art="info">Die Test-Mail mit diesem Stand ist raus. Passt alles, übernehmen Sie die Änderung. {who} bekommen noch die bisherige Fassung.</Alert>
     {:else if mail.state === 'own'}
       <Alert art="info">{audience} Ihren eigenen Text{mail.published_at ? ` (übernommen ${zeit(mail.published_at)}${mail.published_by ? ` von ${mail.published_by}` : ''})` : ''}.</Alert>
     {:else}
@@ -291,7 +299,7 @@
     {/if}
     {#if locked}
       <Alert art="warnung">
-        {#each missingRequired as p (p.code)}Der {p.label} fehlt. Ohne ihn {p.code === '{{unsubscribe_link}}' ? 'kann sich niemand abmelden' : 'kann niemand bestätigen'}.{/each}
+        {#each missingRequired as p (p.code)}Der {p.label} fehlt. Ohne ihn {p.code === '{{unsubscribe_link}}' ? 'kann sich niemand abmelden' : p.code === '{{setup_link}}' ? 'kann sich niemand anmelden' : 'kann niemand bestätigen'}.{/each}
         Test-Mail und Übernehmen gehen erst, wenn er wieder drin ist, etwa als Link eines Knopfs.
       </Alert>
     {/if}
@@ -311,7 +319,7 @@
       </Alert>
     {/if}
     {#if mail.legal_removed && mail.missing_legal.length === 0}
-      <Alert art="warnung">Diese Mail zeigt Impressum oder Datenschutz nicht mehr. Das ist möglich, aber meist nicht gewollt: Der Baustein „Impressum und Datenschutz“ bringt beides zurück.</Alert>
+      <Alert art="warnung">Diese {isPage ? 'Seite' : 'Mail'} zeigt Impressum oder Datenschutz nicht mehr. Das ist möglich, aber meist nicht gewollt: Der Baustein „Impressum und Datenschutz“ bringt beides zurück.</Alert>
     {/if}
     {#if notice}<Alert art={notice.kind}>{notice.text}</Alert>{/if}
   </div>
@@ -383,7 +391,7 @@
           </div>
         {/snippet}
         {#key version}
-          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} headChange={isPage && base && subject !== base.subject ? { label: 'Titel', from: base.subject, to: subject, revert: () => (subject = base.subject) } : null} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored textEdit={!isPage && !blocks && html.trim() ? textEdit : undefined} frame={whole ? null : mail.frame} footerNote="" allowHtml={!isPage} target={isPage ? 'page' : 'mail'} mailKey={isPage ? undefined : mailKey} textMail={mailKey} partDefaults={mail.footer_defaults} marks={mail.placeholders}
+          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} headChange={isPage && base && subject !== base.subject ? { label: 'Titel', from: base.subject, to: subject, revert: () => (subject = base.subject) } : null} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored textEdit={!isPage && !blocks && html.trim() ? textEdit : undefined} frame={whole ? null : mail.frame} frameLook={mail.frame} extraKinds={kindsOf(mail.default.blocks)} footerNote="" allowHtml={!isPage} target={isPage ? 'page' : 'mail'} {mailKey} textMail={mailKey} partDefaults={mail.footer_defaults} marks={mail.placeholders}
             htmlError={fieldErrors.html ?? null} emptyNote={!isPage && !blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
         {/key}
         {#if fieldErrors.blocks}<Alert>{fieldErrors.blocks}</Alert>{/if}
@@ -392,7 +400,7 @@
         {/if}
         <div class="flex flex-col gap-2">
           <span id="placeholders-title" class="text-sm font-medium">Platzhalter</span>
-          <p id="placeholders-hint" class="m-0 text-xs text-muted-foreground">Ein Klick kopiert ihn; dann in einen Text oder als Link eines Knopfs einfügen. Leser sehen den echten Wert.</p>
+          <p id="placeholders-hint" class="m-0 text-xs text-muted-foreground">Ein Klick kopiert ihn; dann in einen Text oder als Link eines Knopfs einfügen. {who} sehen den echten Wert.</p>
           <ul class="m-0 flex list-none flex-wrap gap-2 p-0" aria-labelledby="placeholders-title">
             {#each mail!.placeholders as ph (ph.code)}
               <li>
@@ -463,7 +471,7 @@
     content={versionContent}
     current={{ subject, text, html, blocks }}
     frame={versionFrame}
-    intro="Wiederherstellen setzt eine Fassung wieder in den Editor. Leser bekommen sie erst nach {isPage ? 'Übernehmen' : 'Test-Mail und Übernehmen'}."
+    intro="Wiederherstellen setzt eine Fassung wieder in den Editor. {who} bekommen sie erst nach {isPage ? 'Übernehmen' : 'Test-Mail und Übernehmen'}."
     empty={mail.state === 'own'
       ? 'Ihr übernommener Text ist die erste eigene Fassung. Ändern Sie ihn noch einmal oder setzen Sie ihn zurück, steht er danach hier und lässt sich wiederherstellen.'
       : 'Noch keine. Sobald Sie eine Änderung übernehmen oder auf Standard zurücksetzen, steht die vorige Fassung hier und lässt sich wiederherstellen.'}

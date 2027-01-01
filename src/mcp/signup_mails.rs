@@ -137,13 +137,16 @@ impl Server {
         };
         Ok((
             format!(
-                "{} „{}“ ({}). Betreff: {}\n\n{}\n\nFeste Teile, die das Programm anhängt: {}\n{}{}",
+                "{} „{}“ ({}). Betreff: {}\n\n{}\n\n{}{}{}",
                 v["label"].as_str().unwrap_or_default(),
                 v["name"].as_str().unwrap_or_default(),
                 state_text(&v),
                 current["subject"].as_str().unwrap_or_default(),
                 current["text"].as_str().unwrap_or_default(),
-                v["fixed_parts"].as_str().unwrap_or_default(),
+                match v["fixed_parts"].as_str().unwrap_or_default() {
+                    "" => String::new(),
+                    parts => format!("Feste Teile: {parts}\n"),
+                },
                 notes.iter().map(|n| format!("{n}\n")).collect::<String>(),
                 versions,
             ),
@@ -415,7 +418,7 @@ fn state_text(v: &Value) -> &'static str {
 
 pub(super) fn tools() -> Vec<Value> {
     let newsletter = json!({"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletters); ohne Angabe der einzige oder der Standard-Newsletter"});
-    let kind = json!({"type": "string", "enum": Kind::ALL.map(Kind::key), "description": "confirm (Vorgabe) = Bestätigungs-Mail, welcome = Willkommens-Mail, unsubscribe_link = Systemmail „Neuer Abmelde-Link“, already_subscribed = Systemmail „Schon angemeldet“ (wer den Newsletter schon abonniert hat und sich erneut einträgt: Formular mit Tag immer, sonst je nach already_subscribed_mail in den Einstellungen; {{topic}} = Name des neuen Tags); Seiten im Browser: page_pending = „Bitte bestätigen“, page_confirmed = „Anmeldung bestätigt“, page_unsubscribed = „Abgemeldet“, page_link_expired = „Link abgelaufen“"});
+    let kind = json!({"type": "string", "enum": Kind::ALL.map(Kind::key), "description": "confirm (Vorgabe) = Bestätigungs-Mail, welcome = Willkommens-Mail, unsubscribe_link = Systemmail „Neuer Abmelde-Link“, already_subscribed = Systemmail „Schon angemeldet“ (wer den Newsletter schon abonniert hat und sich erneut einträgt: Formular mit Tag immer, sonst je nach already_subscribed_mail in den Einstellungen; {{topic}} = Name des neuen Tags); Seiten im Browser: page_pending = „Bitte bestätigen“, page_confirmed = „Anmeldung bestätigt“, page_unsubscribed = „Abgemeldet“, page_link_expired = „Link abgelaufen“; Mails ans Team: invitation = Einladung in die Verwaltung ({{setup_link}} Pflicht), send_report = Bericht nach dem Versand (Bausteine send_numbers und unreachable nur dort)"});
     let target = json!({"newsletter": newsletter, "kind": kind});
     let with = |extra: Value| {
         let mut p = target.clone();
@@ -444,7 +447,7 @@ pub(super) fn tools() -> Vec<Value> {
             "description": "Speichert eine Änderung; Leser bekommen sie erst nach signup_mail_test (bei Seiten: Vorschau) \
                             und signup_mail_publish. Der Bestätigungslink {{confirm_link}} bzw. der Abmeldelink \
                             {{unsubscribe_link}} muss in der Mail stehen; Fuß mit Impressum und Datenschutz hängt das \
-                            Programm selbst an, außer die Mail besteht als Ganzes aus Bausteinen (erster Baustein page mit whole: true); dort müssen die nötigen Links selbst stehen. „Neuer Abmelde-Link“ gibt es nur einmal, beim ersten Newsletter, und gilt für alle. Bei mehreren Newslettern steht der Abmelde-Knopf in „Neuer Abmelde-Link“ mit seiner Hilfszeile je abonniertem Newsletter einmal; {{newsletter}} in der Beschriftung wird dessen Name. Seiten bestehen nur aus Bausteinen (blocks), ohne HTML.",
+                            Programm selbst an, außer die Mail besteht als Ganzes aus Bausteinen (erster Baustein page mit whole: true); dort müssen die nötigen Links selbst stehen. „Neuer Abmelde-Link“ gibt es nur einmal, beim ersten Newsletter, und gilt für alle. Bei mehreren Newslettern steht der Abmelde-Knopf in „Neuer Abmelde-Link“ mit seiner Hilfszeile je abonniertem Newsletter einmal; {{newsletter}} in der Beschriftung wird dessen Name. Seiten bestehen nur aus Bausteinen (blocks), ohne HTML. Auch dort sind mit page whole: true Logo (logo), Kontakt und Rechtliches (small mit part contact oder legal) Bausteine; form kennt zusätzlich consent_hint, choice_title, choice_more und choice_hint; others (title, button, done) ist die Liste „Weitere Newsletter“ auf „Abgemeldet“. Nur im Versandbericht: send_numbers (sent, skipped, failed = Text vor der Zahl) und unreachable (title, hint).",
             "inputSchema": {"type": "object", "properties": with(json!({
                 "subject": {"type": "string", "description": "Betreff, eine Zeile; bei Seiten der Titel über dem Inhalt"},
                 "text": {"type": "string", "description": "Text der Mail mit Platzhaltern wie {{newsletter}}, {{valid_days}}, {{topic}}, {{confirm_link}}, {{unsubscribe_link}}, {{signup_link}} (signup_mail_read nennt die Platzhalter der Art). Mit blocks optional: ohne Angabe schreibt das Programm die Textfassung aus den Bausteinen"},

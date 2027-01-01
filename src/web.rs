@@ -1174,10 +1174,11 @@ async fn settings(
     }
     let shown = page_newsletter(&offen, seite);
     let thema = shown.map_or_else(|| m.texts(), |n| n.texte(&m)).topic;
+    let form = signup_form(&a, &m, shown.copied()).await;
     let mut v = json!({
         "absender": a.absender_name(m.id).await,
         "akzentfarbe": m.color(),
-        "signup": signup_form(&a, &m, shown.copied()).await,
+        "signup": form,
         "thema": thema,
         "datenschutz_url": m.datenschutz_url,
         "impressum_url": m.impressum_url,
@@ -1225,7 +1226,7 @@ async fn settings(
     if liste.len() > 1 || offen.is_empty() {
         v["newsletter"] = json!(seite.map(|n| &n.kennung));
         if offen.len() > 1 {
-            v["several"] = json!(SeveralText::of(&a.absender_name(m.id).await));
+            v["several"] = json!(SeveralText::of(&a.absender_name(m.id).await, &form));
         }
         v["liste"] = offen
             .iter()
@@ -1266,20 +1267,28 @@ async fn signup_form(
 #[derive(serde::Serialize)]
 struct SeveralText {
     legend: String,
-    note: &'static str,
+    note: String,
 }
 
 impl SeveralText {
-    fn of(sender: &str) -> Self {
+    /// The page's own words, otherwise the usual ones.
+    fn of(sender: &str, form: &crate::signup_mails::SignupForm) -> Self {
+        let own = |words: &str, usual: String| match words.trim() {
+            "" => usual,
+            w => w.to_string(),
+        };
         let from = match sender.trim() {
             "" => String::new(),
             s => format!("von {s} "),
         };
         SeveralText {
-            legend: format!("Das möchte ich {from}per E-Mail erhalten:"),
-            note: "Für jeden gewählten Newsletter bekommen Sie eine eigene Bestätigungs-Mail. Erst mit dem Klick auf den \
+            legend: own(
+                &form.choice_title,
+                format!("Das möchte ich {from}per E-Mail erhalten:"),
+            ),
+            note: own(&form.choice_hint, "Für jeden gewählten Newsletter bekommen Sie eine eigene Bestätigungs-Mail. Erst mit dem Klick auf den \
                    Link darin sind Sie angemeldet. Von jedem Newsletter können Sie sich jederzeit über den Link in jeder \
-                   E-Mail abmelden.",
+                   E-Mail abmelden.".into()),
         }
     }
 
@@ -1295,7 +1304,7 @@ impl SeveralText {
                     d => format!("{}: {d}", n.name),
                 }),
         );
-        lines.push(self.note.into());
+        lines.push(self.note.clone());
         lines.join("\n")
     }
 }
@@ -1321,7 +1330,24 @@ async fn page_wording(
         let Some(chosen) = chosen else {
             return Ok(None);
         };
-        SeveralText::of(&a.absender_name(customer.id).await).wording(chosen)
+        // Every newsletter has a signup page with words of its own; the text sent back tells which one was open.
+        let sender = a.absender_name(customer.id).await;
+        let first = page_newsletter(&public, None).copied();
+        let mut usual = None;
+        for n in first.into_iter().chain(
+            public
+                .iter()
+                .copied()
+                .filter(|n| first.is_none_or(|f| f.id != n.id)),
+        ) {
+            let form = signup_form(a, customer, Some(n)).await;
+            let wording = SeveralText::of(&sender, &form).wording(chosen);
+            if seen.is_none_or(|s| s == wording) {
+                return Ok(Some(wording));
+            }
+            usual.get_or_insert(wording);
+        }
+        usual.unwrap_or_default()
     } else {
         let shown = page_newsletter(&public, None).copied();
         signup_form(a, customer, shown).await.consent_wording()

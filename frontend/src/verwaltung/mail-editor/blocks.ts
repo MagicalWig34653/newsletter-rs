@@ -67,21 +67,66 @@ export type Block = { look?: Look } & (
   /** A small line of the confirmation mail; without `text` what the settings say for its `part`. */
   | { type: 'small'; text?: string; part?: Part }
   /** The signup form: only on the signup page, exactly once; it can be moved, not removed. */
-  | { type: 'form'; email_label: string; email_placeholder: string; button_label: string; consent_text: string }
+  | { type: 'form'; email_label: string; email_placeholder: string; button_label: string; consent_text: string; consent_hint?: string; choice_title?: string; choice_more?: string; choice_hint?: string }
+  /** The other newsletters somebody still gets: only on the page after unsubscribing; without words the usual ones. */
+  | { type: 'others'; title?: string; button?: string; done?: string }
+  | { type: 'send_numbers'; sent?: string; skipped?: string; failed?: string }
+  | { type: 'unreachable'; title?: string; hint?: string }
 );
 
 export type BlockType = Block['type'];
 
 export type Kind = { type: Exclude<BlockType, 'html' | 'form' | 'page'>; label: string; hint: string; part?: Part };
 
+/** Blocks that exist in one mail or page only, offered there while they are missing. */
+const ownKinds: Kind[] = [
+  { type: 'send_numbers', label: 'Zahlen des Versands', hint: 'Gesendet, übersprungen und nicht erreichbar' },
+  { type: 'unreachable', label: 'Nicht erreichbare Adressen', hint: 'Die Liste mit dem Grund; fehlt, wenn alle erreicht wurden' },
+  { type: 'others', label: 'Weitere Newsletter', hint: 'Was die Person noch bekommt, mit einem Knopf für alles' },
+];
+
+/** Those of `ownKinds` the usual mail or page has. */
+export const kindsOf = (usual: Block[] | null | undefined) => ownKinds.filter((k) => usual?.some((b) => b.type === k.type));
+
 /** Offered in addition where the blocks are the whole mail; a line from the settings only while it is missing. */
-export function frameKinds(blocks: Block[]): Kind[] {
-  const missing = (['reason', 'contact', 'legal'] as const).filter((p) => !blocks.some((b) => b.type === 'small' && b.part === p));
+export function frameKinds(blocks: Block[], page = false): Kind[] {
+  const missing = (page ? (['contact', 'legal'] as const) : (['reason', 'contact', 'legal'] as const)).filter((p) => !blocks.some((b) => b.type === 'small' && b.part === p));
   return [
     { type: 'logo', label: 'Logo', hint: 'Das Logo aus den Einstellungen oder ein anderes Bild' },
-    { type: 'small', label: 'Kleine Zeile', hint: 'Unauffälliger Text, z. B. unten in der Mail' },
+    { type: 'small', label: 'Kleine Zeile', hint: `Unauffälliger Text, z. B. unten in der ${page ? 'Seite' : 'Mail'}` },
     ...missing.map((part) => ({ type: 'small' as const, part, label: partLabels[part], hint: 'Die Zeile aus den Einstellungen wieder einfügen' })),
   ];
+}
+
+/** The footer of a newsletter as the server knows it: what its lines say, and written out for an own HTML mail. */
+export type DraftFooter = { lines: Record<'reason' | 'contact' | 'legal', string>; html: string; text: string; unsubscribe_code: string };
+
+/** Codes in a newsletter that the server fills in for each reader, by the names people see. */
+export const footerMarks = [
+  { code: '{{unsubscribe_link}}', label: 'Abmeldelink' },
+  { code: '{{footer_reason}}', label: 'Grund der Mail mit Abmeldelink' },
+  { code: '{{footer_contact}}', label: 'Kontakt' },
+  { code: '{{footer_legal}}', label: 'Impressum und Datenschutz' },
+];
+
+export const isFooterLine = (b: Block) => b.type === 'small' && (b.part === 'reason' || b.part === 'contact' || b.part === 'legal');
+
+/** Where the footer below a newsletter begins: its lines at the very end. */
+export function footerStart(blocks: Block[]): number {
+  let at = blocks.length;
+  while (at > 0 && isFooterLine(blocks[at - 1])) at--;
+  return at;
+}
+
+/** Whether a newsletter brings its own way to unsubscribe (`mail_blocks::footer`). */
+export const hasUnsubscribe = (blocks: Block[]) =>
+  blocks.some((b) => b.type === 'small' && b.part === 'reason' && !b.text?.trim()) || JSON.stringify(blocks).includes(footerMarks[0].code);
+
+/** New blocks of a newsletter with the footer it had, or the usual two lines. */
+export function withFooter(next: Block[], before: Block[] | null): Block[] {
+  if (next.some(isFooterLine) || hasUnsubscribe(next)) return next;
+  const kept = before ? before.slice(footerStart(before)) : [];
+  return [...next, ...(kept.length ? kept : [newBlock('small', 'reason'), newBlock('small', 'legal')])];
 }
 
 /** Whether the blocks are the whole mail, as the server decides it. */
@@ -102,7 +147,7 @@ export const blockKinds: Kind[] = [
 ];
 
 export const blockLabel = (t: BlockType) =>
-  t === 'page' ? 'Aussehen der ganzen Mail' : t === 'html' ? 'HTML-Stück' : t === 'form' ? 'Anmeldeformular' : t === 'logo' ? 'Logo' : t === 'small' ? 'Kleine Zeile' : (blockKinds.find((k) => k.type === t)?.label ?? t);
+  t === 'page' ? 'Aussehen der ganzen Mail' : t === 'html' ? 'HTML-Stück' : t === 'form' ? 'Anmeldeformular' : t === 'logo' ? 'Logo' : t === 'small' ? 'Kleine Zeile' : ([...blockKinds, ...ownKinds].find((k) => k.type === t)?.label ?? t);
 
 export function newBlock(type: BlockType, part?: Part): Block {
   switch (type) {
@@ -132,6 +177,10 @@ export function newBlock(type: BlockType, part?: Part): Block {
     case 'page':
       return { type };
     case 'logo':
+      return { type };
+    case 'send_numbers':
+    case 'unreachable':
+    case 'others':
       return { type };
     case 'small':
       return part ? { type, part } : { type, text: 'Kleine Zeile' };

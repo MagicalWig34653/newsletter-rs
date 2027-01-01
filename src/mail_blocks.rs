@@ -2,13 +2,18 @@
 //!
 //! The admin UI and the assistant (MCP) both send blocks; only this module builds HTML from them, so the same
 //! blocks always give byte-identical HTML. The HTML uses tables and inline styles so that Outlook, Gmail and
-//! Apple Mail show it alike. The fixed footer with the unsubscribe link is not part of it: the mailer appends it
-//! to every reader mail.
+//! Apple Mail show it alike. A newsletter draft may carry its footer as blocks too (`Small` lines); without them the
+//! mailer appends the usual footer with the unsubscribe link.
 
 use serde::{Deserialize, Serialize};
 
+mod footer;
 mod look;
 mod places;
+pub use footer::{
+    UNSUBSCRIBE_CODE, code_of, draft_content, draft_text, has_own_footer, opened_blocks,
+    unsubscribe_link_missing, with_default_footer, without_default_footer,
+};
 pub(crate) use look::narrow_css;
 pub use look::{Border, Font, Frame, LineStyle, Look, MAX_COLUMNS, MAX_FRAMES, Sides};
 pub use places::{change_places, place_counts};
@@ -206,13 +211,49 @@ pub enum Block {
         look: Look,
     },
     /// The signup form (card E2A85267): only on the signup page, exactly once. It can be moved, not removed; its
-    /// words are the person's, the unsubscribe hint behind the consent is fixed (`CONSENT_HINT`).
+    /// words are the person's. The later four are empty until somebody changes them (`FormWords`).
     Form {
         email_label: String,
         #[serde(default)]
         email_placeholder: String,
         button_label: String,
         consent_text: String,
+        /// How to unsubscribe, behind the consent and part of the recorded wording.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        consent_hint: String,
+        /// With several newsletters: the question above the list, the button for the others, the note below.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        choice_title: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        choice_more: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        choice_hint: String,
+    },
+    /// The numbers of a finished send, only in its report; empty labels are the usual ones.
+    SendNumbers {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        sent: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        skipped: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        failed: String,
+    },
+    /// The addresses a send did not reach, only in its report. Without a `hint` the program gives its own advice.
+    Unreachable {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        title: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        hint: String,
+    },
+    /// The other newsletters somebody still gets, on the page after unsubscribing; empty words are the usual ones.
+    Others {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        title: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        button: String,
+        /// Said once the button was pressed.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        done: String,
     },
 }
 
@@ -224,7 +265,32 @@ pub struct Row {
     pub text: String,
 }
 
-/// Always shown behind the consent sentence and part of the recorded wording: without it no consent.
+/// The usual words of an `Others` block: title, button, and what the page says afterwards.
+pub const OTHERS_WORDS: [&str; 3] = [
+    "Sie erhalten noch:",
+    "Auch von allen anderen Newslettern abmelden",
+    "Sie sind jetzt auch von allen anderen Newslettern abgemeldet.",
+];
+
+/// The usual labels of `SendNumbers` and the title of `Unreachable`.
+pub const NUMBER_LABELS: [&str; 3] = [
+    "Gesendet",
+    "Übersprungen (inzwischen abgemeldet)",
+    "Nicht erreichbar",
+];
+pub const UNREACHABLE_TITLE: &str = "Nicht erreichbare Adressen";
+const NUMBER_CODES: [&str; 3] = ["{{sent}}", "{{skipped}}", "{{failed}}"];
+
+/// One's own words, or the usual ones.
+pub fn or_usual<'a>(own: &'a str, usual: &'a str) -> &'a str {
+    match own.trim() {
+        "" => usual,
+        own => own,
+    }
+}
+
+/// Shown behind the consent sentence unless the form says it in other words, and part of the recorded wording:
+/// without such a hint no consent.
 pub const CONSENT_HINT: &str = "Die Abmeldung ist jederzeit über den Link in jeder E-Mail möglich.";
 
 /// What the program knows of an image from "Medien" when it builds a mail.
@@ -256,7 +322,11 @@ pub struct Context {
     pub images: std::collections::HashMap<u64, ImageRef>,
     /// Set for the signup page only: everywhere else a `Block::Form` is refused.
     pub allow_form: bool,
-    /// Set for the confirmation mail only: everywhere else `Block::Logo` and `Block::Small` are refused.
+    /// Set for the page after unsubscribing only: everywhere else a `Block::Others` is refused.
+    pub allow_others: bool,
+    /// Set for the report after sending only: numbers and unreachable addresses.
+    pub allow_report: bool,
+    /// Set for the mails and pages under "Mails an Leser" only: everywhere else `Block::Logo` is refused.
     pub allow_frame: bool,
     /// What the settings put into `Logo` and `Small` blocks without own words, for showing them one by one.
     pub frame: Option<FrameValues>,
@@ -273,6 +343,16 @@ pub struct ReaderLook {
 }
 
 impl ReaderLook {
+    /// `.page-small` in `app.css`, its links in the colour of the page.
+    fn small(&self, inner: &str) -> String {
+        format!(
+            "<div class=\"reader-small\" style=\"margin:0 0 12px;font-family:{};font-size:14px;line-height:20px;\
+             color:#4d5761;overflow-wrap:break-word\">{}</div>\n",
+            crate::util::html_escape(self.font),
+            inner.replace("color:inherit", &format!("color:{}", self.fill)),
+        )
+    }
+
     /// The button of `frontend/src/App.svelte` and `.page-button` in `app.css`. `wide`: the button of the signup
     /// form, as wide as the field above it; other buttons are only that wide where the card is narrow (phone).
     fn button(&self, tag: &str, attrs: &str, label: &str, wide: bool) -> String {
@@ -310,6 +390,8 @@ impl Context {
             font: None,
             images: Default::default(),
             allow_form: false,
+            allow_others: false,
+            allow_report: false,
             allow_frame: false,
             frame: None,
             reader: None,
@@ -419,6 +501,9 @@ impl Block {
             Block::Schedule { .. } => "Zeitplan",
             Block::Page { .. } => "Aussehen der Mail",
             Block::Form { .. } => "Anmeldeformular",
+            Block::Others { .. } => "Weitere Newsletter",
+            Block::SendNumbers { .. } => "Zahlen des Versands",
+            Block::Unreachable { .. } => "Nicht erreichbare Adressen",
             Block::Logo { .. } => "Logo",
             Block::Small { part, .. } => match part {
                 Some(Part::Reason) => "Grund der Mail",
@@ -445,7 +530,10 @@ impl Block {
             | Block::Page { look, .. }
             | Block::Logo { look, .. }
             | Block::Small { look, .. } => Some(look),
-            Block::Form { .. } => None,
+            Block::Form { .. }
+            | Block::Others { .. }
+            | Block::SendNumbers { .. }
+            | Block::Unreachable { .. } => None,
         }
     }
 
@@ -464,7 +552,10 @@ impl Block {
             | Block::Page { look, .. }
             | Block::Logo { look, .. }
             | Block::Small { look, .. } => Some(look),
-            Block::Form { .. } => None,
+            Block::Form { .. }
+            | Block::Others { .. }
+            | Block::SendNumbers { .. }
+            | Block::Unreachable { .. } => None,
         }
     }
 }
@@ -619,7 +710,9 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                 media, width, link, ..
             } => {
                 if !ctx.allow_frame {
-                    return fail("Das Logo als Baustein gibt es nur in der Bestätigungs-Mail.");
+                    return fail(
+                        "Das Logo als Baustein gibt es nur unter „Mails an Leser“; im Newsletter bitte ein Bild einfügen.",
+                    );
                 }
                 if *media != 0 && !ctx.images.contains_key(media) {
                     return fail(
@@ -634,9 +727,6 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                 }
             }
             Block::Small { text, part, .. } => {
-                if !ctx.allow_frame {
-                    return fail("Kleine Zeilen gibt es nur in der Bestätigungs-Mail.");
-                }
                 if part.is_none() && text.trim().is_empty() {
                     return fail("Bitte einen Text eintragen.");
                 }
@@ -656,6 +746,10 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                 email_placeholder,
                 button_label,
                 consent_text,
+                consent_hint,
+                choice_title,
+                choice_more,
+                choice_hint,
             } => {
                 if !ctx.allow_form {
                     return fail("Das Anmeldeformular gibt es nur auf der Anmeldeseite.");
@@ -684,6 +778,16 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                         500,
                         true,
                     ),
+                    (consent_hint, "Der Hinweis zur Abmeldung", "", 300, false),
+                    (choice_title, "Die Frage über der Auswahl", "", 200, false),
+                    (
+                        choice_more,
+                        "Der Knopf für weitere Newsletter",
+                        "",
+                        60,
+                        false,
+                    ),
+                    (choice_hint, "Der Hinweis unter der Auswahl", "", 500, false),
                 ] {
                     if required && value.trim().is_empty() {
                         return fail(&format!("Bitte {object} eintragen."));
@@ -692,6 +796,50 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                         return fail(&format!(
                             "{name} darf höchstens {max} Zeichen in einer Zeile haben."
                         ));
+                    }
+                }
+            }
+            Block::SendNumbers { .. } | Block::Unreachable { .. } => {
+                if !ctx.allow_report {
+                    return fail(
+                        "Zahlen und Adressen eines Versands gibt es nur im Versandbericht.",
+                    );
+                }
+                let words: [&String; 3] = match b {
+                    Block::SendNumbers {
+                        sent,
+                        skipped,
+                        failed,
+                    } => [sent, skipped, failed],
+                    Block::Unreachable { title, hint } => [title, hint, hint],
+                    _ => continue,
+                };
+                if words
+                    .iter()
+                    .any(|w| w.chars().count() > 500 || w.contains(['\r', '\n']))
+                {
+                    return fail("Höchstens 500 Zeichen in einer Zeile.");
+                }
+            }
+            Block::Others {
+                title,
+                button,
+                done,
+            } => {
+                if !ctx.allow_others {
+                    return fail(
+                        "Die Liste weiterer Newsletter gibt es nur auf der Seite „Abgemeldet“.",
+                    );
+                }
+                if blocks[..i]
+                    .iter()
+                    .any(|b| matches!(b, Block::Others { .. }))
+                {
+                    return fail("Die Liste weiterer Newsletter steht schon auf der Seite.");
+                }
+                for (value, max) in [(title, 200), (button, 60), (done, 300)] {
+                    if value.chars().count() > max || value.contains(['\r', '\n']) {
+                        return fail(&format!("Höchstens {max} Zeichen in einer Zeile."));
                     }
                 }
             }
@@ -755,10 +903,24 @@ fn page_of(blocks: &[Block]) -> Page<'_> {
 /// Builds the mail HTML: a whole document with the blocks on a white card, colours from the accent colour.
 pub fn render_html(blocks: &[Block], ctx: &Context) -> String {
     let page = page_of(blocks);
-    let shown: Vec<&Block> = blocks
+    let mut shown: Vec<&Block> = blocks
         .iter()
         .filter(|b| !matches!(b, Block::Page { .. }))
         .collect();
+    // A newsletter's own footer stands below the card, where the mailer puts the usual one. What differs per reader is
+    // a code that the mailer fills in.
+    let with_codes;
+    let (ctx, below) = if page.whole {
+        (ctx, String::new())
+    } else {
+        let run = footer_run(blocks);
+        let lines = shown.split_off(shown.len() - run);
+        with_codes = Context {
+            frame: Some(footer::codes()),
+            ..ctx.clone()
+        };
+        (&with_codes, footer::below_card(&lines))
+    };
     let mut body = render_group(&shown, ctx, &page, 0, false);
     // The help line names the address of its button, like the sent mail; without a button it is left out.
     for b in &shown {
@@ -803,7 +965,7 @@ pub fn render_html(blocks: &[Block], ctx: &Context) -> String {
          <table role=\"presentation\" width=\"{width}\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
          style=\"width:100%;max-width:{width}px;{paper}\">\
          <tr><td{card_class} style=\"{words}\">\n\
-         {body}</td></tr></table>\n</td></tr></table>\n</body>\n</html>\n"
+         {body}</td></tr></table>\n</td></tr></table>\n{below}</body>\n</html>\n"
     )
 }
 
@@ -1408,6 +1570,9 @@ fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
             } else {
                 small_lines(text, "inherit")
             };
+            if let Some(reader) = &ctx.reader {
+                return reader.small(&inner);
+            }
             format!(
                 "<p style=\"margin:0 0 {space}px;font-size:13px;color:#5f6670{}\">{inner}</p>\n",
                 look.words_css()
@@ -1492,6 +1657,8 @@ fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
             email_placeholder,
             button_label,
             consent_text,
+            consent_hint,
+            ..
         } => {
             use crate::util::html_escape as esc;
             let text = format!("margin:0 0 8px;font-family:{FONT};font-size:15px;color:{INK}");
@@ -1512,11 +1679,60 @@ fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
                  <p style=\"margin:0 0 12px;padding:10px 12px;border:1px solid #9ca3af;border-radius:6px;\
                  font-family:{FONT};font-size:15px;color:#6b7280\">{}<span>&#8203;</span></p>\
                  <p style=\"{text}\"><span data-text-fixed>&#9744;</span> {} \
-                 <span data-text-fixed>{CONSENT_HINT}</span></p>\
+                 <span data-text-fixed>{}</span></p>\
                  {button}</div>\n",
                 esc(email_label),
                 esc(email_placeholder),
                 esc(consent_text),
+                esc(or_usual(consent_hint, CONSENT_HINT)),
+            )
+        }
+        Block::SendNumbers {
+            sent,
+            skipped,
+            failed,
+        } => {
+            let rows: String = [sent, skipped, failed]
+                .into_iter()
+                .zip(NUMBER_LABELS)
+                .zip(NUMBER_CODES)
+                .map(|((own, usual), code)| {
+                    format!(
+                        "<tr><td style=\"padding:10px 12px 10px 0;border-bottom:1px solid #b8bec6\">{}</td>\
+                         <td align=\"right\" style=\"padding:10px 0;border-bottom:1px solid #b8bec6;font-size:20px;\
+                         font-weight:bold;white-space:nowrap\">{code}</td></tr>",
+                        crate::util::html_escape(or_usual(own, usual))
+                    )
+                })
+                .collect();
+            format!(
+                "<div data-text-fixed><table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
+                 style=\"margin:0 0 20px\">{rows}</table></div>\n"
+            )
+        }
+        Block::Unreachable { title, hint } => {
+            use crate::util::html_escape as esc;
+            let hint = match hint.trim() {
+                "" => String::new(),
+                h => format!("<p style=\"margin:0 0 16px\">{}</p>\n", esc(h)),
+            };
+            format!(
+                "<div data-text-fixed><p style=\"margin:0 0 16px\"><strong>{}</strong></p>\n\
+                 <p style=\"margin:0 0 16px;word-break:break-word\">{{{{unreachable}}}}</p>\n{hint}</div>\n",
+                esc(or_usual(title, UNREACHABLE_TITLE))
+            )
+        }
+        // Never in a mail either: the list as the editor shows it, with an example.
+        Block::Others { title, button, .. } => {
+            use crate::util::html_escape as esc;
+            format!(
+                "<div style=\"margin:0 0 16px;padding:16px;border:1px solid #d1d5db;border-radius:8px\" data-text-fixed>\
+                 <p style=\"margin:0 0 8px;font-weight:bold\">{}</p>\
+                 <p style=\"margin:0 0 16px;color:#5f6670\">Name eines weiteren Newsletters</p>\
+                 <p style=\"margin:0\"><span style=\"display:inline-block;padding:12px 24px;border-radius:6px;\
+                 background:{accent};font-weight:bold;color:#ffffff\">{}</span></p></div>\n",
+                esc(or_usual(title, OTHERS_WORDS[0])),
+                esc(or_usual(button, OTHERS_WORDS[1])),
             )
         }
     }
@@ -1703,10 +1919,66 @@ pub fn render_page(blocks: &[Block], ctx: &Context) -> String {
                 page_paragraphs(text, "").trim_end()
             ),
             // The reader app builds the real form at this place.
-            Block::Form { .. } => continue,
+            Block::Form { .. }
+            | Block::Others { .. }
+            | Block::SendNumbers { .. }
+            | Block::Unreachable { .. } => continue,
             Block::Divider { .. } => "<hr class=\"page-divider\">\n".to_string(),
-            // The confirmation mail only.
-            Block::Page { .. } | Block::Logo { .. } | Block::Small { .. } => continue,
+            Block::Page { .. } => continue,
+            Block::Logo {
+                media,
+                width,
+                align,
+                link,
+                ..
+            } => {
+                let inner = match ctx.images.get(media) {
+                    Some(r) => page_logo_html(&r.link, &r.alt, (r.width, r.height), *width),
+                    None => ctx
+                        .frame
+                        .as_ref()
+                        .map(|f| f.logo.clone())
+                        .unwrap_or_default(),
+                };
+                if inner.is_empty() {
+                    continue;
+                }
+                let inner = match link.trim() {
+                    "" => inner,
+                    l => format!("<a href=\"{}\">{inner}</a>", esc(l)),
+                };
+                format!(
+                    "<p class=\"page-figure{}\">{inner}</p>\n",
+                    match align {
+                        Some(Align::Right) => " page-right",
+                        Some(Align::Center) => " page-center",
+                        _ => "",
+                    }
+                )
+            }
+            Block::Small { text, part, .. } => {
+                let words = if text.trim().is_empty() {
+                    let frame = ctx.frame.as_ref();
+                    match part {
+                        Some(Part::Contact) => frame.map(|f| f.contact.clone()),
+                        Some(Part::Legal) => frame.map(|f| f.legal.clone()),
+                        _ => None,
+                    }
+                    .unwrap_or_default()
+                } else {
+                    page_small(text)
+                };
+                if words.is_empty() {
+                    continue;
+                }
+                // The lines keep what they are for a screen reader, as on a page nobody changed.
+                let (open, close) = match part {
+                    Some(Part::Contact) => ("address", "address"),
+                    Some(Part::Legal) => ("nav aria-label=\"Rechtliches\"", "nav"),
+                    _ => ("p", "p"),
+                };
+                format!("<{open} class=\"page-small\">{words}</{close}>\n")
+            }
             Block::Schedule { rows, .. } => rows
                 .iter()
                 .map(|r| {
@@ -1786,6 +2058,42 @@ pub fn render_page(blocks: &[Block], ctx: &Context) -> String {
         out.push_str(&part);
     }
     out
+}
+
+/// A logo on a page: `size` is that of the file, `width` the chosen one.
+pub(crate) fn page_logo_html(src: &str, alt: &str, size: (u32, u32), width: Option<u16>) -> String {
+    use crate::util::html_escape as esc;
+    let (w, h) = logo_box(size, width);
+    format!(
+        "<img class=\"page-image\" src=\"{}\" alt=\"{}\" width=\"{w}\" height=\"{h}\">",
+        esc(src),
+        esc(alt)
+    )
+}
+
+/// Shown size of a logo: the chosen width, otherwise fitted like every logo.
+pub(crate) fn logo_box((w, h): (u32, u32), width: Option<u16>) -> (u32, u32) {
+    match width {
+        Some(chosen) => {
+            let chosen = u32::from(chosen);
+            let high = u64::from(h) * u64::from(chosen) / u64::from(w.max(1));
+            (chosen, (high as u32).max(1))
+        }
+        None => crate::signup_mails::logo_size(w, h),
+    }
+}
+
+/// The lines of a small text on a page. Web links open beside the page, so that what was typed there stays.
+pub(crate) fn page_small(text: &str) -> String {
+    text.trim()
+        .lines()
+        .map(page_inline)
+        .collect::<Vec<_>>()
+        .join("<br>\n")
+        .replace(
+            "<a class=\"page-link\" href=\"http",
+            "<a class=\"page-link\" target=\"_blank\" rel=\"noopener\" href=\"http",
+        )
 }
 
 fn page_paragraphs(text: &str, extra: &str) -> String {
@@ -1916,12 +2224,41 @@ fn text_parts(blocks: &[Block], from_settings: &dyn Fn(Part) -> Option<String>) 
                 email_label,
                 button_label,
                 consent_text,
+                consent_hint,
                 ..
             } => Some(format!(
-                "[Anmeldeformular]\n{}\n[ ] {} {CONSENT_HINT}\n[{}]",
+                "[Anmeldeformular]\n{}\n[ ] {} {}\n[{}]",
                 email_label.trim(),
                 consent_text.trim(),
+                or_usual(consent_hint, CONSENT_HINT),
                 button_label.trim()
+            )),
+            Block::SendNumbers {
+                sent,
+                skipped,
+                failed,
+            } => Some(
+                [sent, skipped, failed]
+                    .into_iter()
+                    .zip(NUMBER_LABELS)
+                    .zip(NUMBER_CODES)
+                    .map(|((own, usual), code)| format!("{}: {code}", or_usual(own, usual)))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+            Block::Unreachable { title, hint } => Some(
+                format!(
+                    "{}\n{{{{unreachable}}}}\n\n{}",
+                    or_usual(title, UNREACHABLE_TITLE),
+                    hint.trim()
+                )
+                .trim_end()
+                .to_string(),
+            ),
+            Block::Others { title, button, .. } => Some(format!(
+                "[Weitere Newsletter]\n{}\n[{}]",
+                or_usual(title, OTHERS_WORDS[0]),
+                or_usual(button, OTHERS_WORDS[1])
             )),
         })
         .collect()
@@ -1960,6 +2297,16 @@ pub fn content(
         return Err("Bitte mindestens einen Baustein einfügen.".into());
     }
     validate(&list, ctx)?;
+    // Mails to readers and pages have a frame of their own rules; everything else is a newsletter draft.
+    let draft = !ctx.allow_frame && !ctx.allow_form;
+    let list = if draft {
+        without_default_footer(list)
+    } else {
+        list
+    };
+    if list.is_empty() {
+        return Err("Bitte mindestens einen Baustein einfügen.".into());
+    }
     let text = if text_manual {
         if text.trim().is_empty() {
             return Err(
@@ -1970,8 +2317,13 @@ pub fn content(
     } else {
         render_text(&list)
     };
+    let (html, text) = if draft {
+        draft_content(&list, ctx, text_manual.then_some(text.as_str()))
+    } else {
+        (render_html(&list, ctx), text)
+    };
     Ok(Content {
-        html: Some(render_html(&list, ctx)),
+        html: Some(html),
         text,
         blocks: Some(serde_json::to_string(&list).expect("blocks serialize")),
         text_manual,
@@ -2211,6 +2563,10 @@ mod tests {
                     email_placeholder: String::new(),
                     button_label: button.into(),
                     consent_text: consent.into(),
+                    consent_hint: String::new(),
+                    choice_title: String::new(),
+                    choice_more: String::new(),
+                    choice_hint: String::new(),
                 }],
                 &ctx,
             )

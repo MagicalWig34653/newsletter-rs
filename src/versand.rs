@@ -2137,12 +2137,8 @@ pub async fn send_test(
         if let Some(m) = crate::mail_blocks::missing_description_message(&blocks, &ctx) {
             return Err(m);
         }
-        let html = crate::mail_blocks::render_html(&blocks, &ctx);
-        let text = if text_manual {
-            c.body_text.clone()
-        } else {
-            crate::mail_blocks::render_text(&blocks)
-        };
+        let own_text = text_manual.then_some(c.body_text.as_str());
+        let (html, text) = crate::mail_blocks::draft_content(&blocks, &ctx, own_text);
         if c.body_html.as_deref() != Some(html.as_str()) || c.body_text != text {
             store
                 .update_campaign(id, &c.subject, &text, Some(&html))
@@ -2254,6 +2250,12 @@ pub async fn send_test(
         .chain([(footer.label, footer.link)])
         .collect();
     let ersatz = "(persönlicher Link – steht nur im echten Newsletter)";
+    // In an own footer the link keeps its words and its look and leads to the page "Das war eine Test-Mail".
+    let test_page = crate::util::html_escape(&format!(
+        "{}{}?token=test",
+        s.public_url.trim_end_matches('/'),
+        crate::signup_mails::TEST_PAGE
+    ));
     m.body = format!(
         "{hinweis}\n{}\n\n{}",
         "=".repeat(60),
@@ -2265,10 +2267,12 @@ pub async fn send_test(
     m.html = m.html.map(|h| {
         let h = links.iter().fold(h, |h, (label, link)| {
             let label = crate::util::html_escape(label);
+            let link = crate::util::html_escape(link);
             h.replace(
-                &format!("<a href=\"{}\">{label}</a>", crate::util::html_escape(link)),
+                &format!("<a href=\"{link}\">{label}</a>"),
                 &format!("{label} {ersatz}"),
             )
+            .replace(&format!("\"{link}\""), &format!("\"{test_page}\""))
         });
         let kasten = hinweis_kasten(&hinweis);
         match h.to_ascii_lowercase().find("<body") {
@@ -2489,6 +2493,33 @@ pub fn deleted_note(n: u64, listed: usize) -> String {
     }
 }
 
+fn report_link(public_url: &str, c: &Campaign) -> String {
+    format!(
+        "{}/admin/campaigns/{}?newsletter={}",
+        public_url.trim_end_matches('/'),
+        c.id,
+        c.mandant_id
+    )
+}
+
+impl Store {
+    /// The report in the words somebody published for this newsletter.
+    async fn own_report(
+        &self,
+        sender: &str,
+        public_url: &str,
+        to: &str,
+        c: &Campaign,
+        r: &Report,
+    ) -> Option<crate::mailer::Mail> {
+        let newsletter = self.newsletter_von_versand(c.id).await.ok()?.id;
+        let link = report_link(public_url, c);
+        let values = crate::signup_mails::TeamValues::report(&report_values(c, r, &link));
+        let kind = crate::signup_mails::Kind::SendReport;
+        crate::signup_mails::team::own_mail(self, kind, Some(newsletter), sender, values, to).await
+    }
+}
+
 /// Report after sending: numbers and unreachable addresses with reason.
 pub fn report_mail(
     sender_name: &str,
@@ -2498,25 +2529,50 @@ pub fn report_mail(
     c: &Campaign,
     r: &Report,
 ) -> crate::mailer::Mail {
-    let link = format!(
-        "{}/admin/campaigns/{}?newsletter={}",
-        public_url.trim_end_matches('/'),
-        c.id,
-        c.mandant_id
-    );
+    let link = report_link(public_url, c);
+    report_mail_of(sender_name, accent, to, &report_values(c, r, &link))
+}
+
+/// What a report says about a campaign.
+fn report_values<'a>(
+    c: &'a Campaign,
+    r: &'a Report,
+    link: &'a str,
+) -> crate::admin_mail::Report<'a> {
+    crate::admin_mail::Report {
+        subject: &c.subject,
+        sent: format!("{} von {}", r.sent, r.total),
+        skipped: r.skipped,
+        failed_deleted: r.failed_deleted,
+        failed: r
+            .failed
+            .iter()
+            .map(|f| (f.email.as_str(), grund_einfach(&f.error)))
+            .collect(),
+        hint: hinweis_adressen(&r.failed),
+        link,
+    }
+}
+
+/// The usual report, as it goes out while nobody changed it under "Mails an Leser".
+pub(crate) fn report_mail_of(
+    sender_name: &str,
+    accent: &str,
+    to: &str,
+    r: &crate::admin_mail::Report<'_>,
+) -> crate::mailer::Mail {
     let mut body = format!(
         "Guten Tag,\n\nder Newsletter „{}“ ist fertig verschickt.\n\n\
-         Gesendet: {} von {}\n\
+         Gesendet: {}\n\
          Übersprungen (inzwischen abgemeldet): {}\n\
          Nicht erreichbar: {}\n",
-        c.subject,
+        r.subject,
         r.sent,
-        r.total,
         r.skipped,
-        r.failed_count()
+        r.failed.len() as u64 + r.failed_deleted
     );
-    for f in &r.failed {
-        body.push_str(&format!("- {}: {}\n", f.email, grund_einfach(&f.error)));
+    for (address, reason) in &r.failed {
+        body.push_str(&format!("- {address}: {reason}\n"));
     }
     if r.failed_deleted > 0 {
         body.push_str(&format!(
@@ -2524,35 +2580,19 @@ pub fn report_mail(
             deleted_note(r.failed_deleted, r.failed.len())
         ));
     }
-    if let Some(h) = hinweis_adressen(&r.failed) {
+    if let Some(h) = r.hint {
         body.push_str(&format!("\n{h}\n"));
     }
-    body.push_str(&format!("\nBericht ansehen:\n{link}\n"));
+    body.push_str(&format!("\nBericht ansehen:\n{}\n", r.link));
     body.push_str(&format!(
         "\nDiese Rückmeldung kommt automatisch vom Newsletter-System von {sender_name}.\n"
     ));
     crate::mailer::Mail {
         to: to.to_string(),
-        subject: format!("Versand abgeschlossen: {}", c.subject),
+        subject: format!("Versand abgeschlossen: {}", r.subject),
         body,
         headers: vec![],
-        html: Some(crate::admin_mail::report(
-            sender_name,
-            accent,
-            &crate::admin_mail::Report {
-                subject: &c.subject,
-                sent: format!("{} von {}", r.sent, r.total),
-                skipped: r.skipped,
-                failed_deleted: r.failed_deleted,
-                failed: r
-                    .failed
-                    .iter()
-                    .map(|f| (f.email.as_str(), grund_einfach(&f.error)))
-                    .collect(),
-                hint: hinweis_adressen(&r.failed),
-                link: &link,
-            },
-        )),
+        html: Some(crate::admin_mail::report(sender_name, accent, r)),
         inline: vec![],
     }
 }
@@ -3044,7 +3084,13 @@ async fn pass(
             let accent = kunden
                 .get(&mandant)
                 .map_or(crate::customer::DEFAULT_COLOR, |k| k.color());
-            let mail = report_mail(&ms.absender_name, accent, &s.public_url, to, &c, &bericht);
+            let mail = store
+                .fuer(mandant)
+                .own_report(&ms.absender_name, &s.public_url, to, &c, &bericht)
+                .await
+                .unwrap_or_else(|| {
+                    report_mail(&ms.absender_name, accent, &s.public_url, to, &c, &bericht)
+                });
             if let Err(e) = mailer.send(&ms, mail).await {
                 tracing::warn!("Report of campaign {cid} to {to}: {e}");
             }

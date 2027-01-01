@@ -357,7 +357,10 @@ async fn assistant_saves_a_template_and_starts_a_draft_with_the_same_test_mail()
     assert!(!err, "{text}");
     assert_eq!(data["templates"][0]["id"], template, "{data}");
     let (_, _, saved) = mcp.werkzeug("draft_read", json!({"id": original}));
-    assert_eq!(data["templates"][0]["blocks"], saved["blocks"], "{data}");
+    // The draft also shows its usual footer lines; nobody changed them, so the template holds none.
+    let mut of_draft = saved["blocks"].as_array().unwrap().clone();
+    of_draft.retain(|b| b["part"] != "reason" && b["part"] != "legal");
+    assert_eq!(data["templates"][0]["blocks"], json!(of_draft), "{data}");
 
     let (err, text, data) = mcp.werkzeug("draft_create_from_template", json!({"id": template}));
     assert!(!err, "{text}");

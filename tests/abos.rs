@@ -1076,6 +1076,76 @@ async fn several_newsletters_keep_what_the_person_agreed_to() {
     );
 }
 
+/// The words around the list can be changed on every signup page: the proof holds those of the page that was open.
+#[tokio::test]
+async fn changed_words_around_the_newsletters_are_part_of_the_proof() {
+    use newsletter::mail_blocks::Block;
+    use newsletter::signup_mails::{Kind, default_template};
+    let e = env().await;
+    let st = e.st.fuer(1);
+    for (key, title, hint) in [
+        ("praxis", "Was darf es sein?", "Abmelden geht jederzeit."),
+        ("rezepte", "Was kochen wir?", ""),
+    ] {
+        let id = st
+            .newsletter_liste()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|n| n.kennung == key)
+            .unwrap()
+            .id;
+        let mut page = default_template(Kind::PageSignup, true, false);
+        for b in page.blocks.iter_mut().flatten() {
+            if let Block::Form {
+                choice_title,
+                choice_hint,
+                ..
+            } = b
+            {
+                *choice_title = title.into();
+                *choice_hint = hint.into();
+            }
+        }
+        st.signup_mail_save(id, Kind::PageSignup, &page, "test", Utc::now())
+            .await
+            .unwrap();
+        st.signup_mail_tested(id, Kind::PageSignup, Utc::now())
+            .await
+            .unwrap();
+        st.signup_mail_publish(id, Kind::PageSignup, "test", Utc::now())
+            .await
+            .unwrap();
+    }
+    for (path, email, title) in [
+        ("/api/settings", "anna@example.test", "Was darf es sein?"),
+        (
+            "/api/settings?newsletter=rezepte",
+            "bert@example.test",
+            "Was kochen wir?",
+        ),
+    ] {
+        let v = e.get_json(path).await;
+        assert_eq!(v["several"]["legend"], title, "{v}");
+        let seen = format!(
+            "{title}\n{REZEPTE}: Monatliche Ernährungstipps\n{}",
+            v["several"]["note"].as_str().expect("note")
+        );
+        assert!(seen.contains("jederzeit"), "{seen}");
+        let (s, b) = e
+            .post(
+                "/api/subscribe",
+                json!({"email": email, "einwilligung": true, "newsletters": ["rezepte"], "consent_wording": seen}),
+            )
+            .await;
+        assert_eq!(s, 200, "{b}");
+        assert_eq!(
+            consent(&e, email).await[0].1.as_deref(),
+            Some(seen.as_str())
+        );
+    }
+}
+
 /// Card 934BA115: the website passes the sentence next to its box on; without it the contact says that it is missing.
 #[tokio::test]
 async fn the_website_passes_its_consent_text_on() {

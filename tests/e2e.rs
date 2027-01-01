@@ -48,6 +48,8 @@ mod domains;
 mod draft_delete;
 #[path = "e2e_teile/draft_editor.rs"]
 mod draft_editor;
+#[path = "e2e_teile/draft_footer.rs"]
+mod draft_footer;
 #[path = "e2e_teile/draft_list.rs"]
 mod draft_list;
 #[path = "e2e_teile/editability.rs"]
@@ -113,6 +115,8 @@ mod statistics_level;
 mod tag_buckets;
 #[path = "e2e_teile/tag_form_signup.rs"]
 mod tag_form_signup;
+#[path = "e2e_teile/team_mails.rs"]
+mod team_mails;
 #[path = "e2e_teile/templates.rs"]
 mod templates;
 #[path = "e2e_teile/test_leftovers.rs"]
