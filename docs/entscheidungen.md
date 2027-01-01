@@ -5237,3 +5237,23 @@ of both.
 - **Ergänzung 2027-01-01:** Die inzwischen auf `main` dazugekommenen Filter von `people` (Suche, Stand, Rollen) laufen
   für diese Personen nur über den gewählten eigenen Newsletter; `statistics_level` in `person_edit` gilt mit den
   Grenzen der Verwaltung. **Grund:** Sonst nennt ein Filter Personen fremder Newsletter.
+
+## 2027-01-01 – Every line of the remaining mails and pages is editable (card 7B2A7130)
+
+- **Decision: nothing changes for what nobody edits.** Drafts, pages, invitation and report without own changes take the
+  same path as before. **Reason:** the order; a default that is rebuilt from blocks would differ in details.
+- **Newsletter footer: lines below the mail are blocks of the draft.** Lines left as they are in the settings are not
+  saved, so a later change in the settings still reaches the draft. If the unsubscribe link is missing, the usual line is
+  added when sending and the editor says so; no lock. **Reason:** nobody may get a newsletter without that link, and a
+  draft is not stopped by it. Removing all lines brings the usual footer back.
+- **Own HTML: „Fußzeile bearbeiten“ writes the usual footer into the HTML and the text version.** **Reason:** blocks
+  cannot stand in foreign HTML, and the person edits everything in one place.
+- **Pages: logo, contact and legal lines are blocks; the consent sentence below the tick can be changed.** This replaces
+  the fixed sentence of card E2A85267. **Reason:** Lino: no element that cannot be influenced. What the reader saw is
+  still recorded as proof of consent.
+- **Invitation and report stand on the same page in the section „Mails ans Team“.** The invitation exists once, at the
+  customer's first newsletter, because it leads to all of them; the report exists per newsletter. The setup link is
+  required. Numbers and addresses of a report are blocks of their own; the address list disappears when everybody was
+  reached. Imprint and privacy policy are not asked for there. **Reason:** these mails go to colleagues.
+- **Not editable, on purpose:** mails for resetting a sign-in and the notice to people who already have an account
+  (security mails of the program), and pages that only carry a function or an error.
