@@ -14,6 +14,7 @@
   import StatusIcon from '../StatusIcon.svelte';
   import Vorschau from '../Vorschau.svelte';
   import StatisticsSwitch from '../StatisticsSwitch.svelte';
+  import ResendDialog, { type Resend } from '../ResendDialog.svelte';
   import { count, statistics } from '../statistics.svelte';
 
   // A released newsletter („Versand“): its state and the one thing to do with it, the numbers that are not zero,
@@ -21,8 +22,15 @@
   let { id }: { id: string } = $props();
 
   type V = { id: number; betreff: string; status: string; zustand: string; angelegt: string; freigegeben: string | null; fertig: string | null; text: string; html: string | null; mailserver: { id: number | null; bezeichnung: string } | null; pause_reason: string | null; tags: AudienceTag[]; tags_label: string | null; scheduled_at: string | null };
-  type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string; recipient_id?: number }[]; failed_deleted: number; wartet: string | null; outage: string | null; changed_at: string | null; sent_before_change: number; release_pending: boolean; failed_count: number; unsubscribed: number };
-  type Daten = { versand: V; bericht: Bericht; hinweis: string | null };
+  type Bericht = { total: number; sent: number; pending: number; skipped: number; failed: { email: string; grund: string; group: Group; recipient_id?: number }[]; failed_deleted: number; wartet: string | null; outage: string | null; changed_at: string | null; sent_before_change: number; release_pending: boolean; failed_count: number; unsubscribed: number };
+  type Daten = { versand: V; bericht: Bericht; hinweis: string | null; resend: Resend | null };
+  type Group = 'not_delivered' | 'unclear' | 'dead';
+  const groups: { key: Group; title: string; about: string }[] = [
+    { key: 'not_delivered', title: 'Sicher nicht angekommen', about: 'Der Mailserver hat abgelehnt oder war nicht zu erreichen.' },
+    { key: 'unclear', title: 'Unklar', about: 'Die Verbindung brach ab oder die Antwort war unverständlich. Die Mail kann angekommen sein.' },
+    { key: 'dead', title: 'Adresse funktioniert nicht', about: 'Endgültig abgewiesen oder zurückgekommen. Dorthin wird nicht noch einmal gesendet.' },
+  ];
+  let asking = $state(false);
 
   let d = $state<Daten | null>(null);
   let fehler = $state<string | null>(null);
@@ -78,6 +86,11 @@
     } else meldung = { art: 'fehler', text: r.fehler ?? '' };
   }
 
+  async function sentAgain(recipients: number) {
+    meldung = { art: 'ok', text: `Wird noch einmal an ${recipients === 1 ? '1 Person' : `${zahl(recipients)} Personen`} gesendet.` };
+    await laden();
+  }
+
   // A sent campaign stays as it was; its content and audience start a new draft.
   async function copy() {
     laeuft = true;
@@ -120,9 +133,16 @@
 <!-- The one thing to do with this send. -->
 {#snippet controls(b: Daten)}
   {#if b.versand.status === 'done'}
-    {#if app.darf('versand.bearbeiten')}
-      <Button class="mt-3 h-auto min-h-11 whitespace-normal py-2 max-sm:w-full" disabled={laeuft} onclick={copy}><Copy size={16} aria-hidden="true" />Als neuen Entwurf übernehmen</Button>
-    {/if}
+    {@const again = b.resend?.allowed ? b.resend : null}
+    <div class="mt-3 flex flex-wrap gap-2">
+      {#if again}
+        <Button class="h-auto min-h-11 whitespace-normal py-2 max-sm:w-full" onclick={() => (asking = true)}><RotateCw size={16} aria-hidden="true" />{again.not_delivered === 0 ? 'Unklare prüfen' : again.not_delivered === 1 ? 'An die 1 nicht erreichte Person senden' : `An die ${zahl(again.not_delivered)} nicht Erreichten senden`}</Button>
+      {/if}
+      {#if app.darf('versand.bearbeiten')}
+        <Button variant={again ? 'outline' : 'default'} class="h-auto min-h-11 whitespace-normal py-2 max-sm:w-full" disabled={laeuft} onclick={copy}><Copy size={16} aria-hidden="true" />Als neuen Entwurf übernehmen</Button>
+      {/if}
+    </div>
+    {#if b.resend && !b.resend.allowed}<p class="m-0 mt-3 text-sm text-muted-foreground">Noch einmal an die nicht Erreichten senden darf eine Person mit dem Recht „Versand freigeben“.</p>{/if}
   {:else if b.versand.status === 'paused'}
     {@const edit = href(`/campaigns/${b.versand.id}/edit`)}
     <div class="mt-3 flex flex-wrap gap-2">
@@ -174,7 +194,7 @@
         {@render controls(b)}
         {@render notes(b)}
       </section>
-      {#if done}<p class="m-0 text-sm text-muted-foreground">Sie müssen nichts tun.</p>{/if}
+      {#if done && !b.resend}<p class="m-0 text-sm text-muted-foreground">Sie müssen nichts tun.</p>{/if}
     {/if}
   </div>
 {/snippet}
@@ -249,20 +269,29 @@
     {#if failedCount}
       <section class="rounded-xl border p-5" aria-labelledby="fehlschlaege">
         <h2 id="fehlschlaege" class="text-base">Nicht zustellbar</h2>
-          {#if b.hinweis}<div class="mb-3"><Meldung art="warnung">{b.hinweis}</Meldung></div>{/if}
-          <ul class="m-0 flex list-none flex-col divide-y p-0 text-sm">
-            {#each b.bericht.failed as f, i (i)}
-              <li class="flex flex-col py-2 sm:flex-row sm:justify-between sm:gap-4">
-                {#if f.recipient_id}
-                  <!-- On the phone the link is as tall as a finger needs. -->
-                  <a class="-my-2 py-3 font-medium break-all underline underline-offset-2 sm:my-0 sm:max-w-1/2 sm:shrink-0 sm:py-0" href={href(`/recipients/${f.recipient_id}`)}>{f.email}</a>
-                {:else}
-                  <span class="font-medium break-all sm:max-w-1/2 sm:shrink-0">{f.email}</span>
-                {/if}
-                <span class="text-muted-foreground">{f.grund}</span>
-              </li>
-            {/each}
-          </ul>
+          {#each groups as group (group.key)}
+            {@const rows = b.bericht.failed.filter((f) => f.group === group.key)}
+            {#if rows.length}
+              <div class="mt-3 first-of-type:mt-1" data-testid="group-{group.key}">
+                <h3 class="m-0 text-sm font-semibold">{group.title} ({zahl(rows.length)})</h3>
+                <p class="m-0 text-sm text-muted-foreground">{group.about}</p>
+                <ul class="m-0 flex list-none flex-col divide-y p-0 text-sm">
+                  {#each rows as f, i (i)}
+                    <li class="flex flex-col py-2 sm:flex-row sm:justify-between sm:gap-4">
+                      {#if f.recipient_id}
+                        <!-- On the phone the link is as tall as a finger needs. -->
+                        <a class="-my-2 py-3 font-medium break-all underline underline-offset-2 sm:my-0 sm:max-w-1/2 sm:shrink-0 sm:py-0" href={href(`/recipients/${f.recipient_id}`)}>{f.email}</a>
+                      {:else}
+                        <span class="font-medium break-all sm:max-w-1/2 sm:shrink-0">{f.email}</span>
+                      {/if}
+                      <span class="text-muted-foreground">{f.grund}</span>
+                    </li>
+                  {/each}
+                </ul>
+                {#if group.key === 'dead' && b.hinweis}<div class="mt-2"><Meldung art="warnung">{b.hinweis}</Meldung></div>{/if}
+              </div>
+            {/if}
+          {/each}
           {#if b.bericht.failed_deleted}
             <p class="m-0 pt-2 text-sm text-muted-foreground">{b.bericht.failed_deleted === 1 ? `Eine ${b.bericht.failed.length ? 'weitere ' : ''}nicht erreichbare Adresse wurde inzwischen gelöscht.` : `${zahl(b.bericht.failed_deleted)} ${b.bericht.failed.length ? 'weitere ' : ''}nicht erreichbare Adressen wurden inzwischen gelöscht.`}</p>
           {/if}
@@ -278,5 +307,6 @@
     {/if}
   </div>
   {/if}
+  {#if b.resend?.allowed}<ResendDialog bind:open={asking} id={b.versand.id} resend={b.resend} onsent={sentAgain} />{/if}
 {/if}
 </div>
