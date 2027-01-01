@@ -6099,4 +6099,16 @@ async fn assistant_names_an_unconfirmed_address_like_the_recipient_list() {
         text.starts_with("open@example.test · unbestätigt\n"),
         "{text}"
     );
+    let (err, _, text) = e
+        .mcp(
+            None,
+            "contact_change_address",
+            json!({"email": "open@example.test", "new_email": "new@example.test"}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert!(
+        text.contains("open@example.test war unbestätigt und ist ersetzt"),
+        "{text}"
+    );
 }
