@@ -80,6 +80,16 @@ pub fn palette(accent: &str) -> Palette {
     }
 }
 
+/// Font stack of the reader pages: the chosen one, otherwise the pages' own (`--font-sans` in `frontend/src/app.css`).
+pub fn reader_font(font: Option<&str>) -> &'static str {
+    match font {
+        Some("serif" | "verdana") => mail_font(font),
+        _ => {
+            "-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif"
+        }
+    }
+}
+
 /// Font choice of a newsletter. Every stack ends in a family each mail program knows.
 pub const FONTS: [&str; 3] = ["sans", "serif", "verdana"];
 

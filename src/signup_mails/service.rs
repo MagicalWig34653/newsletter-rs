@@ -306,7 +306,11 @@ impl Target {
         };
         CanvasFrame {
             logo: store.newsletter_page_logo(&self.customer).await,
-            footer: footer.html_lines(),
+            footer: if self.kind.is_page() {
+                footer.page_lines(&reader_look(&self.customer))
+            } else {
+                footer.html_lines()
+            },
             font: crate::theme::mail_font(footer.font.as_deref()),
             sender: self.page_values(public_url).customer,
         }
@@ -504,6 +508,8 @@ pub async fn preview(
 
 /// A reader mail or page as "Text ändern" frames it (card F029C01E).
 pub struct Typing {
+    /// Set for a page: its buttons look as the reader gets them.
+    pub reader: Option<crate::mail_blocks::ReaderLook>,
     page: bool,
     values: Values,
     footer: Footer,
@@ -545,12 +551,23 @@ pub async fn typing(
     target.images.extend(images);
     let (values, footer) = target.sample_values(ctx.public_url);
     Ok(Typing {
+        reader: kind.is_page().then(|| reader_look(&target.customer)),
         page: kind.is_page(),
         values,
         footer,
         accent: target.customer.color().to_string(),
         font: crate::theme::mail_font(target.customer.font.as_deref()),
     })
+}
+
+/// How the buttons of a page look on the canvas of its editor; `None` for a mail.
+pub async fn page_look(
+    ctx: &Ctx<'_>,
+    newsletter: u64,
+    kind: Kind,
+) -> Result<Option<crate::mail_blocks::ReaderLook>, Error> {
+    let target = target(ctx, newsletter, kind).await?;
+    Ok(kind.is_page().then(|| reader_look(&target.customer)))
 }
 
 /// What the canvas of a mail shows besides its blocks: the lines from the settings as HTML pieces,

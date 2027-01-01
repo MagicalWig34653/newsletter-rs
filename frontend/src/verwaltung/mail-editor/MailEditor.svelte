@@ -453,7 +453,7 @@
   });
   async function render(json: string) {
     const mine = ++counter;
-    const r = await anfrage<{ html: string | null; text: string | null; parts: string[]; page: CanvasPage | null; rows: string[][]; error: { index: number | null; text: string } | null }>('POST', 'mail-blocks/render', { blocks: JSON.parse(json), mail: mailKey });
+    const r = await anfrage<{ html: string | null; text: string | null; parts: string[]; page: CanvasPage | null; rows: string[][]; error: { index: number | null; text: string } | null }>('POST', 'mail-blocks/render', { blocks: JSON.parse(json), mail: textMail });
     if (mine !== counter) return;
     if (r.status !== 200) {
       renderFailed = r.fehler ?? 'Die Mail lässt sich gerade nicht aufbauen.';
@@ -698,7 +698,7 @@
         {#if renderFailed}<div class="mb-3"><Meldung>{renderFailed} Ihre Bausteine sind nicht verloren.</Meldung></div>{/if}
         {#if blockError}<div class="mb-3"><Meldung art="warnung">{blockError.text}</Meldung></div>{/if}
         <!-- With a frame the card is as wide as the finished mail and has no inset of its own: the frame brings them. -->
-        <div class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white text-[#1f2937] {frame ? 'overflow-hidden' : readerMail ? `${cardWidth > 456 ? '' : 'reader-narrow'} ${flushLogo ? 'reader-flush' : ''}` : 'px-4 pt-6 pb-2 sm:px-8 sm:pt-8'}" bind:clientWidth={cardWidth} role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'} use:styled={frame ? (width === 'desktop' ? 'max-width:600px' : '') : canvasPage ? `${canvasPage.card};${width === 'desktop' ? `max-width:${canvasPage.width}px` : ''}` : ''}>
+        <div class:reader-phone={width === 'phone'} class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white text-[#1f2937] {frame ? 'overflow-hidden' : readerMail ? `${cardWidth > 456 ? '' : 'reader-narrow'} ${flushLogo ? 'reader-flush' : ''}` : 'px-4 pt-6 pb-2 sm:px-8 sm:pt-8'}" bind:clientWidth={cardWidth} role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'} use:styled={frame ? (width === 'desktop' ? 'max-width:600px' : '') : canvasPage ? `${canvasPage.card};${width === 'desktop' ? `max-width:${canvasPage.width}px` : ''}` : ''}>
           {#if frame}
             <ReaderFrame {frame} page={target === 'page'}>{@render canvasBody()}</ReaderFrame>
           {:else}
@@ -960,6 +960,15 @@
     .editor-fullscreen {
       padding-bottom: 4.5rem;
     }
+    /* The long help of "Text ändern" was read before going fullscreen; here it would take a third of the screen and
+       peek out in pieces below the toolbar once scrolled. Screen readers keep it. */
+    .editor-fullscreen :global(.text-edit-help) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
   }
   .editor-fullscreen .mail-toolbar {
     top: 0;
@@ -1122,6 +1131,10 @@
     justify-content: center;
     margin: 2px 0;
     border-radius: 4px;
+  }
+  /* The button of a reader page is as wide as the card on a phone (`mail_blocks::ReaderLook`). */
+  .reader-phone {
+    --reader-button-min: 100%;
   }
   /* A mail with a look of its own: the lines between blocks take no room, so the blocks stand as far apart as in the
      mail. „+ Baustein“ floats over the seam. */

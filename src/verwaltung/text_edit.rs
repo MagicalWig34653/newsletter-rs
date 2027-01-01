@@ -118,6 +118,10 @@ fn marked_source(source: &str, frame: impl FnOnce(String) -> String) -> Marked {
 /// are written back.
 fn marked_reader_mail(mail: &service::Typing, blocks: &[Block], ctx: &Context) -> Marked {
     let (mut texts, mut links) = (vec![], vec![]);
+    let ctx = &Context {
+        reader: mail.reader.clone(),
+        ..ctx.clone()
+    };
     let html = mail.blocks(blocks, &mut |b| {
         let shown = mail_blocks::linked(std::slice::from_ref(b));
         let html = mail_blocks::render_part(&shown[0], ctx);
