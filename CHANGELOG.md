@@ -23,6 +23,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   über Assistent oder Schnittstelle abgelehnt, und bei „Antworten gehen an“ auch bei den Absendern.
 - Ist ein Entwurf nicht gespeichert, steht darin nicht mehr „Bitte später noch einmal versuchen“ direkt vor dem Satz,
   dass das Speichern von selbst erneut versucht wird.
+- KI-Hilfe: Wird das Fenster geschlossen, während Claude noch arbeitet, erscheint die alte Antwort beim nächsten Öffnen
+  nicht mehr. Bisher konnte „Übernehmen“ dann die ganze Mail ersetzen.
 - Wer den Versand auf eine Uhrzeit plant, die es wegen der Zeitumstellung nicht gibt, liest jetzt, dass die Uhr an dem
   Tag von 2 auf 3 Uhr springt.
 
