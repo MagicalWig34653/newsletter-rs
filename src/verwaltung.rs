@@ -5314,8 +5314,11 @@ async fn remove_person(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
     let s = tor!(a, h, true, Some("benutzer.verwalten"));
     bestaetigt!(a, s, "Sie entfernen eine Person bei diesem Newsletter.");
     let st = a.o.store.fuer(s.mandant);
-    match benutzer::remove_from_customer(&st, id, Some(s.benutzer.id), "web", (a.o.clock)()).await {
-        Ok(()) => ok(json!({"ergebnis": "entfernt"})),
+    // The dialog has already named the consequence of removing the last newsletter.
+    let done =
+        benutzer::remove_from_customer(&st, id, true, Some(s.benutzer.id), "web", (a.o.clock)());
+    match done.await {
+        Ok(_) => ok(json!({"ergebnis": "entfernt"})),
         Err(e) => store_fehler("Remove", e),
     }
 }

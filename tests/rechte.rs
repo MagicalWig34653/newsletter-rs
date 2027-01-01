@@ -3042,6 +3042,91 @@ async fn assistant_manages_people_of_the_own_newsletter_only() {
     assert!(f && !t.contains("@example.test"), "{t}");
 }
 
+/// Removing somebody from their last newsletter blocks the access. Who manages people only there is asked first and
+/// told afterwards, as in the administration.
+#[tokio::test]
+async fn assistant_blocks_on_the_last_newsletter_only_when_confirmed() {
+    let e = Env::neu().await;
+    let n2 = second_newsletter(&e).await;
+    e.role(
+        "Personenpflege",
+        &["benutzer.verwalten", "versand.lesen", "assistent.versenden"],
+    )
+    .await;
+    e.role("Leser", &["versand.lesen"]).await;
+    e.role("Kontaktpflege", &["kontakte.loeschen"]).await;
+    let manager = e.person("manager@example.test", &["Personenpflege"]).await;
+    sqlx::query("UPDATE users SET superadmin = 0 WHERE id = ?")
+        .bind(manager.id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let own = e.person("own@example.test", &["Leser"]).await;
+    let stronger = e.person("stronger@example.test", &["Kontaktpflege"]).await;
+    let both = e.person("both@example.test", &["Leser"]).await;
+    sqlx::query("INSERT INTO mandant_mitglieder (user_id, mandant_id) VALUES (?, ?)")
+        .bind(both.id)
+        .bind(n2)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let access = async |id: u64| -> (bool, bool, Vec<u64>) {
+        let (blocked, removed) = sqlx::query_as(
+            "SELECT disabled_at IS NOT NULL, removed_at IS NOT NULL FROM users WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+        let newsletters = sqlx::query_scalar(
+            "SELECT newsletter_id FROM newsletter_members WHERE user_id = ? ORDER BY newsletter_id",
+        )
+        .bind(id)
+        .fetch_all(e.st.pool())
+        .await
+        .unwrap();
+        (blocked, removed, newsletters)
+    };
+
+    // Without the confirmation nothing happens, and the answer names the consequence. Only `true` confirms.
+    for block in [json!(null), json!(false), json!("true")] {
+        let args = json!({"email": "own@example.test", "action": "remove", "block": block});
+        let (f, t) = werkzeug(&e, &manager, "person_newsletters", args).await;
+        assert!(f, "{block}: {t}");
+        for part in ["letzte Newsletter", "sperrt den Zugang", "block: true"] {
+            assert!(t.contains(part), "{block}: {t}");
+        }
+        assert_eq!(access(own.id).await, (false, false, vec![1]), "{block}");
+    }
+
+    // Who may not be removed at all is refused for that reason, not asked for a confirmation.
+    for (email, id) in [
+        ("stronger@example.test", stronger.id),
+        ("manager@example.test", manager.id),
+    ] {
+        let args = json!({"email": email, "action": "remove"});
+        let (f, t) = werkzeug(&e, &manager, "person_newsletters", args).await;
+        assert!(f && !t.contains("block: true"), "{email}: {t}");
+        assert_eq!(access(id).await, (false, false, vec![1]), "{email}");
+    }
+
+    // Confirmed: blocked, and the answer says so.
+    let args = json!({"email": "own@example.test", "action": "remove", "block": true});
+    let (f, t) = werkzeug(&e, &manager, "person_newsletters", args).await;
+    assert!(!f && t.contains("Der Zugang ist gesperrt"), "{t}");
+    assert_eq!(access(own.id).await, (true, true, vec![1]));
+    let args = json!({"email": "own@example.test", "action": "unlock"});
+    let (f, t) = werkzeug(&e, &manager, "person_newsletters", args).await;
+    assert!(!f, "{t}");
+    assert_eq!(access(own.id).await, (false, false, vec![1]));
+
+    // Somebody with another newsletter keeps the access: nothing to confirm, no word of a block.
+    let args = json!({"email": "both@example.test", "action": "remove"});
+    let (f, t) = werkzeug(&e, &manager, "person_newsletters", args).await;
+    assert!(!f && !t.contains("gesperrt"), "{t}");
+    assert_eq!(access(both.id).await, (false, false, vec![n2]));
+}
+
 /// Tags and contacts of another newsletter cannot be used to tag or to re-subscribe.
 #[tokio::test]
 async fn tagging_and_resubscribing_stay_inside_the_own_newsletter() {
