@@ -581,7 +581,7 @@ for (const kind of ['confirm', 'welcome', 'unsubscribe_link', 'already_subscribe
 {
   const look = (node) => node.evaluate((el) => {
     const s = getComputedStyle(el);
-    const full = el.parentElement.closest('form, div').getBoundingClientRect().width;
+    const full = el.parentElement.getBoundingClientRect().width;
     return { color: s.color, background: s.backgroundColor, size: s.fontSize, weight: s.fontWeight, family: s.fontFamily, radius: s.borderRadius, height: el.offsetHeight, wide: el.getBoundingClientRect().width >= full - 1 };
   });
   const words = (node) => node.evaluate((el) => {
