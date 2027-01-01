@@ -5150,3 +5150,13 @@ of both.
   MCP tools answer with the same sentence (`german_time::skipped_send_time`). The repeated hour in October stays the
   earlier one.
 - **Why:** moving the time silently would send at a time nobody chose.
+
+## 2027-01-01 – One address check for senders and mail servers (card DE47F28B)
+
+- **Decision:** `mailserver::address_ok` (e-mail syntax and a domain with a dot) is the only check for sender and
+  reply-to addresses, of senders and of mail servers, with the same two messages. It also applies to „Antworten gehen
+  an“ of a sender, which accepted `info@praxisde` until now. **Reason:** sending fails or replies are lost.
+- **Stored values stay:** nothing is rewritten; a sender with a dotless reply-to is refused at its next save until the
+  address is corrected. A mail server change does not check the old sender columns it keeps.
+- **No new field:** the mail server form has no address field (card CE415332); a mail server gets one only through the
+  assistant (`mail_server_save`) or the administration API when it is created.

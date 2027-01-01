@@ -3,7 +3,7 @@
 //! sender's domain come with a live check per entry ([`crate::mail_check::sender_records`]).
 
 use crate::encryption::EncryptionKey;
-use crate::mailserver::{Mailserver, adresse_ok, name_mit_adresse};
+use crate::mailserver::{BAD_ADDRESS, BAD_REPLY_TO, Mailserver, address_ok, name_mit_adresse};
 use crate::store::{Store, StoreError};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -241,17 +241,11 @@ impl Input {
                  Zeichen < >. Die Adresse steht im Feld „E-Mail-Adresse“.",
             ));
         }
-        if !adresse_ok(&e.address) || !domain_of(&e.address).contains('.') {
-            return Err(invalid(
-                "address",
-                "Die E-Mail-Adresse ist nicht gültig, zum Beispiel newsletter@praxis.example.",
-            ));
+        if !address_ok(&e.address) {
+            return Err(invalid("address", BAD_ADDRESS));
         }
-        if !e.reply_to.is_empty() && !adresse_ok(&e.reply_to) {
-            return Err(invalid(
-                "reply_to",
-                "„Antworten gehen an“ ist keine gültige E-Mail-Adresse (oder leer lassen).",
-            ));
+        if !e.reply_to.is_empty() && !address_ok(&e.reply_to) {
+            return Err(invalid("reply_to", BAD_REPLY_TO));
         }
         if e.mail_server == 0 {
             return Err(invalid("mail_server", "Bitte einen Mailserver auswählen."));
