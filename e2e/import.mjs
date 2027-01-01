@@ -214,6 +214,13 @@ await p.goto(`${BASE}/admin/recipients`);
 await statusOf('words-open@example.test', 'unbestätigt');
 // The tag of the newsletter names the state with the same word.
 await p.locator('tr', { hasText: 'words-open@example.test' }).getByText('· unbestätigt').waitFor({ timeout: 5000 });
+// The page of the person and its „Adresse ändern“ dialog, too.
+await p.locator('table').getByRole('link', { name: 'words-open@example.test' }).click();
+await p.getByRole('button', { name: 'Adresse ändern' }).click();
+const addressDialog = p.getByRole('dialog', { name: 'Adresse ändern' });
+await addressDialog.getByText('words-open@example.test ist noch unbestätigt und wird sofort ersetzt.').waitFor({ timeout: 5000 });
+await shoot('words-address-dialog', p.locator('h1'));
+await addressDialog.getByRole('button', { name: 'Abbrechen' }).click();
 await p.goto(`${BASE}/admin/import`);
 await p.getByText('Stattdessen einzelne CSV-Dateien wählen').click();
 await p.getByLabel('Angemeldete', { exact: true }).setInputFiles(csv('angemeldet.csv',

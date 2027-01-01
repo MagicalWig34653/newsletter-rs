@@ -485,7 +485,8 @@ impl Server {
             format!("Bis zum Klick auf den Link geht der Newsletter weiter an {old}.")
         } else {
             format!(
-                "{old} war nie bestätigt und ist ersetzt; Newsletter gehen erst nach dem Klick an {new}."
+                "{old} war {} und ist ersetzt; Newsletter gehen erst nach dem Klick an {new}.",
+                word("pending")
             )
         };
         Ok((
