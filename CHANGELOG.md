@@ -17,6 +17,9 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Antwortet der Mailserver noch nicht, wird nichts gesendet. Assistenten haben dafür das Werkzeug `send_unreached`.
 
 ### Behoben
+- „Empfänger“: Wird der letzte Eintrag der letzten Seite gelöscht oder fällt er durch einen neuen Tag aus dem Filter,
+  erscheint die vorherige Seite statt „Noch keine Empfänger“. Auch ein alter Link auf eine Seite, die es nicht mehr
+  gibt, führt zur letzten vorhandenen.
 - Bricht die Verbindung ab, nachdem die Mail schon übergeben war, wird sie nicht mehr von selbst noch einmal geschickt
   (bisher bis zu dreimal). Die Person gilt als „unklar“.
 - Lehnt der eigene Versandserver ab, steht im Bericht nicht mehr, der Mailserver des Empfängers habe abgelehnt.
