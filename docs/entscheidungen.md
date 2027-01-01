@@ -5278,3 +5278,7 @@ of both.
   resend (answer names „Als neuen Entwurf übernehmen“).
 - **MCP** `send_unreached` asks the same question: without `confirm` nothing is sent; `confirm` is the number of
   recipients shown.
+- **Entscheidung (2027-01-01, Nachbesserung zu PR 491):** `person_newsletters` mit `remove` sperrt beim letzten Newsletter
+  auch für „Personen verwalten“ in einem einzelnen Newsletter nur mit `block: true`. Ohne das ändert sich nichts und die
+  Antwort nennt die Folge; danach nennt sie die Sperre. **Grund:** Die Oberfläche sagt die Folge im Dialog, der Assistent
+  hat keinen. Damit erfährt diese Person, dass es der letzte Newsletter war; die Oberfläche zeigt das danach ebenso.
