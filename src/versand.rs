@@ -548,12 +548,58 @@ pub struct Settings {
     pub public_url: String,
 }
 
+/// Whether a failed delivery may be sent again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureGroup {
+    /// The mail certainly did not arrive: refused for now, or the server could not be reached.
+    NotDelivered,
+    /// The server may have taken the mail: sent again only on request.
+    Unclear,
+    /// The address does not work: never sent again.
+    Dead,
+}
+
+impl FailureGroup {
+    fn as_str(self) -> &'static str {
+        match self {
+            FailureGroup::NotDelivered => "not_delivered",
+            FailureGroup::Unclear => "unclear",
+            FailureGroup::Dead => "dead",
+        }
+    }
+
+    /// The group of a failed delivery. Deliveries from before the group was noted count as not delivered only when
+    /// the stored text says so beyond doubt; everything else is unclear.
+    fn of(stored: Option<&str>, bounced: bool, error: &str) -> FailureGroup {
+        if bounced {
+            return FailureGroup::Dead;
+        }
+        match stored {
+            Some("not_delivered") => FailureGroup::NotDelivered,
+            Some("dead") => FailureGroup::Dead,
+            Some(_) => FailureGroup::Unclear,
+            None => {
+                let e = error.to_ascii_lowercase();
+                if e.starts_with("empfänger ungültig") || e.contains("permanent error (") {
+                    FailureGroup::Dead
+                } else if e.contains("transient error (") || e.contains("connection error") {
+                    FailureGroup::NotDelivered
+                } else {
+                    FailureGroup::Unclear
+                }
+            }
+        }
+    }
+}
+
 /// Permanently failed delivery.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct FailedDelivery {
     pub contact_id: u64,
     pub email: String,
     pub error: String,
+    pub group: FailureGroup,
 }
 
 /// Report of a newsletter.
@@ -1421,6 +1467,81 @@ impl Store {
         Ok(())
     }
 
+    /// Queues failed deliveries of a finished send again (card 8F648176): those that certainly did not arrive, the
+    /// unclear ones only on request, dead addresses never. Returns how many wait again.
+    async fn resend_unreached(
+        &self,
+        id: u64,
+        include_unclear: bool,
+        now: DateTime<Utc>,
+    ) -> Result<u64, StoreError> {
+        let mut tx = self.pool().begin().await?;
+        // Locked until the status changes: a second request finds a running send and does nothing.
+        let c = lock_campaign(&mut tx, self.mandant(), id).await?;
+        if c.status != "done" {
+            return Err(StoreError::State(format!(
+                "Nicht möglich: Newsletter {id} ist {}.",
+                zustand(&c.status)
+            )));
+        }
+        // nl-frei: send level: the caller checked the send against the scope (`versand_gate`, `versand_pruefen`)
+        let untested: bool =
+            sqlx::query_scalar("SELECT release_pending FROM campaigns WHERE id = ?")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if untested {
+            return Err(StoreError::State(
+                "Der Text wurde geändert und nicht mit einer Test-Mail geprüft. Bitte stattdessen „Als neuen \
+                 Entwurf übernehmen“."
+                    .into(),
+            ));
+        }
+        // nl-frei: send level: the caller checked the send against the scope (`versand_gate`, `versand_pruefen`)
+        let rows: Vec<(u64, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT d.id, d.failure_group, d.last_error FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
+             WHERE d.campaign_id = ? AND d.status = 'failed' AND d.bounced_at IS NULL FOR UPDATE",
+        )
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let ids: Vec<String> = rows
+            .into_iter()
+            .filter(|(_, group, error)| {
+                match FailureGroup::of(group.as_deref(), false, error.as_deref().unwrap_or("")) {
+                    FailureGroup::NotDelivered => true,
+                    FailureGroup::Unclear => include_unclear,
+                    FailureGroup::Dead => false,
+                }
+            })
+            .map(|(delivery, ..)| delivery.to_string())
+            .collect();
+        if ids.is_empty() {
+            return Err(StoreError::State(
+                "Es gibt niemanden, an den dieser Newsletter noch einmal gesendet werden kann."
+                    .into(),
+            ));
+        }
+        // nl-frei: send level: the ids were just read from this send
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE deliveries SET status = 'pending', attempts = 0, next_attempt_at = ?, last_error = NULL, \
+             failure_group = NULL WHERE id IN ({})",
+            ids.join(",")
+        )))
+        .bind(millis(now))
+        .execute(&mut *tx)
+        .await?;
+        // Like „Fortsetzen“: the send goes on with the mail server configuration as it is tested now.
+        freeze_server(&mut tx, &c).await?;
+        // nl-frei: send level: the caller checked the send against the scope (`versand_gate`, `versand_pruefen`)
+        sqlx::query("UPDATE campaigns SET status = 'sending', finished_at = NULL WHERE id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(ids.len() as u64)
+    }
+
     async fn set_status(&self, id: u64, to: &str, from: &[&str]) -> Result<(), StoreError> {
         let c = self.campaign(id).await?;
         if !from.contains(&c.status.as_str()) {
@@ -1510,8 +1631,9 @@ impl Store {
             }
         }
         // nl-frei: send level: the caller checked the send against the scope (`versand_gate`, `versand_pruefen`)
-        let failed: Vec<(u64, String, Option<String>)> = sqlx::query_as(
-            "SELECT c.id, c.email, IF(d.bounced_at IS NULL, d.last_error, d.bounce_detail) \
+        let failed: Vec<(u64, String, Option<String>, Option<String>, bool)> = sqlx::query_as(
+            "SELECT c.id, c.email, IF(d.bounced_at IS NULL, d.last_error, d.bounce_detail), d.failure_group, \
+             d.bounced_at IS NOT NULL \
              FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
              WHERE d.campaign_id = ? AND (d.status = 'failed' OR d.bounced_at IS NOT NULL) ORDER BY d.id",
         )
@@ -1565,10 +1687,14 @@ impl Store {
         r.failed_deleted = r.failed_deleted.saturating_sub(failed.len() as u64);
         r.failed = failed
             .into_iter()
-            .map(|(contact_id, email, error)| FailedDelivery {
-                contact_id,
-                email,
-                error: error.unwrap_or_default(),
+            .map(|(contact_id, email, error, group, bounced)| {
+                let error = error.unwrap_or_default();
+                FailedDelivery {
+                    contact_id,
+                    email,
+                    group: FailureGroup::of(group.as_deref(), bounced, &error),
+                    error,
+                }
             })
             .collect();
         Ok(r)
@@ -2230,27 +2356,26 @@ pub fn grund_einfach(roh: &str) -> &'static str {
     let antwort_endgueltig = r.contains("permanent error (");
     let antwort_voruebergehend = r.contains("transient error (");
     if r.contains("versand unterbrochen") {
-        "Versand wurde unterbrochen; ob die Mail angekommen ist, ist unklar. Sie wird nicht noch einmal geschickt."
+        "Versand wurde unterbrochen; ob die Mail angekommen ist, ist unklar. Sie wird nicht von selbst noch einmal \
+         geschickt."
     } else if r.starts_with("empfänger ungültig") {
         GRUND_FALSCH_GESCHRIEBEN
     } else if !antwort_endgueltig && !antwort_voruebergehend && !r.starts_with("smtp:") {
         // Error while building the mail (mailer::build): a matter of the system, not of the recipient.
         "Die Mail ließ sich nicht erstellen. Das liegt nicht an der Adresse, sondern am Newsletter-System; \
          bitte die technische Betreuung informieren."
+    } else if r.contains("network error") && !antwort_endgueltig && !antwort_voruebergehend {
+        // Noted before a broken connection counted as unclear (card 043186DB).
+        "Die Verbindung zum Mailserver für den Versand ist abgebrochen; ob die Mail angekommen ist, ist unklar. \
+         Sie wird nicht von selbst noch einmal geschickt."
     } else if r.contains("response error") {
         // The outgoing server answered, but unintelligibly (lettre: Kind::Response).
         "Der Mailserver für den Versand hat unverständlich geantwortet; ob die Mail rausgegangen ist, ist unklar. \
-         Sie wird nicht noch einmal geschickt. Das liegt nicht an der Adresse; bitte die technische Betreuung \
+         Sie wird nicht von selbst noch einmal geschickt. Das liegt nicht an der Adresse; bitte die technische Betreuung \
          informieren."
     } else if !antwort_endgueltig
         && !antwort_voruebergehend
-        && hat(&[
-            "connection error",
-            "network error",
-            "tls",
-            "timed out",
-            "timeout",
-        ])
+        && hat(&["connection error", "tls", "timed out", "timeout"])
     {
         // No connection to the outgoing server (connection, network, timeout, encryption).
         "Der Mailserver für den Versand war nicht erreichbar, die Mail ist nicht rausgegangen. Das liegt nicht an der \
@@ -2282,6 +2407,13 @@ pub fn grund_einfach(roh: &str) -> &'static str {
         GRUND_POSTFACH_FEHLT
     } else if hat(&["5.1.2", "5.4.4", "domain not found", "no mx"]) {
         GRUND_ANBIETER_FEHLT
+    } else if r.starts_with("smtp:") && antwort_endgueltig {
+        // An answer while handing over comes from the own outgoing server, not from the recipient's.
+        "Der Mailserver für den Versand hat die Mail abgelehnt (zum Beispiel als unerwünscht eingestuft). \
+         Passiert das bei vielen Adressen, bitte die technische Betreuung informieren."
+    } else if r.starts_with("smtp:") {
+        "Der Mailserver für den Versand hat die Mail mehrmals nur vorübergehend abgelehnt; sie ist nicht \
+         rausgegangen. Bitte bei vielen Adressen die technische Betreuung informieren."
     } else if antwort_endgueltig {
         "Der Mailserver des Empfängers hat die Mail abgelehnt (zum Beispiel als unerwünscht eingestuft). \
          Passiert das bei vielen Adressen, bitte die technische Betreuung informieren."
@@ -2397,6 +2529,37 @@ pub fn report_mail(
     }
 }
 
+/// Sends a finished newsletter again to those it did not reach. Nothing is queued while the mail server still does
+/// not answer.
+pub async fn resend_unreached(
+    store: &Store,
+    mailer: &dyn Mailer,
+    id: u64,
+    include_unclear: bool,
+    now: DateTime<Utc>,
+) -> Result<u64, StoreError> {
+    let c = store.campaign(id).await?;
+    if c.status == "done" {
+        let ms = store
+            .mailserver_fuer(c.mailserver_id)
+            .await?
+            .ok_or_else(|| StoreError::State(KEIN_MAILSERVER.into()))?;
+        if let Err(e) = mailer.check(&ms).await {
+            let reason = match e {
+                SendError::Wartet(grund) => grund,
+                e => {
+                    tracing::warn!("Resend of campaign {id}: mail server check failed: {e}");
+                    "Der Mailserver für den Versand ist noch nicht erreichbar. Bitte später erneut versuchen.".into()
+                }
+            };
+            return Err(StoreError::State(format!(
+                "{reason} Es wurde nichts gesendet."
+            )));
+        }
+    }
+    store.resend_unreached(id, include_unclear, now).await
+}
+
 /// One pass of sending: works off due deliveries until nothing is due or a throttle limit is reached. Returns the
 /// number of mails sent. Per database only one runs at a time (named lock); a second concurrent call returns
 /// immediately.
@@ -2459,7 +2622,7 @@ async fn pass(
     // failed.
     // nl-frei: Systemlauf: send loop works off deliveries, no view of a person
     sqlx::query(
-        "UPDATE deliveries SET status = 'failed', locked_at = NULL, \
+        "UPDATE deliveries SET status = 'failed', locked_at = NULL, failure_group = 'unclear', \
          last_error = 'Versand unterbrochen (Programm beendet); Zustellung unklar, nicht erneut gesendet' \
          WHERE status = 'sending' AND locked_at < ?",
     )
@@ -2788,7 +2951,8 @@ async fn pass(
                 .await?;
                 // nl-frei: Systemlauf: send loop works off deliveries, no view of a person
                 sqlx::query(
-                    "UPDATE deliveries SET status = 'failed', locked_at = NULL, last_error = ? WHERE id = ?",
+                    "UPDATE deliveries SET status = 'failed', locked_at = NULL, failure_group = 'unclear', \
+                     last_error = ? WHERE id = ?",
                 )
                 .bind(short(&e))
             }
@@ -2796,7 +2960,16 @@ async fn pass(
                 tracing::warn!("Send to contact {kid} failed for good: {e}");
                 // nl-frei: Systemlauf: send loop works off deliveries, no view of a person
                 sqlx::query(
-                    "UPDATE deliveries SET status = 'failed', locked_at = NULL, last_error = ? WHERE id = ?",
+                    "UPDATE deliveries SET status = 'failed', locked_at = NULL, failure_group = ?, last_error = ? \
+                     WHERE id = ?",
+                )
+                .bind(
+                    match e {
+                        SendError::Permanent(_) => FailureGroup::Dead,
+                        SendError::Unclear(_) => FailureGroup::Unclear,
+                        _ => FailureGroup::NotDelivered,
+                    }
+                    .as_str(),
                 )
                 .bind(short(&e.to_string()))
             }

@@ -118,7 +118,7 @@ pub(crate) async fn send(
     }
     let result = mailer.send(ms, mail).await;
     let noted = match &result {
-        Ok(()) | Err(SendError::NoAnswer(_)) => return result,
+        Ok(()) | Err(SendError::NoAnswer(_) | SendError::Unclear(_)) => return result,
         Err(SendError::Permanent(e)) if refusal(e).is_some() => {
             failed(store, &mark, ms.id, e, now).await
         }
