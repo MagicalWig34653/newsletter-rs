@@ -1,6 +1,7 @@
 //! Shared recipient selection for HTTP, MCP, CSV and bulk actions.
 use super::overview::{EVER, SINCE};
 use super::{UNZUSTELLBAR, fehler, store_fehler};
+use crate::status_words::word;
 use crate::{permissions::Scope, store::Store};
 use axum::{http::StatusCode, response::Response};
 use chrono::NaiveDate;
@@ -101,16 +102,16 @@ fn status_rule(value: &str) -> Result<(String, &'static str), Response> {
         ),
         "subscribed" | "angemeldet" => (
             format!("c.status = 'subscribed' AND NOT ({UNZUSTELLBAR})"),
-            "angemeldet",
+            word("subscribed"),
         ),
         "pending" | "unbestaetigt" => (
             format!("c.status = 'pending' AND NOT ({UNZUSTELLBAR})"),
-            "unbestätigt",
+            word("pending"),
         ),
-        "unsubscribed" | "abgemeldet" => ("c.status = 'unsubscribed'".into(), "abgemeldet"),
-        "cleaned" | "bereinigt" => ("c.status = 'cleaned'".into(), "dauerhaft ausgeschlossen"),
-        "undeliverable" | "unzustellbar" => (UNZUSTELLBAR.into(), "unzustellbar"),
-        "none" | "ohne" => ("c.status = 'ohne'".into(), "kein Newsletter"),
+        "unsubscribed" | "abgemeldet" => ("c.status = 'unsubscribed'".into(), word("unsubscribed")),
+        "cleaned" | "bereinigt" => ("c.status = 'cleaned'".into(), word("cleaned")),
+        "undeliverable" | "unzustellbar" => (UNZUSTELLBAR.into(), word("undeliverable")),
+        "none" | "ohne" => ("c.status = 'ohne'".into(), word("none")),
         _ => return Err(invalid()),
     })
 }

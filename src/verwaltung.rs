@@ -13,6 +13,7 @@ use crate::mail_prompt::MailPrompt;
 use crate::mailserver::MANDANT;
 use crate::newsletter_groups;
 use crate::permissions::Scope;
+use crate::status_words::word;
 use crate::store::{Store, StoreError, millis};
 use crate::web::{
     ADD_MAIL_FAILED, App, Assets, CHANGE_MAIL_FAILED, MailRecord, St, api, client_ip, failure,
@@ -3065,15 +3066,16 @@ fn confirmation_prompt(
                  dauerhaft ausgeschlossen. Die Bestätigungs-Mail versucht es noch einmal. Newsletter gehen erst nach der \
                  Bestätigung an sie."
                 .to_string(),
-            crate::store::STATUS_OHNE => "Diese Adresse ist bisher nur vorgemerkt. Newsletter gehen erst nach \
-                 der Bestätigung an sie."
-                .to_string(),
-            _ => "Die Adresse steht schon in der Liste, ist aber noch nicht bestätigt. Newsletter gehen erst nach \
+            crate::store::STATUS_OHNE => format!(
+                "Für diese Adresse gilt bisher „{}“. Newsletter gehen erst nach der Bestätigung an sie.",
+                word(crate::store::STATUS_OHNE)
+            ),
+            _ => "Die Adresse steht schon in der Liste, ist aber noch unbestätigt. Newsletter gehen erst nach \
                  der Bestätigung an sie."
                 .to_string(),
         },
         BestFall::Ersetzen { alt } => format!(
-            "{alt} wurde nie bestätigt und wird sofort ersetzt. Newsletter gehen erst nach der Bestätigung an \
+            "{alt} ist noch unbestätigt und wird sofort ersetzt. Newsletter gehen erst nach der Bestätigung an \
              die neue Adresse."
         ),
         BestFall::Wechsel { alt } => format!(
@@ -4598,9 +4600,11 @@ fn send_time(text: Option<&str>) -> Result<Option<DateTime<Utc>>, Response> {
         Some(t) => crate::german_time::parse_send_time(t)
             .map(Some)
             .ok_or_else(|| {
+                let why = crate::german_time::skipped_send_time(t);
                 fehler(
                     StatusCode::BAD_REQUEST,
-                    "Bitte Tag und Uhrzeit vollständig angeben.",
+                    why.as_deref()
+                        .unwrap_or("Bitte Tag und Uhrzeit vollständig angeben."),
                 )
             }),
     }

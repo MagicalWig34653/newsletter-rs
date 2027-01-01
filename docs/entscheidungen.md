@@ -5151,3 +5151,58 @@ of both.
   counts towards the daily limit, and the shown count follows it. What was typed into the window stays.
   **Reason:** a proposal for the whole mail appeared as „only this part“ in the reopened window, and „Übernehmen“
   replaced everything. The server has already asked Claude, so the use is real.
+
+## 2027-01-01 – A send time skipped by summer time is explained (card CC2CC8EC)
+
+- **Decision:** `parse_send_time` still refuses the skipped hour; it is not moved to 3:00. The administration and the
+  MCP tools answer with the same sentence (`german_time::skipped_send_time`). The repeated hour in October stays the
+  earlier one.
+- **Why:** moving the time silently would send at a time nobody chose.
+
+## 2027-01-01 – Footer and buttons of reader pages in the editor (card E52C9CD7)
+
+- **Decision:** while the editor shows a page to readers („Gestalten“ and „Text ändern“), the server draws its footer and
+  buttons as the reader page does (`Footer::page_lines`, `mail_blocks::ReaderLook`), not as a mail does. **Reason:** card:
+  both looked different from what the reader gets. Both tabs, because pages have one frame for both (29.12.). Mails and
+  the reader pages themselves are unchanged. The two styles repeat `App.svelte` and `app.css`; the browser test in
+  `e2e/signup-mails.mjs` compares them with the real reader page and turns red when they drift apart.
+- **Fill, corner and padding of a button block do not show on a page,** in the editor as for the reader.
+- **Dark mode checked:** the reader page is dark, „Text ändern“ stays light. Kept as decided on 29.12. („Die
+  Arbeitsfläche bleibt in der dunklen Verwaltung hell“).
+- **In fullscreen on a phone the long help of „Text ändern“ is not shown** (screen readers keep it). **Reason:** scrolled,
+  pieces of it peeked out between toolbar and mail; it is read before going fullscreen.
+
+## 2027-01-01 – One word per state of a person (card A4AC80AD)
+
+- **Decision:** the words live in `frontend/src/verwaltung/status-words.json`, read by the interface (`status-words.ts`)
+  and the server (`src/status_words.rs`). The words are those of the recipient list (card 30C890BF): „angemeldet“,
+  „unbestätigt“, „abgemeldet“, „dauerhaft ausgeschlossen“, „unzustellbar“, „kein Newsletter“. **Reason:** Lino approved
+  the list and its symbols; every other place follows it.
+- **Decision:** sentences that name the state of a person (refusals, confirmation questions, dialogs) use the same
+  word (acceptance of 2027-01-01; replaces „full sentences stay“). The preregistration itself („vormerken“, the
+  operator's `access preflight` report) keeps its name, as do tile headings („Noch offen“ in the simple statistics) and
+  the file kinds of the CLI.
+
+## 2027-01-01 – One address check for senders and mail servers (card DE47F28B)
+
+- **Decision:** `mailserver::address_ok` (e-mail syntax and a domain with a dot) is the only check for sender and
+  reply-to addresses, of senders and of mail servers, with the same two messages. It also applies to „Antworten gehen
+  an“ of a sender, which accepted `info@praxisde` until now. **Reason:** sending fails or replies are lost.
+- **Stored values stay:** nothing is rewritten; a sender with a dotless reply-to is refused at its next save until the
+  address is corrected. A mail server change does not check the old sender columns it keeps.
+- **No new field:** the mail server form has no address field (card CE415332); a mail server gets one only through the
+  assistant (`mail_server_save`) or the administration API when it is created.
+
+## 2027-01-01 – Two unused leftovers removed (card BDF648E7)
+
+- **Decision:** the unused shadcn `alert` component (hints use `Meldung.svelte`) and `scripts/update-probe-1.0.py` are
+  deleted. **Reason:** nothing imports or calls them; updates are checked by `scripts/update-probe.sh`.
+- **Old reports stay unchanged:** `docs/abnahme/update-0.*-auf-1.0.0.md` still name the script; it is in the git history
+  (last in commit `95350064`).
+
+## 2027-01-01 – Resend to the unreached only, concept (card 8F648176)
+
+- **Proposal, not built:** `docs/konzept/resend-unreached.md`. Same send and same report; preselected only what
+  certainly did not arrive, unclear ones only after an explicit tick (empty by default), dead addresses never.
+  **Reason:** the order („ausgenommen oder vorher gefragt“); the automatic rule „unclear is not retried“ stays.
+- **Open:** Lino decides whether the tick for unclear ones exists at all.

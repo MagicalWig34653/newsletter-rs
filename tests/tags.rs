@@ -892,8 +892,18 @@ async fn status_ohne_im_bestand() {
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
     assert_eq!(
         r.json()["fehler"],
-        "Diese Adresse ist nur vorgemerkt. Die Person kann sich mit der neuen Adresse selbst vormerken."
+        "Für diese Adresse gilt „kein Newsletter“. Die Person kann sich mit der neuen Adresse selbst vormerken."
     );
+    // The assistant gets the same sentence, with the word of the recipient list (card A4AC80AD).
+    let (err, _, text) = e
+        .mcp(
+            Some(w.id),
+            "contact_change_address",
+            json!({"email": "nur@example.test", "new_email": "neu@example.test"}),
+        )
+        .await;
+    assert!(err, "{text}");
+    assert!(text.contains("„kein Newsletter“"), "{text}");
     // „Abmelden“ by staff: there is no subscription.
     let r = e
         .post(
@@ -903,6 +913,10 @@ async fn status_ohne_im_bestand() {
         )
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(
+        r.json()["fehler"],
+        "Für diese Adresse gilt „kein Newsletter“, es gibt nichts abzumelden."
+    );
     // Add a recipient: confirmation mail, no second row.
     e.weiter(Duration::minutes(16));
     let r = e
@@ -6063,5 +6077,38 @@ async fn blocked_address_is_not_stored_again() {
         e.zahl("SELECT COUNT(*) FROM contact_entries WHERE email_norm = 'gone@example.test'")
             .await,
         0
+    );
+}
+
+/// Card A4AC80AD: the assistant names a state like the recipient list does.
+#[tokio::test]
+async fn assistant_names_an_unconfirmed_address_like_the_recipient_list() {
+    let e = env().await;
+    e.post(
+        None,
+        "/api/subscribe",
+        json!({"email": "open@example.test", "einwilligung": true, "website": "", "quelle": ""}),
+    )
+    .await
+    .ok();
+    let (err, _, text) = e
+        .mcp(None, "contact", json!({"email": "open@example.test"}))
+        .await;
+    assert!(!err, "{text}");
+    assert!(
+        text.starts_with("open@example.test · unbestätigt\n"),
+        "{text}"
+    );
+    let (err, _, text) = e
+        .mcp(
+            None,
+            "contact_change_address",
+            json!({"email": "open@example.test", "new_email": "new@example.test"}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert!(
+        text.contains("open@example.test war unbestätigt und ist ersetzt"),
+        "{text}"
     );
 }

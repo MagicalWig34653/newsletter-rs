@@ -34,13 +34,8 @@ pub(super) async fn render(State(a): St, h: HeaderMap, body: Bytes) -> Response 
         Ok(ctx) => ctx,
         Err(e) => return store_fehler("read newsletter", e),
     };
-    let reader_mail = b
-        .mail
-        .as_deref()
-        .and_then(service::parse_key)
-        .filter(|(_, kind)| !kind.is_page());
     let mut text = None;
-    if let Some((newsletter, kind)) = reader_mail {
+    if let Some((newsletter, kind)) = b.mail.as_deref().and_then(service::parse_key) {
         let own = match super::signup_mails::newsletters(&a, &s).await {
             Ok(v) => v,
             Err(r) => return r,
@@ -51,7 +46,12 @@ pub(super) async fn render(State(a): St, h: HeaderMap, body: Bytes) -> Response 
             newsletters: &own,
         };
         // Contact and legal lines are what every reader of this newsletter gets; an unknown one shows none.
-        if let Ok((frame, whole)) =
+        if kind.is_page() {
+            // A page draws its own buttons; its frame comes with the page's details.
+            if let Ok(look) = service::page_look(&service_ctx, newsletter, kind).await {
+                ctx.reader = look;
+            }
+        } else if let Ok((frame, whole)) =
             service::canvas_frame(&service_ctx, newsletter, kind, &blocks).await
         {
             ctx.frame = Some(frame);

@@ -1,0 +1,8 @@
+{
+  "subscribed": "angemeldet",
+  "pending": "unbestätigt",
+  "unsubscribed": "abgemeldet",
+  "cleaned": "dauerhaft ausgeschlossen",
+  "undeliverable": "unzustellbar",
+  "none": "kein Newsletter"
+}

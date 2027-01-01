@@ -1,5 +1,6 @@
 //! Database (MariaDB/MySQL): contacts and their state changes.
 
+use crate::status_words::word;
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 use sqlx::mysql::{MySqlPool, MySqlPoolOptions};
 
@@ -350,13 +351,14 @@ impl Store {
         .ok_or(StoreError::NotFound)?;
         let abgelehnt = |t: &str| Err(StoreError::State(t.into()));
         if status == STATUS_OHNE {
-            return abgelehnt(
-                "Diese Adresse ist nur vorgemerkt. Die Person kann sich mit der neuen Adresse selbst vormerken.",
-            );
+            return abgelehnt(&format!(
+                "Für diese Adresse gilt „{}“. Die Person kann sich mit der neuen Adresse selbst vormerken.",
+                word(STATUS_OHNE)
+            ));
         }
         if status != STATUS_SUBSCRIBED && status != STATUS_PENDING {
             return abgelehnt(
-                "Abgemeldete und nicht mehr erreichbare Empfänger bekommen keine neue Adresse.",
+                "Abgemeldete und dauerhaft ausgeschlossene Empfänger bekommen keine neue Adresse.",
             );
         }
         let key = norm_key(email);

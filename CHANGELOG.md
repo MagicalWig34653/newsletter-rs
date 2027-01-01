@@ -6,10 +6,18 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 ## [Unveröffentlicht]
 
 ### Behoben
+- Für denselben Stand einer Person steht überall dasselbe Wort: „unbestätigt“ und „dauerhaft ausgeschlossen“ auch in
+  der Import-Vorschau, am Tag in der Empfängerliste, beim Versand unter „nicht dabei“ und in den Antworten des
+  Assistenten (vorher unter anderem „wartend“, „wartet“, „noch nicht bestätigt“, „nicht mehr erreichbar“). Auch die Hinweise zu einer Person und der Dialog
+  „Adresse ändern“ sagen „kein Newsletter“ und „unbestätigt“.
+- Eine E-Mail-Adresse ohne Punkt hinter dem @ (z. B. „info@praxisde“) wird jetzt auch beim Anlegen eines Mailservers
+  über Assistent oder Schnittstelle abgelehnt, und bei „Antworten gehen an“ auch bei den Absendern.
 - Ist ein Entwurf nicht gespeichert, steht darin nicht mehr „Bitte später noch einmal versuchen“ direkt vor dem Satz,
   dass das Speichern von selbst erneut versucht wird.
 - KI-Hilfe: Wird das Fenster geschlossen, während Claude noch arbeitet, erscheint die alte Antwort beim nächsten Öffnen
   nicht mehr. Bisher konnte „Übernehmen“ dann die ganze Mail ersetzen.
+- Wer den Versand auf eine Uhrzeit plant, die es wegen der Zeitumstellung nicht gibt, liest jetzt, dass die Uhr an dem
+  Tag von 2 auf 3 Uhr springt.
 
 ## [1.3.0] – 2026-12-31
 
