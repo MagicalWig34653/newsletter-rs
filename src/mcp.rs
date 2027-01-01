@@ -1957,7 +1957,11 @@ fn send_time(a: &Value) -> Result<Option<chrono::DateTime<chrono::Utc>>, String>
             .as_str()
             .and_then(crate::german_time::parse_send_time)
             .map(Some)
-            .ok_or_else(|| "send_at ist keine Zeit; Beispiel: 2026-12-28T08:00.".into()),
+            .ok_or_else(|| {
+                v.as_str()
+                    .and_then(crate::german_time::skipped_send_time)
+                    .unwrap_or_else(|| "send_at ist keine Zeit; Beispiel: 2026-12-28T08:00.".into())
+            }),
     }
 }
 
