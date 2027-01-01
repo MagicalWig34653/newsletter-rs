@@ -68,6 +68,7 @@ pub mod signup_mails;
 pub mod signup_rejections;
 pub mod spam_check;
 pub mod status_line;
+pub mod status_words;
 pub mod store;
 pub mod tags;
 pub mod text_edit;

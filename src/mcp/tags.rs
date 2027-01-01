@@ -6,6 +6,7 @@ use crate::assignments::{Actor, Confirmation, Reason, Target};
 use crate::link_address::AddressError;
 use crate::list_filter::List;
 use crate::permissions::{Access, Scope};
+use crate::status_words::{status_word, word};
 use crate::store::StoreError;
 use crate::tags::Tag;
 use crate::verwaltung::{ContactFilter, csv_text, filter_sql};
@@ -428,13 +429,7 @@ impl Server {
             .fetch_all(self.store.pool())
             .await
             .map_err(|e| e.to_string())?;
-        let status = |s: &str| match s {
-            "subscribed" => "angemeldet",
-            "pending" => "unbestätigt",
-            "unsubscribed" => "abgemeldet",
-            "cleaned" => "dauerhaft ausgeschlossen",
-            _ => "kein newsletter",
-        };
+        let status = |s: &str| status_word(s).unwrap_or_else(|| word("none"));
         let zeilen: Vec<String> = l
             .iter()
             .map(|(e, s)| format!("{e} ({})", status(s)))

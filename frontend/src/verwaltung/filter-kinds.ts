@@ -1,4 +1,5 @@
 // Shared description of the recipient filters: which URL keys belong to which kind, and how a kind reads as a sentence.
+import { capitalized, statusWords } from './status-words';
 export type Values = Record<string, string>;
 export type Named = { id: number; name: string };
 
@@ -19,13 +20,13 @@ export const kindKeys: Record<string, string[]> = {
 };
 export const options: Record<string, string[][]> = {
   statuses: [
-    ['subscribed', 'Angemeldet'],
+    ['subscribed', capitalized(statusWords.subscribed)],
     ['on_list', 'Angemeldet, auch unzustellbar'],
-    ['pending', 'Unbestätigt'],
-    ['unsubscribed', 'Abgemeldet'],
-    ['cleaned', 'Dauerhaft ausgeschlossen'],
-    ['none', 'Kein Newsletter'],
-    ['undeliverable', 'Unzustellbar'],
+    ['pending', capitalized(statusWords.pending)],
+    ['unsubscribed', capitalized(statusWords.unsubscribed)],
+    ['cleaned', capitalized(statusWords.cleaned)],
+    ['none', capitalized(statusWords.none)],
+    ['undeliverable', capitalized(statusWords.undeliverable)],
   ],
   sources: [
     ['form', 'Anmeldeseite'],

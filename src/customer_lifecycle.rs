@@ -4,6 +4,7 @@
 
 use crate::benutzer::protokollieren;
 use crate::mailserver::MANDANT;
+use crate::status_words::status_word;
 use crate::store::{Store, StoreError, millis};
 use crate::verwaltung::csv_feld;
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
@@ -355,12 +356,8 @@ pub async fn consent_proofs_csv(st: &Store, id: u64) -> Result<String, StoreErro
     };
     for r in rows {
         let status = match r.status.as_str() {
-            "subscribed" => "angemeldet",
-            "unsubscribed" => "abgemeldet",
-            "pending" => "noch nicht bestätigt",
-            "ohne" => "nicht angemeldet",
             "earlier" => "früherer Stand",
-            other => other,
+            other => status_word(other).unwrap_or(other),
         };
         let line = [
             csv_feld(&r.email),

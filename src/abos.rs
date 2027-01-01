@@ -6,6 +6,7 @@ use crate::customer::Customer;
 use crate::mailserver::Mailserver;
 use crate::newsletter::{STANDARD_EINWILLIGUNG, abo_abgleichen};
 use crate::permissions::Scope;
+use crate::status_words::word;
 use crate::store::{
     Contact, SignupInput, Store, StoreError, adresse_notieren, confirm_ttl, contact_by_id, millis,
     norm_key, notify, notify_gesperrt,
@@ -697,9 +698,10 @@ impl Store {
             ));
         }
         if status == crate::store::STATUS_OHNE {
-            return Err(StoreError::State(
-                "Diese Adresse ist nur vorgemerkt und bekommt keinen Newsletter.".into(),
-            ));
+            return Err(StoreError::State(format!(
+                "Für diese Adresse gilt „{}“, es gibt nichts abzumelden.",
+                word(crate::store::STATUS_OHNE)
+            )));
         }
         abo_abgleichen(&mut tx, contact).await?;
         // nl-frei: the caller has passed `kontakt_gate`

@@ -859,3 +859,29 @@ fn the_unpacked_size_limit_counts_all_files_in_the_zip() {
         "x.zip: die Dateien im ZIP sind entpackt zusammen größer als 50 MB; bitte einzeln und in kleineren Teilen importieren"
     );
 }
+
+/// Card A4AC80AD: preview and recipient list name a state with the same word.
+#[tokio::test]
+async fn preview_names_states_like_the_recipient_list() {
+    let st = testdb::fresh().await;
+    formular(&st, "open@example.test", None).await;
+    let text = lauf(
+        &st,
+        vec![
+            datei(
+                Art::Angemeldet,
+                ANGEMELDET,
+                &["open@example.test,O,2024-01-01 00:00:00,,2024-01-01 00:01:00,,"],
+            ),
+            datei(
+                Art::Bereinigt,
+                BEREINIGT,
+                &["gone@example.test,,,2025-01-01 00:00:00,"],
+            ),
+        ],
+    )
+    .await
+    .text();
+    assert!(text.contains("unbestätigt → angemeldet"), "{text}");
+    assert!(text.contains("dauerhaft ausgeschlossen: 1"), "{text}");
+}
