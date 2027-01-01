@@ -2764,3 +2764,402 @@ async fn refused_role_save_changes_nothing() {
     // The question names the new name too, not only the rights.
     assert!(question.contains("Neuer Name: „Beta“"), "{question}");
 }
+
+/// Who manages people at one newsletter does so in the administration and in the assistant, with the same limits.
+#[tokio::test]
+async fn assistant_manages_people_of_the_own_newsletter_only() {
+    let e = Env::neu().await;
+    let n2 = second_newsletter(&e).await;
+    let (first, _) = newsletter_name(&e, 1).await;
+    let own_only = format!("Diesen Newsletter gibt es für dich nicht. Zur Wahl: {first}.");
+    e.role(
+        "Personenpflege",
+        &[
+            "benutzer.verwalten",
+            "versand.lesen",
+            "assistent.lesen",
+            "assistent.versenden",
+        ],
+    )
+    .await;
+    e.role("Leser", &["versand.lesen"]).await;
+    e.role("Kontaktpflege", &["kontakte.loeschen"]).await;
+    let chief = e.person("chief@example.test", &["Leser"]).await;
+    let manager = e.person("manager@example.test", &["Personenpflege"]).await;
+    sqlx::query("UPDATE users SET superadmin = 1 WHERE id = ?")
+        .bind(chief.id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    // Without an actor somebody who manages people also manages all newsletters; this person does not.
+    sqlx::query("UPDATE users SET superadmin = 0 WHERE id = ?")
+        .bind(manager.id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let own = e.person("own@example.test", &["Leser"]).await;
+    let reader = e.person("reader@example.test", &["Leser"]).await;
+    e.person("stronger@example.test", &["Kontaktpflege"]).await;
+    let other = e.st.fuer(n2);
+    let (foreign, _) = benutzer::anlegen(
+        &other,
+        "foreign@example.test",
+        "Beispielperson",
+        &["Leser"],
+        None,
+        benutzer::link_ttl(),
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    let both = e.person("both@example.test", &["Leser"]).await;
+    sqlx::query("INSERT INTO mandant_mitglieder (user_id, mandant_id) VALUES (?, ?)")
+        .bind(both.id)
+        .bind(n2)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let state = async |id: u64| {
+        let p = benutzer::benutzer(&e.st, id).await.unwrap();
+        (p.name, p.email, p.gesperrt, p.superadmin)
+    };
+    let foreign_before = state(foreign).await;
+
+    let (f, t) = werkzeug(&e, &manager, "people", json!({})).await;
+    assert!(!f && t.contains("own@example.test"), "{t}");
+    assert!(!t.contains("foreign@example.test"), "{t}");
+    assert!(!t.contains("Verein Nord"), "{t}");
+    let (f, t) = werkzeug(
+        &e,
+        &manager,
+        "person",
+        json!({"email": "both@example.test"}),
+    )
+    .await;
+    assert!(!f && !t.contains("Verein Nord"), "{t}");
+
+    // The filters of the list run over the own newsletter only.
+    for args in [
+        json!({"search": "example.test"}),
+        json!({"roles": ["Leser"]}),
+        json!({"states": ["active", "not_set_up"]}),
+    ] {
+        let (f, t) = werkzeug(&e, &manager, "people", args.clone()).await;
+        assert!(!f && t.contains("own@example.test"), "{args}: {t}");
+        assert!(!t.contains("foreign@example.test"), "{args}: {t}");
+        assert!(!t.contains("Verein Nord"), "{args}: {t}");
+    }
+
+    // A person of another newsletter does not exist: the same answer as for an unknown address.
+    let (_, unknown) = werkzeug(
+        &e,
+        &manager,
+        "person",
+        json!({"email": "nobody@example.test"}),
+    )
+    .await;
+    for (tool, args) in [
+        ("person", json!({})),
+        ("person_edit", json!({"name": "Anders"})),
+        ("person_edit", json!({"statistics_level": "simple"})),
+        ("person_access", json!({"action": "lock"})),
+        ("person_access", json!({"action": "send_setup_link"})),
+        (
+            "person_newsletters",
+            json!({"action": "roles", "roles": []}),
+        ),
+        ("person_newsletters", json!({"action": "unlock"})),
+    ] {
+        let mut args = args;
+        args["email"] = json!("foreign@example.test");
+        let (f, t) = werkzeug(&e, &manager, tool, args).await;
+        assert!(f && t == unknown, "{tool}: {t}");
+    }
+    for (tool, args) in [
+        ("people", json!({})),
+        ("person", json!({"email": "foreign@example.test"})),
+        (
+            "person_access",
+            json!({"email": "foreign@example.test", "action": "lock"}),
+        ),
+        (
+            "person_create",
+            json!({"email": "new@example.test", "name": "Neu", "roles": ["Leser"], "send_invitation": false}),
+        ),
+        (
+            "person_newsletters",
+            json!({"email": "own@example.test", "action": "add", "roles": ["Leser"]}),
+        ),
+    ] {
+        let mut args = args;
+        args["newsletter"] = json!("Verein Nord");
+        let (f, t) = werkzeug(&e, &manager, tool, args).await;
+        assert!(f && t == own_only, "{tool} at the other newsletter: {t}");
+    }
+    assert_eq!(state(foreign).await, foreign_before);
+
+    // Not more than in the administration: no newsletters or groups, no higher role, nothing for all newsletters.
+    for (tool, args) in [
+        (
+            "person_newsletters",
+            json!({"email": "own@example.test", "action": "add", "roles": []}),
+        ),
+        (
+            "person_newsletters",
+            json!({"email": "own@example.test", "action": "group_roles", "group": "x", "roles": []}),
+        ),
+        (
+            "person_newsletters",
+            json!({"email": "own@example.test", "action": "roles", "roles": ["Kontaktpflege"]}),
+        ),
+        (
+            "person_create",
+            json!({"email": "new@example.test", "name": "Neu", "roles": ["Kontaktpflege"], "send_invitation": false}),
+        ),
+        (
+            "person_edit",
+            json!({"email": "own@example.test", "manages_all": true}),
+        ),
+        (
+            "person_edit",
+            json!({"email": "both@example.test", "name": "Anders"}),
+        ),
+        (
+            "person_edit",
+            json!({"email": "both@example.test", "statistics_level": "simple"}),
+        ),
+        (
+            "person_edit",
+            json!({"email": "stronger@example.test", "statistics_level": "simple"}),
+        ),
+        (
+            "person_access",
+            json!({"email": "both@example.test", "action": "lock"}),
+        ),
+        (
+            "person_access",
+            json!({"email": "chief@example.test", "action": "lock"}),
+        ),
+        (
+            "person_access",
+            json!({"email": "stronger@example.test", "action": "lock"}),
+        ),
+        (
+            "person_access",
+            json!({"email": "stronger@example.test", "action": "sign_out_everywhere"}),
+        ),
+        (
+            "person_access",
+            json!({"email": "stronger@example.test", "action": "send_setup_link"}),
+        ),
+        (
+            "person_access",
+            json!({"email": "stronger@example.test", "action": "reset_access"}),
+        ),
+    ] {
+        let (f, t) = werkzeug(&e, &manager, tool, args.clone()).await;
+        assert!(f, "{tool} {args}: {t}");
+    }
+    // Nobody takes somebody of another newsletter over by creating them here.
+    let (f, t) = werkzeug(
+        &e,
+        &manager,
+        "person_create",
+        json!({"email": "foreign@example.test", "name": "Neu", "roles": ["Leser"], "send_invitation": false}),
+    )
+    .await;
+    assert!(f, "{t}");
+    let theirs: Vec<u64> =
+        sqlx::query_scalar("SELECT newsletter_id FROM newsletter_members WHERE user_id = ?")
+            .bind(foreign)
+            .fetch_all(e.st.pool())
+            .await
+            .unwrap();
+    assert_eq!(theirs, [n2]);
+    assert!(!state(own.id).await.3);
+    assert!(!state(chief.id).await.2 && state(chief.id).await.3);
+    assert!(!state(both.id).await.2);
+
+    // Allowed, as in the administration.
+    for (tool, args) in [
+        (
+            "person_create",
+            json!({"email": "new@example.test", "name": "Neu", "roles": ["Leser"], "send_invitation": false}),
+        ),
+        (
+            "person_edit",
+            json!({"email": "own@example.test", "name": "Eigene Person"}),
+        ),
+        (
+            "person_edit",
+            json!({"email": "own@example.test", "statistics_level": "simple"}),
+        ),
+        (
+            "person_access",
+            json!({"email": "own@example.test", "action": "sign_out_everywhere"}),
+        ),
+        (
+            "person_access",
+            json!({"email": "own@example.test", "action": "lock"}),
+        ),
+        (
+            "person_newsletters",
+            json!({"email": "own@example.test", "action": "unlock"}),
+        ),
+        (
+            "person_newsletters",
+            json!({"email": "own@example.test", "action": "roles", "roles": ["Leser"]}),
+        ),
+        (
+            "person_newsletters",
+            json!({"email": "both@example.test", "action": "remove", "newsletter": "standard"}),
+        ),
+    ] {
+        let (f, t) = werkzeug(&e, &manager, tool, args.clone()).await;
+        assert!(!f, "{tool} {args}: {t}");
+    }
+    assert_eq!(state(own.id).await.0, "Eigene Person");
+    let left: Vec<u64> =
+        sqlx::query_scalar("SELECT newsletter_id FROM newsletter_members WHERE user_id = ?")
+            .bind(both.id)
+            .fetch_all(e.st.pool())
+            .await
+            .unwrap();
+    assert_eq!(left, [n2]);
+
+    // Without the right to manage people nothing of this is there.
+    let (f, t) = werkzeug(&e, &reader, "people", json!({})).await;
+    assert!(f && !t.contains("@example.test"), "{t}");
+}
+
+/// Tags and contacts of another newsletter cannot be used to tag or to re-subscribe.
+#[tokio::test]
+async fn tagging_and_resubscribing_stay_inside_the_own_newsletter() {
+    let e = Env::neu().await;
+    let n2 = second_newsletter(&e).await;
+    let list: u64 = sqlx::query_scalar("SELECT id FROM newsletters WHERE mandant_id = ?")
+        .bind(n2)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+    e.role(
+        "Pflege",
+        &[
+            "kontakte.lesen",
+            "kontakte.aendern",
+            "kontakte.anlegen",
+            "contacts.resubscribe_unconfirmed",
+        ],
+    )
+    .await;
+    let person = e.person("pflege@example.test", &["Pflege"]).await;
+    let own = e.kontakt("own@example.test", &[e.n1]).await;
+    let foreign = e.kontakt("foreign@example.test", &[list]).await;
+    for sql in [
+        "UPDATE contacts SET mandant_id = ? WHERE id = ?",
+        "UPDATE abos SET status = 'unsubscribed' WHERE ? > 0 AND contact_id = ?",
+    ] {
+        sqlx::query(sql)
+            .bind(n2)
+            .bind(foreign)
+            .execute(e.st.pool())
+            .await
+            .unwrap();
+    }
+    let tag = async |newsletter: u64, name: &str| -> u64 {
+        let input = newsletter::tags::eingabe(name).expect("tag name");
+        e.st.fuer(newsletter)
+            .tag_anlegen(&input, None)
+            .await
+            .unwrap()
+    };
+    let own_tag = tag(1, "Eigenes Tag").await;
+    let foreign_tag = tag(n2, "Fremdes Tag").await;
+    let rows = async || -> Vec<(u64, String)> {
+        sqlx::query_as(
+            "SELECT newsletter_id, status FROM abos WHERE contact_id = ? ORDER BY newsletter_id",
+        )
+        .bind(foreign)
+        .fetch_all(e.st.pool())
+        .await
+        .unwrap()
+    };
+    let tagged = async || -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM contact_tags WHERE contact_id = ? OR tag_id = ?")
+            .bind(foreign)
+            .bind(foreign_tag)
+            .fetch_one(e.st.pool())
+            .await
+            .unwrap()
+    };
+    let before = rows().await;
+
+    // A foreign id gets the very answer of an id that does not exist, and nothing of the other newsletter changes.
+    const MISSING: u64 = 999_999;
+    let answers = async |url: &str, contacts: Vec<u64>, target: Value| {
+        let body = json!({"target": target, "confirmation": "none", "contacts": contacts});
+        let r = e.post(&person, url, body).await;
+        assert!(
+            !r.body.contains("foreign@example.test") && !r.body.contains("Fremdes Tag"),
+            "{url}: {}",
+            r.body
+        );
+        assert_eq!(rows().await, before, "{url}: {}", r.body);
+        assert_eq!(tagged().await, 0, "{url}: {}", r.body);
+        (r.status, r.body)
+    };
+    let newsletter = || json!({"newsletter": true});
+    let by_tag = |id: u64| json!({"tag_id": id});
+    for url in [
+        "/admin/api/tag-assignments/preview",
+        "/admin/api/tag-assignments",
+        "/admin/api/resubscribe/preview",
+        "/admin/api/resubscribe",
+    ] {
+        for target in [newsletter(), by_tag(own_tag)] {
+            assert_eq!(
+                answers(url, vec![foreign], target.clone()).await,
+                answers(url, vec![MISSING], target).await,
+                "{url}"
+            );
+        }
+        if url.contains("tag-assignments") {
+            assert_eq!(
+                answers(url, vec![own], by_tag(foreign_tag)).await,
+                answers(url, vec![own], by_tag(MISSING)).await,
+                "{url}"
+            );
+        }
+    }
+    // The same requests with own ids are accepted and count the address, so the above is about the foreign ids.
+    for url in [
+        "/admin/api/tag-assignments/preview",
+        "/admin/api/resubscribe/preview",
+    ] {
+        let target = by_tag(own_tag);
+        let (status, mine) = answers(url, vec![own, foreign], target.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{url}: {mine}");
+        assert_ne!(
+            mine,
+            answers(url, vec![MISSING], target.clone()).await.1,
+            "{url}"
+        );
+        assert_eq!(mine, answers(url, vec![own], target).await.1, "{url}");
+    }
+}
+
+async fn second_newsletter(e: &Env) -> u64 {
+    newsletter::customer::create(&e.st, "Verein Nord", None, Utc::now())
+        .await
+        .unwrap()
+}
+
+async fn newsletter_name(e: &Env, id: u64) -> (String, String) {
+    let (name, key): (String, Option<String>) =
+        sqlx::query_as("SELECT name, kennung FROM mandanten WHERE id = ?")
+            .bind(id)
+            .fetch_one(e.st.pool())
+            .await
+            .unwrap();
+    (name, key.unwrap_or_default())
+}

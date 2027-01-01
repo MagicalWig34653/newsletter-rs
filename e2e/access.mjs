@@ -1,12 +1,13 @@
 // Browser E2E: roles and access per newsletter (card D3818C8E). Without a role a person sees no newsletter and is told
 // so; the operator grants a role on the page of the person, the newsletter appears, and it is gone again as soon as the
-// role is taken away. Started by scripts/e2e.sh (own instance; sets BASE, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK).
+// role is taken away. Somebody who manages people at one newsletter sees and changes only its people, in the
+// administration and through the assistant (OAuth, /mcp; card DD214C80). Started by scripts/e2e.sh (own instance; sets BASE, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK).
 // With ACCESS_IMAGES=<dir> it also writes the images (390 px and desktop, light and dark). Addresses only under
 // example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, verwaltungsApi, menuOf } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, ACCESS_IMAGES: IMAGES } = process.env;
@@ -174,6 +175,56 @@ await images('group-delete', operator);
 await operator.getByRole('dialog').getByRole('button', { name: 'Gruppe endgültig löschen' }).click();
 await operator.getByRole('dialog').waitFor({ state: 'detached' });
 assert.deepEqual((await session()).mandanten.map((m) => m.name), ['Beispielpraxis'], 'gone with the group');
+
+// ---------------------------------------------------------------- People of one newsletter: administration and assistant
+const at = (newsletter) => ({ 'x-mandant': String(newsletter) });
+await post('users', { email: 'paula@example.test', name: 'Paula Praxis', roles: ['Adresspflege'], send_mail: false }, at(1));
+await post('users', { email: 'vera@example.test', name: 'Vera Verein', roles: ['Adresspflege'], send_mail: false }, at(other));
+await post(`users/${noah.id}/roles`, { roles: ['Verwaltung'] }, at(1));
+
+// The client registers itself like an assistant; Noah allows it with the passkey. Nothing listens on the redirect
+// address: the browser is stopped there.
+const redirect = 'https://assistent.example.test/zurueck';
+const { client_id: client } = await (await member.request.post(`${BASE}/oauth/register`, { data: { client_name: 'Beispiel-Assistent', redirect_uris: [redirect] } })).json();
+const verifier = 'access-verifier-' + 'x'.repeat(40);
+const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))).toString('base64url');
+await member.route(`${redirect}**`, (route) => route.fulfill({ body: 'zurück beim Assistenten' }));
+let back;
+member.on('request', (r) => r.url().startsWith(redirect) && (back = new URL(r.url())));
+await member.goto(`${BASE}/oauth/authorize?${new URLSearchParams({ response_type: 'code', client_id: client, redirect_uri: redirect, code_challenge: challenge, code_challenge_method: 'S256', resource: `${BASE}/mcp`, state: 'access' })}`);
+await member.getByRole('button', { name: 'Mit Passkey anmelden und verbinden' }).click();
+for (let i = 0; i < 100 && !back; i++) await member.waitForTimeout(100);
+assert.ok(back?.searchParams.get('code'), 'back at the assistant with a code');
+const token = await (await member.request.post(`${BASE}/oauth/token`, { form: { grant_type: 'authorization_code', code: back.searchParams.get('code'), redirect_uri: redirect, client_id: client, code_verifier: verifier, resource: `${BASE}/mcp` } })).json();
+assert.ok(token.access_token, JSON.stringify(token));
+const transcript = [];
+const tool = async (name, args = {}) => {
+  const r = await member.request.post(`${BASE}/mcp`, { headers: { accept: 'application/json, text/event-stream', authorization: `Bearer ${token.access_token}` }, data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } } });
+  const { result } = await r.json();
+  const answer = { failed: Boolean(result.isError), text: result.content[0].text };
+  transcript.push(`> ${name} ${JSON.stringify(args)}\n${answer.failed ? 'Abgelehnt: ' : ''}${answer.text}`);
+  return answer;
+};
+const list = await tool('people');
+assert.ok(!list.failed && list.text.includes('paula@example.test'), list.text);
+assert.ok(!list.text.includes('vera@example.test') && !list.text.includes('Beispielverein'), list.text);
+const unknown = await tool('person', { email: 'nobody@example.test' });
+for (const [name, args] of [['person', {}], ['person_edit', { name: 'Anders' }], ['person_access', { action: 'lock' }]]) {
+  const r = await tool(name, { email: 'vera@example.test', ...args });
+  assert.ok(r.failed && r.text === unknown.text, `${name}: ${r.text}`);
+}
+const renamed = await tool('person_edit', { email: 'paula@example.test', name: 'Paula Praxis-Berg' });
+assert.ok(!renamed.failed, renamed.text);
+if (IMAGES) writeFileSync(`${IMAGES}/assistant-transcript.txt`, `${transcript.join('\n\n')}\n`);
+
+// The administration shows the same people, with the change the assistant made.
+await member.goto(`${BASE}/admin/people`);
+await h1(member, 'Personen & Rechte');
+await member.getByText('Paula Praxis-Berg').filter({ visible: true }).first().waitFor();
+assert.equal(await member.getByText('Vera Verein').count(), 0);
+assert.equal(await member.getByText('Beispielverein').count(), 0);
+await images('own-people-only', member);
+assert.equal((await get('people/' + (await get('users')).benutzer.find((u) => u.email === 'paula@example.test').id)).person.name, 'Paula Praxis-Berg');
 
 // ---------------------------------------------------------------- Nothing left: the person is told so again
 sql(`DELETE FROM access_grants WHERE user_id = ${noah.id}`);
