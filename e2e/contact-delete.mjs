@@ -1,6 +1,6 @@
 // Browser E2E: deleting recipients from the list and from the page of one recipient, with the optional block
-// (card 0DF14C52). Started by scripts/e2e.sh (own instance; sets BASE, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK,
-// DB_CONTAINER, DB_NAME). With CONTACT_DELETE_IMAGES=<dir> it also writes the images (390 px and desktop, light and
+// (card 0DF14C52), and the page of the list after its last entry is gone (card 93E41A32). Started by
+// scripts/e2e.sh (own instance; sets BASE, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, DB_CONTAINER, DB_NAME). With CONTACT_DELETE_IMAGES=<dir> it also writes the images (390 px and desktop, light and
 // dark). Addresses only under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';

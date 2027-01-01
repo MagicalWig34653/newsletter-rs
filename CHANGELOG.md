@@ -6,6 +6,9 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 ## [Unveröffentlicht]
 
 ### Behoben
+- „Empfänger“: Wird der letzte Eintrag der letzten Seite gelöscht oder fällt er durch einen neuen Tag aus dem Filter,
+  erscheint die vorherige Seite statt „Noch keine Empfänger“. Auch ein alter Link auf eine Seite, die es nicht mehr
+  gibt, führt zur letzten vorhandenen.
 - Ist ein Entwurf nicht gespeichert, steht darin nicht mehr „Bitte später noch einmal versuchen“ direkt vor dem Satz,
   dass das Speichern von selbst erneut versucht wird.
 

@@ -5143,3 +5143,9 @@ of both.
   `review-pictures…` or `test-report…` and also come from green runs; screenshots of the project page only from red ones.
   The click-through report is now `test-report-ui-check`. **Reason:** the Actions storage was full.
 - **Decision:** an upload no later job downloads never turns a run red (`continue-on-error`).
+
+## 2027-01-01 – A page of „Empfänger“ that is gone shows the last one there is (card 93E41A32)
+
+- **Decision:** when the list answers with fewer pages than the one asked for, the page goes to the last one and
+  replaces the address. The server answers as before. **Reason:** one place covers every way the list shrinks
+  (deleting, tag, assigning, an old link), and „back“ does not lead to an empty page.
