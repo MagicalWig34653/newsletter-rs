@@ -5150,3 +5150,12 @@ of both.
   MCP tools answer with the same sentence (`german_time::skipped_send_time`). The repeated hour in October stays the
   earlier one.
 - **Why:** moving the time silently would send at a time nobody chose.
+
+## 2027-01-01 – One word per state of a person (card A4AC80AD)
+
+- **Decision:** the words live in `frontend/src/verwaltung/status-words.json`, read by the interface (`status-words.ts`)
+  and the server (`src/status_words.rs`). The words are those of the recipient list (card 30C890BF): „angemeldet“,
+  „unbestätigt“, „abgemeldet“, „dauerhaft ausgeschlossen“, „unzustellbar“, „kein Newsletter“. **Reason:** Lino approved
+  the list and its symbols; every other place follows it.
+- **Decision:** full sentences, tile headings („Noch offen“ in the simple statistics) and the file kinds of the CLI
+  stay as they are. **Reason:** they describe a page or a file, not the state shown next to a person.

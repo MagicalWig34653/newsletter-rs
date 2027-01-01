@@ -6,6 +6,9 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 ## [Unveröffentlicht]
 
 ### Behoben
+- Für denselben Stand einer Person steht überall dasselbe Wort: „unbestätigt“ und „dauerhaft ausgeschlossen“ auch in
+  der Import-Vorschau, am Tag in der Empfängerliste, beim Versand unter „nicht dabei“ und in den Antworten des
+  Assistenten (vorher unter anderem „wartend“, „wartet“, „noch nicht bestätigt“, „nicht mehr erreichbar“).
 - Ist ein Entwurf nicht gespeichert, steht darin nicht mehr „Bitte später noch einmal versuchen“ direkt vor dem Satz,
   dass das Speichern von selbst erneut versucht wird.
 - Wer den Versand auf eine Uhrzeit plant, die es wegen der Zeitumstellung nicht gibt, liest jetzt, dass die Uhr an dem

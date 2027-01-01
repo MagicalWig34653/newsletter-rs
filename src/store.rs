@@ -356,7 +356,7 @@ impl Store {
         }
         if status != STATUS_SUBSCRIBED && status != STATUS_PENDING {
             return abgelehnt(
-                "Abgemeldete und nicht mehr erreichbare Empfänger bekommen keine neue Adresse.",
+                "Abgemeldete und dauerhaft ausgeschlossene Empfänger bekommen keine neue Adresse.",
             );
         }
         let key = norm_key(email);

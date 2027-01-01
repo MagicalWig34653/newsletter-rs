@@ -6538,7 +6538,7 @@ async fn mail_rueckfrage_vor_jeder_aktion_mit_echtem_postausgang() {
         let m = rueckfrage_dann_ja(&app, &w, "recipients", json!({"email": adr}), &adr).await;
         let h = m["hinweis"].as_str().unwrap();
         assert!(h.contains(wort), "{status}: {m}");
-        assert!(!h.contains("noch nicht bestätigt"), "{status}: {m}");
+        assert!(!h.contains("unbestätigt"), "{status}: {m}");
     }
 }
 

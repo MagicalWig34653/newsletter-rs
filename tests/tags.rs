@@ -6081,6 +6081,8 @@ async fn assistant_names_an_unconfirmed_address_like_the_recipient_list() {
         .mcp(None, "contact", json!({"email": "open@example.test"}))
         .await;
     assert!(!err, "{text}");
-    assert!(text.contains(": unbestätigt"), "{text}");
-    assert!(!text.contains("noch nicht bestätigt"), "{text}");
+    assert!(
+        text.starts_with("open@example.test · unbestätigt\n"),
+        "{text}"
+    );
 }
