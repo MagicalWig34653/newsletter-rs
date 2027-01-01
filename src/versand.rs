@@ -2253,7 +2253,8 @@ pub async fn send_test(
         let h = h
             .replace(
                 &format!(
-                    "<a href=\"{link}\">{}</a>",
+                    "<a href=\"{}\">{}</a>",
+                    crate::util::html_escape(&link),
                     crate::util::html_escape(&label)
                 ),
                 &format!("{} {ersatz}", crate::util::html_escape(&label)),

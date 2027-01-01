@@ -138,6 +138,7 @@ input[aria-invalid='true']:not(:focus-visible) {
 /* Contact, imprint and own small lines, as the footer of a page nobody changed. */
 .reader-page .page-small {
   margin: 0 0 0.75rem;
+  font-style: normal;
   font-size: 0.875rem;
   line-height: 1.25rem;
   color: var(--text-leise);

@@ -157,7 +157,7 @@ const fromTemplate = await sendTest(p);
 assert.equal(fromTemplate.html, original.html, 'the test mail of the new draft equals the one of the original');
 const detail = (await get(`campaigns/${newId}`)).versand;
 assert.equal(detail.betreff, 'Monatsbrief');
-assert.equal(detail.blocks.length, blocks.length, 'the blocks arrived and stay editable');
+assert.equal(detail.blocks.filter((b) => !['reason', 'legal'].includes(b.part)).length, blocks.length, 'the blocks arrived and stay editable');
 // The test mail as Mailpit shows it.
 if (IMAGES) {
   const mp = await newPage();

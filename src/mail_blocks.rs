@@ -1971,7 +1971,13 @@ pub fn render_page(blocks: &[Block], ctx: &Context) -> String {
                 if words.is_empty() {
                     continue;
                 }
-                format!("<p class=\"page-small\">{words}</p>\n")
+                // The lines keep what they are for a screen reader, as on a page nobody changed.
+                let (open, close) = match part {
+                    Some(Part::Contact) => ("address", "address"),
+                    Some(Part::Legal) => ("nav aria-label=\"Rechtliches\"", "nav"),
+                    _ => ("p", "p"),
+                };
+                format!("<{open} class=\"page-small\">{words}</{close}>\n")
             }
             Block::Schedule { rows, .. } => rows
                 .iter()

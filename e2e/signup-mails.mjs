@@ -190,7 +190,7 @@ async function shoot(p, name, { foreign = false, show = null, mark = null, prepa
       );
       assert.fail(`${name} overflows on ${device}: ${wide.join(' | ')}`);
     }
-    if (!IMAGES) continue;
+    if (!IMAGES || !ONLY.test(name)) continue;
     for (const mode of ['hell', 'dunkel']) {
       await p.emulateMedia({ colorScheme: mode === 'dunkel' ? 'dark' : 'light' });
       // After the wait: the preview may still be filling in.
