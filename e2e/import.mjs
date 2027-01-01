@@ -203,6 +203,32 @@ for (const who of ['anna', 'bert', 'clara']) {
 }
 await p.getByText(/fertig gesendet/).first().waitFor({ timeout: 20000 });
 await shoot('send-done', p.getByRole('heading', { level: 1 }));
+
+// ---------------------------------------------------------------- one word per state (card A4AC80AD)
+// The preview names a person's state exactly like the recipient list does before and after.
+const csv = (name, text) => ({ name, mimeType: 'text/csv', buffer: Buffer.from(text) });
+const statusOf = (email, word) =>
+  p.locator('tr', { hasText: email }).getByRole('button', { name: `Status: ${word}` }).waitFor();
+await admin.post('recipients', { email: 'words-open@example.test' });
+await p.goto(`${BASE}/admin/recipients`);
+await statusOf('words-open@example.test', 'unbestätigt');
+await p.goto(`${BASE}/admin/import`);
+await p.getByText('Stattdessen einzelne CSV-Dateien wählen').click();
+await p.getByLabel('Angemeldete', { exact: true }).setInputFiles(csv('angemeldet.csv',
+  'Email Address,OPTIN_TIME,CONFIRM_TIME\nwords-open@example.test,2024-01-01 00:00:00,2024-01-01 00:01:00\n'));
+await p.getByLabel('Dauerhaft ausgeschlossene', { exact: true }).setInputFiles(csv('bereinigt.csv',
+  'Email Address,CLEAN_TIME\nwords-gone@example.test,2025-01-01 00:00:00\n'));
+await p.getByRole('button', { name: 'Probelauf' }).click();
+await p.getByText('unbestätigt → angemeldet: 1').waitFor();
+await p.getByRole('row', { name: /^Dauerhaft ausgeschlossen 1 1 0$/ }).waitFor();
+await shoot('words-preview', p.getByRole('heading', { name: 'Je Status' }));
+await p.getByRole('button', { name: 'Import ausführen' }).click();
+await p.getByText('Import ausgeführt und gespeichert.').waitFor();
+await p.goto(`${BASE}/admin/recipients`);
+await statusOf('words-open@example.test', 'angemeldet');
+await statusOf('words-gone@example.test', 'dauerhaft ausgeschlossen');
+await p.locator('tr', { hasText: 'words-gone@example.test' }).getByRole('button', { name: /^Status:/ }).click();
+await shoot('words-list', p.locator('table'));
 assert.deepEqual(errors, []);
 await browser.close();
 console.log('Browser E2E (Mailchimp import with tags) green.');

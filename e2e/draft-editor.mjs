@@ -343,7 +343,7 @@ const reasonList = send.getByRole('list', { name: 'Nicht dabei' });
 assert.equal(await reasonList.count(), 0, 'the reasons are open before anybody asked');
 await send.getByRole('button', { name: '3 nicht dabei' }).click();
 await reasonList.waitFor();
-for (const reason of ['Abgemeldet', 'Anmeldung noch nicht bestätigt', 'Adresse dauerhaft unzustellbar']) await reasonList.getByText(reason).waitFor();
+for (const reason of ['Abgemeldet', 'Unbestätigt', 'Dauerhaft ausgeschlossen']) await reasonList.getByText(reason).waitFor();
 // The settings part of the column scrolls on its own (the release stays in view); with the reasons open the link may
 // sit further down, and the wider font of the CI makes it so.
 const leftOutLink = send.getByRole('button', { name: 'Wer nicht dabei ist, ansehen' });
@@ -373,7 +373,7 @@ sql("UPDATE contacts SET status = 'pending' WHERE email IN ('anna@example.test',
 await p.reload();
 await saved();
 await people(0).waitFor();
-await reasonList.getByText('Anmeldung noch nicht bestätigt').waitFor();
+await reasonList.getByText('Unbestätigt').waitFor();
 await image('entwurf-niemand-dabei', { details: true });
 sql("UPDATE contacts SET status = 'subscribed' WHERE email IN ('anna@example.test','ben@example.test','clara@example.test')");
 await p.reload();
