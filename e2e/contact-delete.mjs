@@ -1,7 +1,8 @@
 // Browser E2E: deleting recipients from the list and from the page of one recipient, with the optional block
-// (card 0DF14C52). Started by scripts/e2e.sh (own instance; sets BASE, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK,
-// DB_CONTAINER, DB_NAME). With CONTACT_DELETE_IMAGES=<dir> it also writes the images (390 px and desktop, light and
-// dark). Addresses only under example.test.
+// (card 0DF14C52), and the page of the list after its last entry is gone (card 93E41A32). Started by
+// scripts/e2e.sh (own instance; sets BASE, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, DB_CONTAINER, DB_NAME). With
+// CONTACT_DELETE_IMAGES=<dir> it also writes the images (390 px and desktop, light and dark). Addresses only under
+// example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -222,6 +223,87 @@ await m.getByRole('dialog').getByRole('button', { name: 'Bestätigungs-Mail send
 await m.getByRole('dialog').getByText('Die Sperre aufheben darf nur, wer Empfänger löschen darf.').waitFor();
 assert.equal(await m.getByRole('dialog').getByRole('button', { name: 'Sperre aufheben und Mail senden' }).count(), 0);
 await images('change-blocked-no-right', m);
+
+// ---------------------------------------------------------------- The last entry of the last page goes (card 93E41A32)
+// 101 recipients make three pages. Deleting or tagging away the only one on page 3 leads to page 2, never to an empty
+// page that says there are no recipients.
+const total = 101;
+const missing = total - contacts();
+const firstNames = ['nora', 'paul', 'rosa', 'simon', 'tina', 'uwe', 'vera', 'willi', 'yara', 'anton'];
+const lastNames = ['albrecht', 'brandt', 'conrad', 'dietrich', 'engel', 'franke', 'graf', 'haas', 'jung', 'kurz'];
+const readers = Array.from({ length: missing }, (_, i) => `${firstNames[i % 10]}.${lastNames[Math.floor(i / 10)]}@example.test`);
+const insert = (list) => {
+  sql(`INSERT INTO contacts (email, status, source, signup_at, confirmed_at, unsubscribe_token, consent_text_version)
+    VALUES ${list.map((email) => `('${email}', 'subscribed', 'website', NOW() - INTERVAL 1 DAY, NOW() - INTERVAL 1 DAY, UUID(), 'v1')`).join(', ')}`);
+  sql(`INSERT INTO abos (contact_id, newsletter_id, status, signup_at, confirmed_at, unsubscribe_token)
+    SELECT id, ${standard}, 'subscribed', signup_at, confirmed_at, UUID() FROM contacts WHERE email IN (${list.map((e) => `'${e}'`).join(', ')})`);
+};
+insert(readers);
+assert.equal(contacts(), total);
+// The list is newest first: the oldest entry is alone on page 3.
+const oldest = () => sql('SELECT email FROM contacts ORDER BY id LIMIT 1');
+const pager = (text) => p.getByRole('navigation', { name: 'Seiten' }).getByText(text, { exact: true });
+const pageParam = () => new URL(p.url()).searchParams.get('page');
+const listed = () => p.locator('tbody tr').count();
+/** Pictures of the list as it stands, with the pager in view (it is below the cards on a phone). */
+async function listImages(name) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+    await p.setViewportSize(viewport);
+    if (!IMAGES) continue;
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(p, mode);
+      await p.evaluate(() => document.querySelector('nav[aria-label="Seiten"], [data-testid="no-hits"]')?.scrollIntoView({ block: 'end' }));
+      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { handy: device === 'phone' });
+    }
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(DESKTOP);
+}
+/** After the change: page 2 of 2 with the 50 others (or, before the fix, the empty page: pictured, then red). */
+async function onPageTwo(name) {
+  await p.locator('[aria-busy="false"]').filter({ has: pager('Seite 2 von 2').or(p.getByTestId('no-hits')) }).waitFor();
+  await listImages(name);
+  assert.equal(await p.getByTestId('no-hits').count(), 0, `${name}: empty page although 100 recipients are left`);
+  await p.getByText('100 Empfänger', { exact: true }).waitFor();
+  assert.equal(await listed(), 50);
+  assert.equal(pageParam(), '2', 'the address names the page that is shown');
+}
+
+// Deleting.
+await p.goto(`${BASE}/admin/recipients?page=3`);
+await pager('Seite 3 von 3').waitFor();
+assert.equal(await listed(), 1);
+await listImages('paging-delete-before');
+const entries = await p.evaluate(() => history.length);
+const last = oldest();
+await tick(last).click();
+await button('Löschen', bar()).click();
+await button('Endgültig löschen', dialog()).click();
+await p.getByText('1 Empfänger gelöscht.', { exact: true }).waitFor();
+await onPageTwo('paging-delete-after');
+assert.equal(known(last), false);
+assert.equal(await p.evaluate(() => history.length), entries, '"back" must not lead to the page that is gone');
+
+// Setting a tag while the filter excludes that tag.
+const tag = (await post('tags', { name: 'Sommerfest' })).id;
+insert(['zoe.neumann@example.test']);
+await p.goto(`${BASE}/admin/recipients?tags_none=${tag}&page=3`);
+await pager('Seite 3 von 3').waitFor();
+assert.equal(await listed(), 1);
+await listImages('paging-tag-before');
+await tick(oldest()).click();
+await button('Tag setzen', bar()).click();
+await dialog().getByLabel('Tag', { exact: true }).selectOption({ label: 'Sommerfest' });
+await button('Tag setzen', dialog()).click();
+await dialog().waitFor({ state: 'detached' });
+await p.getByText('„Sommerfest“ gilt jetzt für 1 Adresse.', { exact: false }).waitFor();
+await onPageTwo('paging-tag-after');
+assert.equal(new URL(p.url()).searchParams.get('tags_none'), String(tag), 'the filter stays');
+
+// A kept link to a page that is gone leads to the last one too.
+await p.goto(`${BASE}/admin/recipients?page=9`);
+await pager('Seite 3 von 3').waitFor();
+assert.equal(pageParam(), '3');
 
 assert.deepEqual(errors, [], 'console errors');
 await browser.close();
