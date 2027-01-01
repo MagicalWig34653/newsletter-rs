@@ -87,6 +87,21 @@ await day.fill(germanParts(new Date(Date.now() - 86_400_000))[0]);
 await releaseBar.getByText('Diese Zeit ist schon vorbei').waitFor();
 assert.equal(await releaseBar.getByRole('button', { name: 'Für später planen' }).isDisabled(), true);
 await image('zeit-vorbei', 'Eine vergangene Zeit sperrt den Knopf und sagt warum.', { target: () => releaseBar });
+// A time the change to summer time skips: the message says why (card CC2CC8EC). The last Sunday of March ahead.
+const lastSundayOfMarch = (year) => {
+  const d = new Date(Date.UTC(year, 2, 31));
+  d.setUTCDate(31 - d.getUTCDay());
+  return d.toISOString().slice(0, 10);
+};
+const year = new Date().getUTCFullYear();
+const skipped = lastSundayOfMarch(year) > germanParts(new Date())[0] ? lastSundayOfMarch(year) : lastSundayOfMarch(year + 1);
+const [y, m, dd] = skipped.split('-');
+await day.fill(skipped);
+await time.fill('02:30');
+await releaseBar.getByRole('button', { name: /planen$/ }).click();
+const explanation = p.getByText(`Diese Uhrzeit gibt es nicht: Am ${dd}.${m}.${y} springt die Uhr von 2 auf 3 Uhr. Bitte eine andere Uhrzeit wählen.`);
+await explanation.waitFor({ timeout: 10_000 });
+await image('uhrzeit-gibt-es-nicht', 'Nachts zur Zeitumstellung: Die Meldung sagt, dass die Uhr von 2 auf 3 springt.', { target: () => explanation });
 const [nextDay] = germanParts(new Date(Date.now() + 5 * 86_400_000));
 await day.fill(nextDay);
 await time.fill('08:00');

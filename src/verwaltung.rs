@@ -4598,9 +4598,11 @@ fn send_time(text: Option<&str>) -> Result<Option<DateTime<Utc>>, Response> {
         Some(t) => crate::german_time::parse_send_time(t)
             .map(Some)
             .ok_or_else(|| {
+                let why = crate::german_time::skipped_send_time(t);
                 fehler(
                     StatusCode::BAD_REQUEST,
-                    "Bitte Tag und Uhrzeit vollständig angeben.",
+                    why.as_deref()
+                        .unwrap_or("Bitte Tag und Uhrzeit vollständig angeben."),
                 )
             }),
     }

@@ -5143,3 +5143,10 @@ of both.
   `review-pictures…` or `test-report…` and also come from green runs; screenshots of the project page only from red ones.
   The click-through report is now `test-report-ui-check`. **Reason:** the Actions storage was full.
 - **Decision:** an upload no later job downloads never turns a run red (`continue-on-error`).
+
+## 2027-01-01 – A send time skipped by summer time is explained (card CC2CC8EC)
+
+- **Decision:** `parse_send_time` still refuses the skipped hour; it is not moved to 3:00. The administration and the
+  MCP tools answer with the same sentence (`german_time::skipped_send_time`). The repeated hour in October stays the
+  earlier one.
+- **Why:** moving the time silently would send at a time nobody chose.
