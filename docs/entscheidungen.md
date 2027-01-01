@@ -5150,3 +5150,16 @@ of both.
   MCP tools answer with the same sentence (`german_time::skipped_send_time`). The repeated hour in October stays the
   earlier one.
 - **Why:** moving the time silently would send at a time nobody chose.
+
+## 2027-01-01 – Footer and buttons of reader pages in the editor (card E52C9CD7)
+
+- **Decision:** while the editor shows a page to readers („Gestalten“ and „Text ändern“), the server draws its footer and
+  buttons as the reader page does (`Footer::page_lines`, `mail_blocks::ReaderLook`), not as a mail does. **Reason:** card:
+  both looked different from what the reader gets. Both tabs, because pages have one frame for both (29.12.). Mails and
+  the reader pages themselves are unchanged. The two styles repeat `App.svelte` and `app.css`; the browser test in
+  `e2e/signup-mails.mjs` compares them with the real reader page and turns red when they drift apart.
+- **Fill, corner and padding of a button block do not show on a page,** in the editor as for the reader.
+- **Dark mode checked:** the reader page is dark, „Text ändern“ stays light. Kept as decided on 29.12. („Die
+  Arbeitsfläche bleibt in der dunklen Verwaltung hell“).
+- **In fullscreen on a phone the long help of „Text ändern“ is not shown** (screen readers keep it). **Reason:** scrolled,
+  pieces of it peeked out between toolbar and mail; it is read before going fullscreen.
