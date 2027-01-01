@@ -260,6 +260,37 @@ pub struct Context {
     pub allow_frame: bool,
     /// What the settings put into `Logo` and `Small` blocks without own words, for showing them one by one.
     pub frame: Option<FrameValues>,
+    /// Set while the editor shows a page to readers: its buttons look as the page draws them, not as a mail does.
+    pub reader: Option<ReaderLook>,
+}
+
+/// What the reader pages draw their button with (light view; the editor's canvas is always light).
+#[derive(Debug, Clone)]
+pub struct ReaderLook {
+    pub fill: String,
+    pub on_fill: String,
+    pub font: &'static str,
+}
+
+impl ReaderLook {
+    /// The button of `frontend/src/App.svelte` and `.page-button` in `app.css`. `wide`: the button of the signup
+    /// form, as wide as the field above it; other buttons are only that wide where the card is narrow (phone).
+    fn button(&self, tag: &str, attrs: &str, label: &str, wide: bool) -> String {
+        let width = if wide {
+            "width:100%"
+        } else {
+            "min-width:clamp(14rem,(400px - 100%) * 999,100%)"
+        };
+        format!(
+            "<{tag} class=\"reader-button\"{attrs} style=\"display:inline-flex;align-items:center;\
+             justify-content:center;box-sizing:border-box;{width};min-height:54px;padding:12px 24px;\
+             border:1px solid transparent;border-radius:8px;background:{};color:{};font-family:{};\
+             font-size:17px;font-weight:600;line-height:1.375;text-align:center;text-decoration:none\">{label}</{tag}>",
+            self.fill,
+            self.on_fill,
+            crate::util::html_escape(self.font),
+        )
+    }
 }
 
 /// The logo and the footer lines of a newsletter as ready HTML.
@@ -280,6 +311,7 @@ impl Context {
             allow_form: false,
             allow_frame: false,
             frame: None,
+            reader: None,
         }
     }
 
@@ -1213,6 +1245,19 @@ fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
             padding,
             ..
         } => {
+            if let Some(reader) = &ctx.reader {
+                let side = if *align == Align::Left {
+                    "left"
+                } else {
+                    "center"
+                };
+                let href = format!(" href=\"{}\"", crate::util::html_escape(url.trim()));
+                let label = crate::util::html_escape(label.trim());
+                return format!(
+                    "<p style=\"margin:28px 0 20px;text-align:{side}\">{}</p>\n",
+                    reader.button("a", &href, &label, false)
+                );
+            }
             let paint = fill.clone().unwrap_or_else(|| ctx.color());
             let radius = radius.unwrap_or(6);
             let [y, x] = padding.unwrap_or([12, 24]);
@@ -1449,19 +1494,28 @@ fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
         } => {
             use crate::util::html_escape as esc;
             let text = format!("margin:0 0 8px;font-family:{FONT};font-size:15px;color:{INK}");
+            let button = match &ctx.reader {
+                Some(reader) => format!(
+                    "<p style=\"margin:28px 0 0\">{}</p>",
+                    reader.button("span", "", &esc(button_label), true)
+                ),
+                None => format!(
+                    "<p style=\"margin:12px 0 0\"><span style=\"display:inline-block;padding:12px 24px;\
+                     border-radius:6px;background:{accent};font-family:{FONT};font-size:16px;font-weight:bold;\
+                     color:#ffffff\">{}</span></p>",
+                    esc(button_label)
+                ),
+            };
             format!(
                 "<div style=\"margin:0 0 16px\"><p style=\"{text};font-weight:bold\">{}</p>\
                  <p style=\"margin:0 0 12px;padding:10px 12px;border:1px solid #9ca3af;border-radius:6px;\
                  font-family:{FONT};font-size:15px;color:#6b7280\">{}<span>&#8203;</span></p>\
                  <p style=\"{text}\"><span data-text-fixed>&#9744;</span> {} \
                  <span data-text-fixed>{CONSENT_HINT}</span></p>\
-                 <p style=\"margin:12px 0 0\"><span style=\"display:inline-block;padding:12px 24px;\
-                 border-radius:6px;background:{accent};font-family:{FONT};font-size:16px;font-weight:bold;\
-                 color:#ffffff\">{}</span></p></div>\n",
+                 {button}</div>\n",
                 esc(email_label),
                 esc(email_placeholder),
                 esc(consent_text),
-                esc(button_label),
             )
         }
     }
