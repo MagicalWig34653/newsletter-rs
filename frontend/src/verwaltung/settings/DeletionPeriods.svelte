@@ -36,7 +36,7 @@
   const question = $derived.by(() => {
     if (!d) return '';
     const who = total === 0 ? 'Heute ist keine Adresse betroffen.' : `Heute betroffen: ${addresses(total)} (${zahl(d.due.unconfirmed)} nie bestätigt, ${zahl(d.due.unsubscribed)} abgemeldet).`;
-    return `${who} Gelöscht wird frühestens in 24 Stunden, danach jeden Tag von selbst. Gelöschte Adressen lassen sich nicht zurückholen. Bis dahin können Sie es hier wieder ausschalten.`;
+    return `${who} Gelöscht wird frühestens in 24 Stunden, danach laufend von selbst. Gelöschte Adressen lassen sich nicht zurückholen. Bis dahin können Sie es hier wieder ausschalten.`;
   });
 
   function take(v: Overview) {

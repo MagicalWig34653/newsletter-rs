@@ -472,6 +472,7 @@ const yes = p.getByTestId('confirm');
 await yes.getByText('7 Adressen').waitFor();
 await images('deletion-question', 'Vor dem Einschalten: Die Frage nennt die Zahl der Adressen und wann frühestens gelöscht wird.', p, yes);
 await button('Abbrechen', yes).click();
+await yes.waitFor({ state: 'hidden' });
 await deletionState().getByText('Ausgeschaltet').waitFor();
 // One more is due by now than the page says: nothing is switched on, the new number is shown.
 people('spaeter', 1, 'status, confirmed_at, unsubscribed_at', `'unsubscribed', '2016-02-01', '2016-05-01'`);
@@ -490,6 +491,26 @@ await images('deletion-on', 'Eingeschaltet: wer es wann war und ab wann gelösch
 await button('Ausschalten').click();
 await deletionState().getByText('Ausgeschaltet').waitFor();
 sql(`DELETE FROM contacts WHERE signup_at = '2016-02-01'`);
+await p.reload();
+await due().getByText(/^0$/).first().waitFor();
+await images('deletion-empty', 'Keine Adresse betroffen: beide Zahlen stehen auf 0, einschalten geht trotzdem.', p, due());
+await button('Einschalten').click();
+await yes.getByText(/Heute ist keine Adresse betroffen/).waitFor();
+await button('Abbrechen', yes).click();
+await yes.waitFor({ state: 'hidden' });
+// The page while the numbers load, and when they do not come.
+let showNumbers;
+const wait = new Promise((done) => { showNumbers = done; });
+await p.route('**/admin/api/deletion-periods*', async (r) => { await wait; await r.fulfill({ status: 500, json: { fehler: 'Bitte später noch einmal versuchen.' } }); });
+await p.reload();
+await p.getByTestId('deletion-due').waitFor({ state: 'attached' });
+await images('deletion-loading', 'Während die Zahlen laden, steht die Seite schon in ihrer Form.');
+showNumbers();
+await button('Erneut versuchen').waitFor();
+await images('deletion-failed', 'Kommen die Zahlen nicht, sagt die Seite das und bietet „Erneut versuchen“ an.', p, button('Erneut versuchen'));
+await p.unroute('**/admin/api/deletion-periods*');
+await button('Erneut versuchen').click();
+await deletionState().getByText('Ausgeschaltet').waitFor();
 
 // ---------------------------------------------------------------- Domains & Website (card 5F17216F)
 const menuEntry = () => p.getByRole('link', { name: 'Domains & Website', exact: true });

@@ -199,6 +199,8 @@ jobs:
         env:
           STATUS_REVIEW_IMAGES: ${{ needs.level.outputs.status-pictures == 'true' && format('{0}/status-review', runner.temp) || '' }}
           CONFIRM_IMAGES: ${{ matrix.part == 'browser-core' && format('{0}/confirm-images', runner.temp) || '' }}
+          SETTINGS_IMAGES: ${{ matrix.part == 'browser-content' && format('{0}/settings-images', runner.temp) || '' }}
+          RESUBSCRIBE_IMAGES: ${{ matrix.part == 'browser-content' && format('{0}/resubscribe-images', runner.temp) || '' }}
           LIST_FILTER_IMAGES: ${{ matrix.part == 'browser-core' && format('{0}/list-filter-images', runner.temp) || '' }}
         run: |
           set -o pipefail
@@ -234,6 +236,17 @@ jobs:
         with:
           name: review-pictures-confirm-link
           path: ${{ runner.temp }}/confirm-images
+          if-no-files-found: ignore
+          retention-days: 3
+      # Settings (with the deletion periods) and subscribing again: phone, tablet and computer, light and dark.
+      - uses: actions/upload-artifact@v7
+        continue-on-error: true
+        if: always() && matrix.part == 'browser-content'
+        with:
+          name: review-pictures-settings
+          path: |
+            ${{ runner.temp }}/settings-images
+            ${{ runner.temp }}/resubscribe-images
           if-no-files-found: ignore
           retention-days: 3
       # The filter bar of sends, people, tags and forms: phone, tablet and computer, light and dark.
