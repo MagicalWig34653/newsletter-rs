@@ -1,6 +1,6 @@
 // Browser E2E: sending a finished newsletter again to those an outage kept it from (card 8F648176). Started by the Rust
 // test `ru_…` in tests/e2e_teile/resend_unreached.rs; MODE names the step. With RESEND_IMAGES=<dir> it also writes the
-// images (desktop and phone, light and dark, each with a caption). Only example.test.
+// images (desktop, tablet and phone, light and dark, each with a caption). Only example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
@@ -24,7 +24,7 @@ const button = page.getByRole('button', { name: 'An die 5 nicht Erreichten sende
 
 async function images(name, check) {
   if (!IMAGES) return;
-  for (const [device, width, height, label] of [['desktop', 1280, 800, 'Rechner'], ['phone', 390, 844, 'Handy']]) {
+  for (const [device, width, height, label] of [['desktop', 1280, 800, 'Rechner'], ['tablet', 820, 1180, 'Tablet'], ['phone', 390, 844, 'Handy']]) {
     await page.setViewportSize({ width, height });
     for (const scheme of ['light', 'dark']) {
       await setScreenshotColorScheme(page, scheme);

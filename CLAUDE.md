@@ -102,7 +102,7 @@
   release tag builds nothing (`scripts/release-gate.mjs`)
 - `make undeliverable-images` – confirmation mails that did not arrive (all states, phone, tablet and desktop, light and dark, captioned)
   (`target/undeliverable-images/`), also a browser test
-- `make resend-images` – send again to the unreached after an outage, all states, 390 px and desktop, light and dark
+- `make resend-images` – send again to the unreached after an outage, all states, 390 px, tablet and desktop, light and dark
   (`target/resend-images/`), also a browser test
 - `make konzept-pdf` – `docs/konzept/verwaltung.md` as PDF (without Docker); rebuild after every concept change and
   attach it to the card, do not commit
