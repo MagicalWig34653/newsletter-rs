@@ -11,6 +11,9 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   dieselben Grenzen wie in der Verwaltung; Personen anderer Newsletter gibt es dort nicht.
 
 ### Behoben
+- „Empfänger“: Wird der letzte Eintrag der letzten Seite gelöscht oder fällt er durch einen neuen Tag aus dem Filter,
+  erscheint die vorherige Seite statt „Noch keine Empfänger“. Auch ein alter Link auf eine Seite, die es nicht mehr
+  gibt, führt zur letzten vorhandenen.
 - Für denselben Stand einer Person steht überall dasselbe Wort: „unbestätigt“ und „dauerhaft ausgeschlossen“ auch in
   der Import-Vorschau, am Tag in der Empfängerliste, beim Versand unter „nicht dabei“ und in den Antworten des
   Assistenten (vorher unter anderem „wartend“, „wartet“, „noch nicht bestätigt“, „nicht mehr erreichbar“). Auch die Hinweise zu einer Person und der Dialog
