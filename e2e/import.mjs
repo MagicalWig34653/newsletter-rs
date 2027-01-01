@@ -212,6 +212,8 @@ const statusOf = (email, word) =>
 await admin.post('recipients', { email: 'words-open@example.test' });
 await p.goto(`${BASE}/admin/recipients`);
 await statusOf('words-open@example.test', 'unbestätigt');
+// The tag of the newsletter names the state with the same word.
+await p.locator('tr', { hasText: 'words-open@example.test' }).getByText('· unbestätigt').waitFor({ timeout: 5000 });
 await p.goto(`${BASE}/admin/import`);
 await p.getByText('Stattdessen einzelne CSV-Dateien wählen').click();
 await p.getByLabel('Angemeldete', { exact: true }).setInputFiles(csv('angemeldet.csv',
