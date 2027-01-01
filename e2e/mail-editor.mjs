@@ -895,6 +895,7 @@ await p.locator('#block-small').fill('Diese Mail bekommen Sie, weil Sie sie best
 await p.getByTestId('footer-link-missing').waitFor({ state: 'detached' });
 await closeBlock();
 await footerLines.getByText('Nicht mehr bekommen').waitFor();
+await p.getByRole('button', { name: 'Entwurf anlegen' }).click();
 await p.waitForURL(/\/admin\/drafts\/\d+$/);
 await saved();
 await image('footer-changed', footerLines);
@@ -906,7 +907,7 @@ await mailImage(changedFooter, 'footer-changed-mail');
 
 // Own HTML: the usual footer is written out into it and then belongs to the person.
 const footerApi = await verwaltungsApi(p.context(), BASE);
-const own = await footerApi.post('campaigns', { subject: 'Eigenes HTML mit Fuß', html: '<h1>Neues im Januar</h1><p>Wir haben wieder geöffnet.</p>', text: 'Wir haben wieder geöffnet.' });
+const own = await footerApi.post('campaigns', { betreff: 'Eigenes HTML mit Fuß', html: '<h1>Neues im Januar</h1><p>Wir haben wieder geöffnet.</p>', text: 'Wir haben wieder geöffnet.' });
 await p.goto(`${BASE}/admin/drafts/${own.id}`);
 await p.getByTestId('footer-offer').waitFor();
 await image('footer-html-offer', p.getByTestId('footer-offer'));
