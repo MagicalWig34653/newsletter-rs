@@ -34,7 +34,7 @@
   import ReaderFrame from './ReaderFrame.svelte';
   import type { CanvasFrame } from '../signupMails';
   import type { ReportTyped, Typed } from './typed';
-  import { blockKinds, blockName, frameKinds, isWhole, newBlock, starter, type Block, type BlockType, type Part } from './blocks';
+  import { blockKinds, blockName, footerMarks, footerStart, frameKinds, hasUnsubscribe, isFooterLine, isWhole, newBlock, starter, withFooter, type Block, type BlockType, type DraftFooter, type Kind, type Part } from './blocks';
 
   // `compact` is the draft view (card BB05585F): the mail first. The toolbar keeps undo and redo, the other views and
   // tools are offered by the page's menu (`menuItems`), the blocks open at "+ Baustein" and the settings of a block
@@ -55,16 +55,19 @@
     target = 'mail',
     mailKey,
     textMail,
-    partDefaults = {},
+    partDefaults: givenDefaults = {},
     preview,
     textEdit,
     head,
     headChange = null,
     footerNote = 'Die Fußzeile mit dem Abmeldelink kommt beim Versand automatisch dazu.',
     frame = null,
+    frameLook = null,
     htmlError = null,
     emptyNote = null,
-    marks = [],
+    marks: givenMarks = [],
+    footerOf,
+    extraKinds = [],
     save = null,
     onhistory,
     full = $bindable(false),
@@ -119,6 +122,8 @@
     footerNote?: string;
     /** Logo and footer of a mail or page to readers, shown around the blocks on the canvas instead of `footerNote`. */
     frame?: CanvasFrame | null;
+    /** Font and sender of a page whose logo and footer are blocks. */
+    frameLook?: CanvasFrame | null;
     htmlError?: string | null;
     /** True while a block is incomplete: the mail program's text then still shows the last complete state. */
     incomplete?: boolean;
@@ -127,6 +132,10 @@
     /** Said on the empty canvas, e.g. that the mail is text only so far. */
     /** Placeholders the canvas shows by name. */
     marks?: { code: string; label: string }[];
+    /** A newsletter: its footer lines are blocks below the mail. The draft's number, or null for a new one. */
+    footerOf?: number | null;
+    /** Blocks only this mail or page has. */
+    extraKinds?: Kind[];
     emptyNote?: string | null;
     /** The save button of this editor; Ctrl/Cmd+S does the same. */
     save?: EditorSave | null;
@@ -156,6 +165,34 @@
     if (save?.problem) untrack(() => (full = false));
   });
 
+  // The footer of a newsletter (card 7B2A7130): what its lines say now, to start from when one is changed.
+  const newsletter = $derived(footerOf !== undefined);
+  let usual = $state<DraftFooter | null>(null);
+  $effect(() => {
+    if (footerOf === undefined || !editable) return;
+    void anfrage<DraftFooter>('GET', footerOf === null ? 'mail-blocks/footer' : `mail-blocks/footer?campaign=${footerOf}`).then((r) => {
+      if (r.status === 200) usual = r.daten;
+    });
+  });
+  const partDefaults = $derived<Partial<Record<Part, string>>>(newsletter ? (usual?.lines ?? {}) : givenDefaults);
+  const marks = $derived(newsletter ? footerMarks : givenMarks);
+  /** The first of the lines below the mail; for everything else the end of the blocks. */
+  const contentEnd = $derived(!blocks ? 0 : newsletter ? footerStart(blocks) : blocks.length);
+  const footerLines = $derived(newsletter && !!blocks?.some(isFooterLine));
+  const ownFooter = $derived(newsletter && (blocks ? footerLines || hasUnsubscribe(blocks) : footerMarks.some((m) => html.includes(m.code))));
+  const linkMissing = $derived(ownFooter && (blocks ? !hasUnsubscribe(blocks) : !html.includes(footerMarks[0].code) && !html.includes(footerMarks[1].code)));
+  const legalGone = $derived(ownFooter && !linkMissing && !!usual?.lines.legal && !!blocks && !blocks.some((b) => b.type === 'small' && b.part === 'legal'));
+  /** Own HTML gets the usual footer written out, so that every word of it can be changed there. */
+  async function writeOutFooter() {
+    if (!usual || blocks || !(await keepTyped())) return;
+    remember('');
+    const end = html.toLowerCase().lastIndexOf('</body>');
+    html = end < 0 ? html + usual.html : html.slice(0, end) + usual.html + html.slice(end);
+    text = `${text.trimEnd()}\n\n${usual.text}`.trimStart();
+    textRevision++;
+  }
+  let textRevision = $state(0);
+
   type Mode = 'design' | 'text' | 'html' | 'preview';
   // A mail with blocks opens in "Gestalten", pasted HTML in "Text ändern" (or HTML), an empty mail in "Gestalten".
   let mode = $state<Mode>(untrack(() => (blocks ? 'design' : html.trim() ? (textEdit ? 'text' : 'html') : 'design')));
@@ -178,7 +215,7 @@
     mq.addEventListener('change', on);
     return () => mq.removeEventListener('change', on);
   });
-  const blockElement = (i: number) => stage?.querySelectorAll('[data-testid="mail-block"]')[i];
+  const blockElement = (i: number) => stage?.querySelectorAll('.mail-block')[i];
   /** Chooses a block and brings its settings into view: beside the mail on a computer, under it on a phone. */
   async function pick(i: number) {
     selected = i;
@@ -291,8 +328,9 @@
     remember(tag);
     // The first blocks of a mail without text: the text version follows the mail.
     if (!blocks && !text.trim()) textManual = false;
+    if (newsletter) next = withFooter(next, blocks ?? null);
     blocks = next;
-    keys = nextKeys;
+    keys = next.map((_, i) => nextKeys[i] ?? key());
   }
   function insert(type: BlockType, at: number, part?: Part) {
     const list = blocks ?? [];
@@ -307,10 +345,10 @@
     });
   }
   function add(type: BlockType, part?: Part) {
-    insert(type, selected === null ? (blocks?.length ?? 0) : selected + 1, part);
+    insert(type, selected === null || (selected >= contentEnd && !part) ? contentEnd : selected + 1, part);
   }
   function startWith() {
-    const list = starter();
+    const list = newsletter ? withFooter(starter(), blocks) : starter();
     setBlocks(list, list.map(() => key()));
     selected = 0;
   }
@@ -397,7 +435,7 @@
   };
   const hasPage = $derived(blocks?.[0]?.type === 'page');
   // A mail made of blocks only is inset like the finished one: up to a card of 456 px (a 480 px window) 24 px.
-  const readerMail = $derived(!!blocks && isWhole(blocks));
+  const readerMail = $derived(!newsletter && !!blocks && isWhole(blocks));
   /** A logo at the very top starts at the upper edge of the card, however it is aligned. */
   const flushLogo = $derived.by(() => {
     const at = hasPage ? 1 : 0;
@@ -406,7 +444,22 @@
     return readerMail && first?.type === 'logo' && !!parts[at]?.includes('<img');
   });
   let cardWidth = $state(0);
-  const kinds = $derived(blocks && isWhole(blocks) ? [...blockKinds, ...frameKinds(blocks)] : blockKinds);
+  const kinds = $derived(newsletter ? [...blockKinds, ...frameKinds(blocks ?? []).filter((k) => k.type === 'small' && (!k.part || !!blocks))] : blocks && isWhole(blocks) ? [...blockKinds, ...frameKinds(blocks, target === 'page').filter((k) => !k.part || partDefaults[k.part] !== ''), ...extraKinds.filter((k) => !blocks!.some((b) => b.type === k.type))] : blockKinds);
+  /** A page of blocks only: its title stands below a logo at the top. */
+  const pageLogoAt = $derived(target === 'page' && readerMail && blocks?.[hasPage ? 1 : 0]?.type === 'logo' ? (hasPage ? 1 : 0) : -1);
+  /** The logo and footer of such a page around „Text ändern“, as they stand on the canvas. */
+  const ownFrame = $derived.by<CanvasFrame | null>(() => {
+    if (target !== 'page' || !readerMail || !blocks || !frameLook) return null;
+    const image = pageLogoAt < 0 ? null : new DOMParser().parseFromString(parts[pageLogoAt] ?? '', 'text/html').querySelector('img');
+    const width = Number(image?.dataset.width ?? image?.getAttribute('width') ?? 0);
+    const from = footerStart(blocks);
+    return {
+      ...frameLook,
+      logo: image ? { src: image.getAttribute('src') ?? '', alt: image.alt, width, height: Math.round(width / ((frameLook.logo?.width ?? 1) / (frameLook.logo?.height ?? 1))) } : null,
+      sender: pageLogoAt < 0 ? '' : frameLook.sender,
+      footer: parts.slice(from).join(''),
+    };
+  });
   /** The mail as it stands on the canvas: rows of columns, each column a list of block numbers. */
   const layout = $derived.by(() => {
     const rows: number[][][] = [];
@@ -453,7 +506,7 @@
   });
   async function render(json: string) {
     const mine = ++counter;
-    const r = await anfrage<{ html: string | null; text: string | null; parts: string[]; page: CanvasPage | null; rows: string[][]; error: { index: number | null; text: string } | null }>('POST', 'mail-blocks/render', { blocks: JSON.parse(json), mail: textMail });
+    const r = await anfrage<{ html: string | null; text: string | null; parts: string[]; page: CanvasPage | null; rows: string[][]; error: { index: number | null; text: string } | null }>('POST', 'mail-blocks/render', { blocks: JSON.parse(json), mail: textMail, ...(newsletter ? { draft: true, campaign: footerOf ?? undefined } : {}) });
     if (mine !== counter) return;
     if (r.status !== 200) {
       renderFailed = r.fehler ?? 'Die Mail lässt sich gerade nicht aufbauen.';
@@ -500,7 +553,7 @@
   /** The proposal was accepted: one undo step brings the old state back. */
   function applyAi({ action, proposal, source }: Applied) {
     if (proposal.kind === 'blocks' && proposal.blocks) {
-      const next = proposal.blocks;
+      const next = newsletter ? withFooter(proposal.blocks, blocks) : proposal.blocks;
       setBlocks(next, next.map(() => key()));
       selected = null;
       mode = 'design';
@@ -697,13 +750,14 @@
       <div class="mail-stage min-w-0 rounded-xl border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas" bind:this={stage} use:styled={frame ? '' : (canvasPage?.background ?? '')}>
         {#if renderFailed}<div class="mb-3"><Meldung>{renderFailed} Ihre Bausteine sind nicht verloren.</Meldung></div>{/if}
         {#if blockError}<div class="mb-3"><Meldung art="warnung">{blockError.text}</Meldung></div>{/if}
+        {@render footerWarning()}
         <!-- With a frame the card is as wide as the finished mail and has no inset of its own: the frame brings them. -->
         <div class:reader-phone={width === 'phone'} class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white text-[#1f2937] {frame ? 'overflow-hidden' : readerMail ? `${cardWidth > 456 ? '' : 'reader-narrow'} ${flushLogo ? 'reader-flush' : ''}` : 'px-4 pt-6 pb-2 sm:px-8 sm:pt-8'}" bind:clientWidth={cardWidth} role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'} use:styled={frame ? (width === 'desktop' ? 'max-width:600px' : '') : canvasPage ? `${canvasPage.card};${width === 'desktop' ? `max-width:${canvasPage.width}px` : ''}` : ''}>
           {#if frame}
             <ReaderFrame {frame} page={target === 'page'}>{@render canvasBody()}</ReaderFrame>
           {:else}
             {@render canvasBody()}
-            {#if footerNote}<p class="mail-footer-note m-0 mt-4 border-t border-[#e5e7eb] bg-white px-2 pt-3 pb-2 text-xs text-[#6b7280]" data-testid="footer-note">{footerNote}</p>{/if}
+            {#if footerNote && !ownFooter}<p class="mail-footer-note m-0 mt-4 border-t border-[#e5e7eb] bg-white px-2 pt-3 pb-2 text-xs text-[#6b7280]" data-testid="footer-note">{footerNote}</p>{/if}
           {/if}
         </div>
       </div>
@@ -721,13 +775,15 @@
     {/if}
   {:else if mode === 'text' && typeable}
     {#if convertible && !small}{@render convertHint()}{/if}
+    {@render footerOffer()}
     {#if blocks}
-      <TextEdit {blocks} {text} mail={textMail} frame={target === 'page' ? frame : null} syncText={target !== 'page' && textManual} page={target === 'page'} {head} {headChange} {width} {marks} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (target !== 'page' && textManual) text = t; }} />
+      <TextEdit {blocks} {text} mail={textMail} frame={target === 'page' ? (ownFrame ?? frame) : null} own={readerMail} syncText={target !== 'page' && textManual} page={target === 'page'} {head} {headChange} {width} {marks} onblocks={(next, t) => { remember('text-edit'); blocks = next; if (target !== 'page' && textManual) text = t; }} />
     {:else if textEdit}
-      {@render textEdit(width)}
+      {#key textRevision}{@render textEdit(width)}{/key}
     {/if}
   {:else if mode === 'html' && editable}
     {#if convertible && !textEdit && !small}{@render convertHint()}{/if}
+    {@render footerOffer()}
     <!-- The code takes the whole width; in fullscreen the preview has room beside it. -->
     <div class="grid min-w-0 gap-4 {full ? 'xl:grid-cols-2 xl:items-start' : ''}">
       <div class="flex min-w-0 flex-col gap-2 rounded-xl border p-4">
@@ -753,12 +809,12 @@
 </div>
 
 {#if ai}
-  <AiAssist bind:open={aiOpen} status={ai} {blocks} {html} {parts} source={aiSource} onapply={applyAi} onused={(used, limit) => ai && (ai = { ...ai, used_today: used, daily_limit: limit })} />
+  <AiAssist bind:open={aiOpen} status={ai} blocks={newsletter && blocks ? blocks.slice(0, contentEnd) : blocks} {html} {parts} source={aiSource} onapply={applyAi} onused={(used, limit) => ai && (ai = { ...ai, used_today: used, daily_limit: limit })} />
 {/if}
 
 {#snippet canvasBody()}
-          {#if head}<div role="listitem">{@render head()}</div>{/if}
-          {#if !blocks?.length && small}
+          {#if head && pageLogoAt < 0}<div role="listitem">{@render head()}</div>{/if}
+          {#if !(newsletter ? contentEnd : blocks?.length) && small}
             <div role="listitem" class="flex flex-col items-center gap-3 rounded-lg px-2 py-8 text-center {dropAt === 0 ? 'bg-[#eef4fb]' : ''}" ondragover={(e) => over(e, 0)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, 0)} data-testid="mail-empty">
               {#if emptyNote}<p class="m-0 text-sm text-[#4b5563]">{emptyNote}</p>{/if}
               <p class="m-0 text-base text-[#374151]">{intro ?? 'Noch kein Inhalt. Fügen Sie den ersten Baustein hinzu.'}</p>
@@ -775,7 +831,7 @@
                 <button type="button" class="add-between visible-always" aria-label="Baustein hinzufügen" onclick={() => (adding = 0)}><Plus size={14} aria-hidden="true" /> Baustein</button>
               {/if}
             </div>
-          {:else if !blocks?.length || (hasPage && blocks.length === 1)}
+          {:else if !blocks?.length || (newsletter && !contentEnd) || (hasPage && contentEnd === 1)}
             <div role="listitem" class="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed px-4 py-10 text-center {dropAt === 0 ? 'border-[#0054a3] bg-[#eef4fb]' : 'border-[#d1d5db]'}" ondragover={(e) => over(e, 0)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, 0)} data-testid="mail-empty">
               {#if emptyNote}<p class="m-0 text-sm text-[#4b5563]">{emptyNote}</p>{/if}
               <p class="m-0 text-base text-[#374151]">{allowHtml ? 'Ziehen Sie einen Baustein hierher oder fügen Sie HTML ein.' : 'Ziehen Sie einen Baustein hierher.'}</p>
@@ -785,15 +841,21 @@
               </div>
             </div>
           {:else}
-            {#each layout as row (keys[row[0][0]])}
+            {#each layout.filter((row) => row[0][0] < contentEnd) as row (keys[row[0][0]])}
               {@render boxed(rowBoxes[row[0][0]] ?? [], row)}
+              {#if head && row[0][0] === pageLogoAt}<div role="listitem">{@render head()}</div>{/if}
             {/each}
-            <div class="drop-line end {dropAt === blocks.length ? 'active' : ''}" ondragover={(e) => blocks && over(e, blocks.length)} ondragleave={() => (dropAt = null)} ondrop={(e) => blocks && drop(e, blocks.length)} role="listitem">
-              {#if adding === blocks.length}
-                {@render chooser(blocks.length)}
+            <div class="drop-line end {dropAt === contentEnd ? 'active' : ''}" ondragover={(e) => over(e, contentEnd)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, contentEnd)} role="listitem">
+              {#if adding === contentEnd}
+                {@render chooser(contentEnd)}
               {:else}
-                <button type="button" class="add-between" aria-label="Baustein am Ende einfügen" onclick={() => (adding = blocks?.length ?? 0)}><Plus size={14} aria-hidden="true" /> Baustein</button>
+                <button type="button" class="add-between" aria-label="Baustein am Ende einfügen" onclick={() => (adding = contentEnd)}><Plus size={14} aria-hidden="true" /> Baustein</button>
               {/if}
+            </div>
+          {/if}
+          {#if blocks && contentEnd < blocks.length}
+            <div class="mail-footer mt-4 border-t border-[#e5e7eb] bg-white px-2 pt-3 pb-2 text-[#5f6670]" role="presentation" data-testid="footer-lines">
+              {#each blocks.slice(contentEnd) as b, n (keys[contentEnd + n])}{@render slot(b, contentEnd + n)}{/each}
             </div>
           {/if}
 {/snippet}
@@ -827,13 +889,13 @@
               <div role="listitem" class="mail-slot">
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="drop-line {dropAt === i ? 'active' : ''} {joined(i) ? 'joined' : canvasPage || frame ? 'flush' : ''}" ondragover={(e) => over(e, i)} ondragleave={() => (dropAt = null)} ondrop={(e) => drop(e, i)}>
-        {#if adding === i}
+        {#if adding === i && i !== contentEnd}
            {@render chooser(i)}
-         {:else if i > (hasPage ? 1 : 0) && !joined(i)}
+         {:else if i > (hasPage ? 1 : 0) && i !== contentEnd && !joined(i)}
           <button type="button" class="add-between" aria-label="Baustein hier einfügen" onclick={() => (adding = i)}><Plus size={14} aria-hidden="true" /> Baustein</button>
         {/if}
       </div>
-      <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); pick(i); }} onkeydown={(e) => e.key === 'Enter' && pick(i)} tabindex="0" aria-label="{blockName(b)}, Baustein {i + 1} von {blocks.length}" aria-current={selected === i ? 'true' : undefined} data-testid="mail-block">
+      <div role="button" class="mail-block {selected === i ? 'selected' : ''} {blockError?.index === i ? 'broken' : ''}" draggable="true" ondragstart={(e) => dragMove(e, i)} onclick={(e) => { e.preventDefault(); pick(i); }} onkeydown={(e) => e.key === 'Enter' && pick(i)} tabindex="0" aria-label={i >= contentEnd ? `${blockName(b)}, Fußzeile` : `${blockName(b)}, Baustein ${i + 1} von ${contentEnd}`} aria-current={selected === i ? 'true' : undefined} data-testid={i >= contentEnd ? 'footer-line' : 'mail-block'}>
         {#if parts[i]}
           <div class="contents" use:markedMailPart={{ html: parts[i], marks }}></div>
         {:else}
@@ -852,6 +914,28 @@
         {/if}
       </div>
     </div>
+  {/if}
+{/snippet}
+
+{#snippet footerWarning()}
+  {#if linkMissing}
+    <div class="mb-3" data-testid="footer-link-missing"><Meldung art="warnung">Der Abmeldelink steht nicht mehr in dieser Mail. Damit sich alle austragen können, kommt die übliche Zeile mit dem Link beim Senden unten dazu.</Meldung></div>
+  {:else if legalGone}
+    <div class="mb-3" data-testid="footer-legal-gone"><Meldung art="warnung">Diese Mail zeigt Impressum und Datenschutz nicht mehr. Das ist möglich, aber meist nicht gewollt: Der Baustein „Impressum und Datenschutz“ bringt beides zurück.</Meldung></div>
+  {/if}
+{/snippet}
+
+<!-- Own HTML: the footer comes on its own until somebody wants to change it. -->
+{#snippet footerOffer()}
+  {#if newsletter && !blocks && editable && html.trim()}
+    {#if ownFooter}
+      {@render footerWarning()}
+    {:else}
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted px-4 py-3 text-sm" data-testid="footer-offer">
+        <span class="min-w-0 flex-1 basis-60">Die Fußzeile mit dem Abmeldelink kommt beim Senden dazu.</span>
+        <Button type="button" variant="outline" size="sm" class="pointer-coarse:h-11" disabled={!usual} onclick={() => void writeOutFooter()}>Fußzeile bearbeiten</Button>
+      </div>
+    {/if}
   {/if}
 {/snippet}
 
@@ -884,6 +968,9 @@
   }
   .mail-card :global(a) {
     pointer-events: none;
+  }
+  .mail-footer :global(a) {
+    color: #1d4ed8;
   }
   .mail-card :global(a.frame-link) {
     pointer-events: auto;

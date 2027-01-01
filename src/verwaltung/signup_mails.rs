@@ -373,6 +373,7 @@ async fn page_url(
         "view": reader_view(kind),
         "title": page.title,
         "html": page.html,
+        "whole": page.whole,
         "sender": frame.sender,
         "legal": frame.legal.iter().map(|(l, u)| json!({"name": l, "adresse": u})).collect::<Vec<_>>(),
         "contact": frame.contact,

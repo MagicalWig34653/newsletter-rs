@@ -33,6 +33,7 @@
     syncText = true,
     mail,
     frame: around = null,
+    own = false,
     onshowtext,
     page = false,
     head,
@@ -51,6 +52,8 @@
     mail?: string;
     /** The reader page's logo and footer, as on "Gestalten"; a mail brings its own from the server. */
     frame?: CanvasFrame | null;
+    /** Logo and footer are blocks of this mail or page, changed under "Gestalten". */
+    own?: boolean;
     /** Unfolds the text version where it is folded away, before the focus moves there. */
     onshowtext?: () => void | Promise<void>;
     /** A page readers see in the browser: named as a page. */
@@ -437,7 +440,9 @@
       Nur Texte und Links ändern sich, Aufbau und Gestaltung der Mail bleiben genau so. Fett und Kursiv gehen unter „HTML“.
     {/if}
     {#if mail}
-      {#if page || blocks}
+      {#if own}
+        Logo und Fuß sehen Sie wie die Leser. Beides ändern Sie unter „Gestalten“.
+      {:else if page || blocks}
         Logo und Fuß sehen Sie wie die Leser. Das Logo ändern Sie unter „Einstellungen“ → „Branding“, den Fuß unter „Einstellungen“ → „Kontakt und Rechtliches“.
       {:else}
         Den Fuß der Mail sehen Sie wie die Leser. Sie ändern ihn unter „Einstellungen“ → „Kontakt und Rechtliches“.
@@ -480,7 +485,7 @@
               bind:offsetHeight={pageHeight}
               data-testid="text-edit-page"
             >
-              <ReaderFrame frame={around} page>
+              <ReaderFrame frame={around} page {own}>
                 {#if head}<div class="flow-root" data-testid="text-edit-head">{@render head()}</div>{/if}
                 {@render typed(true)}
               </ReaderFrame>

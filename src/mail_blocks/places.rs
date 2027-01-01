@@ -129,6 +129,7 @@ fn block_places(b: &Block, ctx: &Context) -> Places {
             email_placeholder,
             button_label,
             consent_text,
+            ..
         } => {
             for field in [email_label, email_placeholder, consent_text, button_label] {
                 if let Some(range) = visible(field, 0..field.len()) {
@@ -224,6 +225,7 @@ fn change_form(b: &Block, ctx: &Context, texts: &[Change]) -> Result<Block, Stri
         email_placeholder,
         button_label,
         consent_text,
+        ..
     } = &mut next
     {
         // With each field whether the form needs it: all but the placeholder.
@@ -546,6 +548,10 @@ mod tests {
             email_placeholder: "name@example.test".into(),
             button_label: "Anmelden".into(),
             consent_text: "Ich möchte den Newsletter erhalten.".into(),
+            consent_hint: String::new(),
+            choice_title: String::new(),
+            choice_more: String::new(),
+            choice_hint: String::new(),
         };
         let blocks = vec![
             form.clone(),

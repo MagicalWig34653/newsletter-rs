@@ -22,9 +22,20 @@ const EVERY = [['handy', PHONE], ['tablet', TABLET], ['rechner', DESKTOP]];
 const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(DB_CONTAINER && DB_NAME, 'DB_CONTAINER or DB_NAME missing');
 const run = Date.now().toString(36);
+/** IMAGES_ONLY=<regular expression>: only these pictures. */
+const ONLY = new RegExp(process.env.IMAGES_ONLY ?? '');
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
 const HINTS = {
+  'team-invitation-default': '„Mails an Leser“, Abschnitt „Mails ans Team“, Mail „Einladung“ unverändert. Hier prüfen: Jede Zeile der bisherigen Einladung steht als Baustein da.',
+  'team-invitation-editor': 'Editor der Mail „Einladung“. Hier prüfen: Überschrift, Knopf und die kleine Zeile ganz oben sind geändert.',
+  'team-invitation-mail': 'Die Einladung, wie sie im Postfach ankommt. Hier prüfen: dieselbe Überschrift, derselbe Knopf und dieselbe kleine Zeile oben wie im Editor.',
+  'team-report-default': 'Mail „Versandbericht“ unverändert. Hier prüfen: Zahlen, Adressliste, Knopf und Schlusszeile stehen als Bausteine da.',
+  'team-report-editor': 'Editor der Mail „Versandbericht“. Hier prüfen: Überschrift, „Zugestellt“ vor der Zahl und die Schlusszeile sind geändert.',
+  'team-report-mail': 'Test-Mail des Versandberichts im Postfach. Hier prüfen: gleiche Worte wie im Editor, dazu Beispielzahlen und eine Beispieladresse.',
+  'page-before': 'Seite „Link abgelaufen“ beim Leser, unverändert. Hier prüfen: Logo oben, Kontakt, Impressum und Datenschutz unten wie bisher.',
+  'page-lines-editor': 'Editor der Seite „Link abgelaufen“. Hier prüfen: Logo schmaler und die Kontaktzeile selbst geschrieben; beides sind Bausteine der Seite.',
+  'page-after': 'Dieselbe Seite beim Leser nach „Übernehmen“. Hier prüfen: schmaleres Logo und die eigene Kontaktzeile „Fragen? Rufen Sie an“, genau wie im Editor.',
   'other-editor-welcome': 'Editor der Mail „Willkommens-Mail“ unter „Mails an Leser“. Hier prüfen: Logo schmaler, die Zeile unten in der Mail ist selbst geschrieben; Kontakt und Impressum sind eigene Bausteine.',
   'other-several-list': 'Liste „Mails an Leser“ bei zwei Newslettern. Hier prüfen: „Neuer Abmelde-Link“ steht nur einmal da, beim ersten; beim zweiten („Kurse“) fehlt er.',
   'other-several-editor': 'Editor „Neuer Abmelde-Link“ bei zwei Newslettern. Hier prüfen: Hinweis oben; Knopf „Raus aus {{newsletter}}“ und eigene Hilfszeile stehen als Bausteine da.',
@@ -34,7 +45,6 @@ const HINTS = {
   'other-editor-already-subscribed': 'Editor der Mail „Schon angemeldet“ unter „Mails an Leser“. Hier prüfen: Logo schmaler, die Zeile unten in der Mail ist selbst geschrieben; Kontakt und Impressum sind eigene Bausteine.',
   'other-no-link-already-subscribed': 'Editor der Mail „Schon angemeldet“. Die Zeile unten wurde ohne Abmelde-Link neu geschrieben. Hier prüfen (rosa umrandet): Die Seite sagt, was fehlt, „Übernehmen“ ist gesperrt.',
   'editor-settings-scrolled': '„Mails an Leser“ am Rechner, ein Baustein gewählt, Seite gerollt. Hier prüfen: Die Einstellungen beginnen unter der Werkzeugleiste, nichts ist verdeckt.',
-  'frame-hint-page-confirmed': 'Unter „Gestalten“, Seite „Bestätigt“. Der Fuß wurde angetippt, während sein Ende unter dem Bildrand lag. Hier prüfen: Der blaue Hinweis ist ganz zu lesen.',
   'frame-page-signup': 'Unter „Gestalten“, Anmeldeseite. Hier prüfen: Logo oben, Kontaktdaten, Impressum und Datenschutz unten wie in der fertigen Fassung.',
   'frame-page-pending': 'Unter „Gestalten“, Seite „Bitte bestätigen“. Hier prüfen: Logo oben, Kontaktdaten, Impressum und Datenschutz unten wie in der fertigen Fassung.',
   'frame-page-confirmed': 'Unter „Gestalten“, Seite „Bestätigt“. Hier prüfen: Logo oben, Kontaktdaten, Impressum und Datenschutz unten wie in der fertigen Fassung.',
@@ -180,7 +190,7 @@ async function shoot(p, name, { foreign = false, show = null, mark = null, prepa
       );
       assert.fail(`${name} overflows on ${device}: ${wide.join(' | ')}`);
     }
-    if (!IMAGES) continue;
+    if (!IMAGES || !ONLY.test(name)) continue;
     for (const mode of ['hell', 'dunkel']) {
       await p.emulateMedia({ colorScheme: mode === 'dunkel' ? 'dark' : 'light' });
       // After the wait: the preview may still be filling in.
@@ -208,7 +218,7 @@ async function shoot(p, name, { foreign = false, show = null, mark = null, prepa
 
 /** The delivered mail as Mailpit shows it (only when images are made). */
 async function shootMail(to, subject, name, { textPart = false, sizes } = {}) {
-  if (!IMAGES) return;
+  if (!IMAGES || !ONLY.test(name)) return;
   const [id] = await knownMessages(to, subject);
   const mailbox = await browser.newContext();
   const view = await mailbox.newPage();
@@ -260,7 +270,7 @@ async function previewIsTheMail(subject, image) {
   assert.equal(cut, 0, `preview on a phone cuts off ${cut} px of the mail`);
   await p.getByTestId('mail-editor').getByRole('button', { name: 'Gestalten', exact: true }).click();
   await p.setViewportSize(DESKTOP);
-  if (!IMAGES) return;
+  if (!IMAGES || !ONLY.test(image)) return;
   const toggle = (name) => p.getByTestId('mail-editor').getByRole('button', { name, exact: true });
   // Below 1280 px the preview is behind the editor's own switch; the frame is made tall so the footer is in the image.
   const prepare = async () => {
@@ -496,19 +506,57 @@ for (const [kind, name] of mailKinds) {
 for (const [kind, image] of [['page_signup', 'frame-page-signup'], ['page_pending', 'frame-page-pending'], ['page_confirmed', 'frame-page-confirmed'], ['page_unsubscribed', 'frame-page-unsubscribed'], ['page_link_expired', 'frame-page-link-expired']]) {
   await p.goto(`${BASE}/admin/reader-mails/${confirmKey.replace(/confirm$/, kind)}`);
   const canvas = p.getByTestId('mail-canvas');
-  await canvas.getByTestId('frame-logo').getByRole('img', { name: 'Logo Beispielpraxis' }).waitFor();
-  const words = (await canvas.getByTestId('frame-foot').innerText()).replace(/\s+/g, ' ');
+  await canvas.getByRole('img', { name: 'Logo Beispielpraxis' }).first().waitFor();
+  // Every line is a block of the page (card 7B2A7130): nothing fixed stands around them.
+  for (const label of ['Logo', 'Kontakt', 'Impressum und Datenschutz']) await canvas.getByRole('button', { name: new RegExp(`^${label}, Baustein`) }).waitFor();
+  assert.equal(await canvas.getByTestId('frame-logo').count() + await canvas.getByTestId('frame-foot').count(), 0, `${kind}: a fixed frame`);
+  const words = (await canvas.innerText()).replace(/\s+/g, ' ');
   for (const part of ['Beispielpraxis am Markt', 'Impressum', 'Datenschutz']) assert.ok(words.includes(part), `${kind}: the footer lacks „${part}“`);
   await shoot(p, image, { show: canvas });
 }
-// Fixed on a page: a tap changes nothing and says where to change it.
+// A page is changed line by line, logo included, and the next reader sees exactly that.
 {
+  const key = confirmKey.replace(/confirm$/, 'page_link_expired');
+  const reader = await (await browser.newContext({ viewport: DESKTOP })).newPage();
+  const seenPage = async (name) => {
+    await reader.goto(`${BASE}/confirm?token=gibtsnicht`);
+    await reader.locator('.page-button').first().waitFor();
+    if (IMAGES && ONLY.test(name)) for (const [device, viewport] of EVERY) for (const scheme of ['light', 'dark']) {
+      await reader.setViewportSize(viewport);
+      await reader.emulateMedia({ colorScheme: scheme });
+      await foto(reader, `${IMAGES}/${name}-${device}-${scheme === 'light' ? 'hell' : 'dunkel'}.png`, { caption: HINTS[name] });
+    }
+    await reader.setViewportSize(DESKTOP);
+    await reader.emulateMedia({ colorScheme: 'light' });
+    return (await reader.locator('body').innerText()).replace(/\s+/g, ' ');
+  };
+  assert.match(await seenPage('page-before'), /Beispielpraxis am Markt/);
+  const small = (selector) => reader.locator(selector).first().evaluate((e) => { const c = getComputedStyle(e); return [c.color, c.fontSize, c.lineHeight]; });
+  const usualSmall = await small('footer address');
+  await p.goto(`${BASE}/admin/reader-mails/${key}`);
   const canvas = p.getByTestId('mail-canvas');
-  await canvas.getByRole('button', { name: 'Logo: wo ändern?' }).click();
-  await p.getByText('Das Logo ändern Sie unter „Einstellungen“ → „Branding“.').waitFor();
-  await canvas.getByRole('button', { name: 'Kontaktdaten: wo ändern?' }).click();
-  await p.getByText('Kontaktdaten, Impressum und Datenschutz ändern Sie unter „Einstellungen“ → „Kontakt und Rechtliches“.').waitFor();
-  assert.equal(await p.getByText('Das Logo ändern Sie unter').count(), 0, 'only one hint at a time');
+  const part = (label) => canvas.getByRole('button', { name: new RegExp(`^${label}, Baustein`) });
+  await part('Kontakt').click();
+  await p.locator('#block-small').fill('Fragen? Rufen Sie an: 030 000000');
+  await canvas.getByText('Fragen? Rufen Sie an').waitFor();
+  await part('Logo').click();
+  await p.getByLabel('Breite des Logos').fill('120');
+  await p.getByLabel('Breite des Logos').blur();
+  await canvas.locator('img[data-width="120"]').waitFor();
+  await shoot(p, 'page-lines-editor', { sizes: EVERY });
+  await p.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await p.getByText(/Leser sehen noch die bisherige Fassung/).first().waitFor();
+  await p.getByRole('button', { name: 'Übernehmen' }).click();
+  await p.getByText(/Leser sehen Ihren eigenen Text/).waitFor();
+  const now = await seenPage('page-after');
+  assert.match(now, /Fragen\? Rufen Sie an: 030 000000/);
+  assert.doesNotMatch(now, /Beispielpraxis am Markt/, 'the old contact lines stay');
+  assert.deepEqual(await small('.page-small'), usualSmall, 'an own small line looks different from the usual footer');
+  assert.equal(Math.round((await reader.getByTestId('marke').locator('img').boundingBox()).width), 120, 'the logo keeps its old width');
+  await reader.context().close();
+  await p.getByRole('button', { name: 'Zurück auf Standard' }).click();
+  await dialog(p).getByRole('button', { name: 'Zurück auf Standard' }).click();
+  await dialog(p).waitFor({ state: 'hidden' });
 }
 // "Text ändern" shows every mail and page with the logo and footer of "Gestalten" (card F029C01E); those of
 // "Gestalten" are the sent mail's (tests/e2e_teile/text_edit.rs compares "Text ändern" with the sent mail).
@@ -520,14 +568,14 @@ for (const kind of ['confirm', 'welcome', 'unsubscribe_link', 'already_subscribe
   const canvasLogo = canvas.locator('img').first();
   await canvasLogo.waitFor();
   const source = await canvasLogo.getAttribute('src');
-  const footer = isPage ? await words(canvas.getByTestId('frame-foot')) : null;
+  const footer = isPage ? await words(canvas.locator('.reader-small').last()) : null;
   await p.getByTestId('mail-editor').getByRole('button', { name: 'Text ändern', exact: true }).click();
   const typing = p.frameLocator(`iframe[title="${isPage ? 'Seite' : 'Mail'} zum Ändern"]`);
   await typing.locator('[data-edit-text]').first().waitFor();
   if (isPage) {
     const shown = p.getByTestId('text-edit-page');
     assert.equal(await shown.getByTestId('frame-logo').locator('img').getAttribute('src'), source, `${kind}: another logo`);
-    assert.equal(await words(shown.getByTestId('frame-foot')), footer, `${kind}: another footer`);
+    assert.ok((await words(shown.getByTestId('frame-foot'))).includes(footer), `${kind}: another footer`);
   } else {
     assert.equal(await typing.locator('img').count(), 1, `${kind}: not exactly one logo`);
     assert.equal(await typing.locator('img').getAttribute('src'), source, `${kind}: another logo`);
@@ -574,7 +622,7 @@ for (const kind of ['confirm', 'welcome', 'unsubscribe_link', 'already_subscribe
     assert.ok(Math.abs(at.off) <= 2, `${what}: not in the middle`);
     if (full) await p.getByRole('button', { name: 'Vollbild beenden' }).click();
   }
-  assert.match(await p.getByRole('region', { name: 'Text ändern' }).innerText(), /„Einstellungen“ → „Kontakt und Rechtliches“/, `${kind}: not said where logo and footer are changed`);
+  assert.match(await p.getByRole('region', { name: 'Text ändern' }).innerText(), /„Gestalten“/, `${kind}: not said where logo and footer are changed`);
   await p.setViewportSize(DESKTOP);
 }
 // Card E52C9CD7: under "Text ändern" the footer and the button of a page look as the reader gets them.
@@ -605,9 +653,9 @@ for (const kind of ['confirm', 'welcome', 'unsubscribe_link', 'already_subscribe
       const own = content.locator('.reader-button').last();
       await own.waitFor();
       assert.deepEqual(await look(own), await look(seen.locator(button)), `${kind}, ${tab}: the button differs from the reader's`);
-      const foot = root.getByTestId('frame-foot');
-      assert.deepEqual(await words(foot.locator('address')), await words(seen.locator('footer address')), `${kind}, ${tab}: the footer differs from the reader's`);
-      assert.deepEqual(await words(foot.locator('nav a').first()), await words(seen.locator('footer nav a').first()), `${kind}, ${tab}: the legal links differ from the reader's`);
+      const lines = root.locator('.reader-small');
+      assert.deepEqual(await words(lines.first()), await words(seen.locator('footer address')), `${kind}, ${tab}: the footer differs from the reader's`);
+      assert.deepEqual(await words(lines.last().locator('a').first()), await words(seen.locator('footer nav a').first()), `${kind}, ${tab}: the legal links differ from the reader's`);
     }
   }
   await seen.context().close();
@@ -623,52 +671,6 @@ for (const kind of ['confirm', 'welcome', 'unsubscribe_link', 'already_subscribe
   assert.ok(gap <= 40, `phone fullscreen: ${Math.round(gap)} px between the toolbar and the mail`);
   await p.getByRole('button', { name: 'Vollbild beenden' }).click();
   await p.setViewportSize(DESKTOP);
-}
-// The hint stands below the footer. Tapped while the footer ends below the edge of the screen, it must still be readable:
-// inside the window and not behind the bar at the bottom.
-for (const [kind, image] of [['page_confirmed', 'frame-hint-page-confirmed']]) {
-  for (const [device, viewport] of [['handy', PHONE], ['rechner', DESKTOP]]) {
-    await p.setViewportSize(viewport);
-    await p.goto(`${BASE}/admin/reader-mails/${confirmKey.replace(/confirm$/, kind)}`);
-    const foot = p.getByTestId('mail-canvas').getByTestId('frame-foot');
-    await foot.waitFor();
-    await foot.getByText('Beispielpraxis am Markt').waitFor();
-    const placed = () =>
-      foot.evaluate((el) => {
-        let box = el.parentElement;
-        while (box && !(box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
-        const before = el.getBoundingClientRect().bottom;
-        (box ?? document.scrollingElement).scrollBy({ top: before - (window.innerHeight + 20), behavior: 'instant' });
-        const { left, top, bottom } = el.getBoundingClientRect();
-        return { x: left + 40, y: top + 30, moved: Math.abs(before - bottom), bottom, height: window.innerHeight };
-      });
-    let at = await placed();
-    // Pictures and the preview may still move the page: click only once it has stood still for a moment.
-    for (let n = 0; n < 40; n++) {
-      await p.waitForTimeout(150);
-      at = await placed();
-      if (at.moved <= 2) break;
-    }
-    assert.ok(at.bottom > at.height, `${kind} ${device}: the footer does not end below the screen (${JSON.stringify(at)})`);
-    // Through the button, not raw coordinates: the click then waits until nothing moves the page any more.
-    await foot.getByRole('button', { name: 'Kontaktdaten: wo ändern?' }).click({ position: { x: 40, y: 30 } });
-    const hint = p.getByRole('status').filter({ hasText: 'Kontaktdaten, Impressum und Datenschutz ändern Sie unter' });
-    await hint.waitFor();
-    const readable = () =>
-      hint.evaluate((el) => {
-        const { left, top, right, bottom } = el.getBoundingClientRect();
-        const x = (left + right) / 2;
-        const free = [top + 3, (top + bottom) / 2, bottom - 3].every((y) => y > 0 && y < window.innerHeight && el.contains(document.elementFromPoint(x, y)));
-        return { free, top: Math.round(top), bottom: Math.round(bottom), height: window.innerHeight };
-      });
-    let seenHint = await readable();
-    for (let n = 0; n < 30 && !seenHint.free; n++) {
-      await p.waitForTimeout(100);
-      seenHint = await readable();
-    }
-    assert.ok(seenHint.free, `${kind} ${device}: the hint below the footer cannot be read after the tap (${JSON.stringify(seenHint)})`);
-    if (device === 'handy') await shoot(p, image, { sizes: [['handy', PHONE]] });
-  }
 }
 await p.goto(`${BASE}/admin/`);
 await h1(p, 'Übersicht');
@@ -706,6 +708,7 @@ const row = (name) => p.getByRole('listitem').filter({ has: p.getByText(name, { 
 for (const [section, names] of [
   ['Anmeldung', ['Bestätigungs-Mail', 'Willkommens-Mail']],
   ['Systemmails', ['Neuer Abmelde-Link']],
+  ['Mails ans Team', ['Einladung', 'Versandbericht']],
   ['Seiten', ['Anmeldeseite', 'Bitte bestätigen', 'Anmeldung bestätigt', 'Abgemeldet', 'Link abgelaufen']],
 ]) {
   const region = p.getByRole('region', { name: section, exact: true });
@@ -1016,7 +1019,8 @@ async function changePage(name, title, firstText, image) {
   await titleField.fill(title);
   // One width switch for editor and preview.
   assert.equal(await p.getByRole('button', { name: 'Handy', exact: true }).count(), 1, 'one width switch');
-  await p.getByTestId("mail-block").first().click();
+  // The first block is the logo: every line of a page is a block.
+  await p.getByTestId('mail-canvas').getByRole('button', { name: /^Text, Baustein/ }).first().click();
   await p.locator('#block-text').fill(firstText);
   await pageFrame().getByText(firstText).waitFor();
   await pageFrame().getByRole('heading', { name: title }).waitFor();
@@ -1124,6 +1128,55 @@ await nav(p, 'Mails an Leser');
 await row('Bestätigungs-Mail').getByText('Eigener Text').waitFor();
 await row('Bestätigungs-Mail').getByText(subject).waitFor();
 await row('Anmeldung bestätigt').getByText('Eigener Text').waitFor();
+
+// ---------------------------------------------------------------- mails to the team (card 7B2A7130)
+/** Opens such a mail, changes its heading and one more block, sends the test mail and publishes. */
+async function changeTeamMail(name, { heading, blockName, change, closing, subject: own, image }) {
+  await open(name);
+  await h1(p, name);
+  const canvas = p.getByTestId('mail-canvas');
+  const part = (label) => canvas.getByRole('button', { name: new RegExp(`^${label}, Baustein`) });
+  await shoot(p, `${image}-default`, { show: p.locator('h1').first() });
+  await subjectField.fill(own);
+  await part('Überschrift').click();
+  await p.locator('#block-heading').fill(heading);
+  await part(blockName).first().click();
+  await change();
+  await part('Kleine Zeile').last().click();
+  await p.locator('#block-small').fill(closing);
+  await canvas.getByText(closing).waitFor();
+  // A logo at the top, as in the mails to readers.
+  await part('Kleine Zeile').first().click();
+  await shoot(p, `${image}-editor`, { sizes: EVERY });
+  await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+  await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
+  assert.doesNotMatch(await p.locator('main').innerText(), /(^|[^-])\bLeser (bekommen|sehen)\b/, `${name}: speaks of readers`);
+  await publish.click();
+  await p.getByText(/bekommen Ihren eigenen Text/).waitFor();
+}
+{
+  const invitation = `Willkommen im Team ${run}`;
+  await changeTeamMail('Einladung', {
+    heading: 'Schön, dass Sie dabei sind', blockName: 'Knopf', closing: 'Praxis am Markt, Telefon 030 000000', subject: invitation, image: 'team-invitation',
+    change: () => p.getByLabel('Beschriftung', { exact: true }).fill('Jetzt Zugang einrichten'),
+  });
+  const { post } = await verwaltungsApi(p.context(), BASE);
+  const invited = `team-${run}@example.test`;
+  await post('users', { email: invited, name: 'Mia Muster', roles: ['Adresspflege'] });
+  const words = await mail(invited, invitation);
+  for (const part of ['Schön, dass Sie dabei sind', 'Jetzt Zugang einrichten', 'Telefon 030 000000']) assert.ok(words.includes(part), `the invitation lacks „${part}“: ${words}`);
+  assert.doesNotMatch(words, /Ihr Zugang ist angelegt|\{\{/);
+  await shootMail(invited, invitation, 'team-invitation-mail', { sizes: EVERY });
+
+  await changeTeamMail('Versandbericht', {
+    heading: 'Alles verschickt', blockName: 'Zahlen des Versands', closing: 'Automatisch verschickt, bitte nicht antworten.', subject: `Raus ist: {{campaign}} ${run}`, image: 'team-report',
+    change: () => p.getByLabel('Text vor der Zahl der gesendeten Mails').fill('Zugestellt'),
+  });
+  const report = await mail('chef@example.test', `[Test] Raus ist: Neues im Januar ${run}`);
+  for (const part of ['Alles verschickt', 'Zugestellt: 118 von 120', 'Nicht erreichbare Adressen', 'bitte nicht antworten']) assert.ok(report.includes(part), `the report lacks „${part}“: ${report}`);
+  await shootMail('chef@example.test', `[Test] Raus ist: Neues im Januar ${run}`, 'team-report-mail', { sizes: EVERY });
+  await nav(p, 'Mails an Leser');
+}
 
 // ---------------------------------------------------------------- back to default (a mail and a page)
 await open('Bestätigungs-Mail');
@@ -1365,7 +1418,7 @@ await p.getByText('Hier tragen sich Leser für den Newsletter ein.').waitFor();
 const blocks = p.getByTestId('mail-block');
 const formBlock = blocks.filter({ hasText: 'E-Mail-Adresse' }).filter({ hasText: 'Die Abmeldung ist jederzeit' });
 await p.getByTestId('mail-canvas').getByLabel('Titel der Seite', { exact: true }).fill(TITLE);
-await blocks.first().click();
+await p.getByTestId('mail-canvas').getByRole('button', { name: /^Text, Baustein/ }).first().click();
 await p.locator('#block-text').fill(INTRO);
 await formBlock.click();
 // The form can be moved, but not copied or deleted.
@@ -1598,7 +1651,7 @@ const bare = await newPage();
 await bare.route((url) => url.pathname.endsWith('/api/settings'), async (route) => {
   const response = await route.fetch();
   const json = await response.json();
-  await route.fulfill({ response, json: { ...json, absender: 'Newsletter', logo: null, signup: { ...json.signup, title: 'Newsletter' } } });
+  await route.fulfill({ response, json: { ...json, absender: 'Newsletter', logo: null, signup: { ...json.signup, title: 'Newsletter', whole: json.signup.whole && { ...json.signup.whole, top: { ...json.signup.whole.top, logo: null } } } } });
 });
 await bare.goto(`${BASE}/subscribe`);
 await h1(bare, 'Newsletter');

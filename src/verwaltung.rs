@@ -300,6 +300,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         )
         .route("/admin/api/campaigns/preview", post(versand_vorschau))
         .route("/admin/api/mail-blocks/render", post(mail_editor::render))
+        .route("/admin/api/mail-blocks/footer", get(mail_editor::footer))
         .route("/admin/api/mail-blocks/convert", post(mail_editor::convert))
         .route("/admin/api/ai-assist/status", get(ai_assist::status))
         .route("/admin/api/ai-assist", post(ai_assist::suggest))
@@ -1359,6 +1360,39 @@ fn link_betreff(sender: &str, art: LinkArt) -> String {
             format!("Zugang zur Newsletter-Verwaltung von {sender}")
         }
     }
+}
+
+/// The usual invitation, as it goes out while nobody changed it under "Mails an Leser".
+pub(crate) fn invitation_mail(
+    sender: &str,
+    accent: &str,
+    to: &str,
+    link: &str,
+) -> crate::mailer::Mail {
+    link_mail(sender, accent, to, link, LinkArt::Einladung)
+}
+
+/// The mail for a setup link of this customer: an invitation in its own words where somebody published some.
+pub(crate) async fn setup_mail(
+    st: &crate::store::Store,
+    sender: &str,
+    to: &str,
+    link: &str,
+    art: LinkArt,
+) -> crate::mailer::Mail {
+    use crate::signup_mails::{Kind, TeamValues, team};
+    if matches!(art, LinkArt::Einladung) {
+        let values = TeamValues::invitation(link, &stunden_text(benutzer::einladung_ttl()));
+        if let Some(mail) = team::own_mail(st, Kind::Invitation, None, sender, values, to).await {
+            return mail;
+        }
+    }
+    link_mail(sender, &accent_of(st).await, to, link, art)
+}
+
+/// Subject of that mail, for the prompt before sending.
+async fn setup_subject(st: &crate::store::Store, sender: &str, art: LinkArt) -> String {
+    setup_mail(st, sender, "", "", art).await.subject
 }
 
 pub(crate) fn link_mail(
@@ -3531,7 +3565,7 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         Err(e) => return store_fehler("Read blocks", e),
     };
     v["blocks"] = blocks
-        .and_then(|b| serde_json::from_str::<Value>(&b).ok())
+        .and_then(|b| crate::mail_blocks::opened_blocks(&b, &c.status))
         .unwrap_or(Value::Null);
     v["text_manual"] = json!(text_manual);
     let revision = versand::fingerprint(&c);
@@ -3761,7 +3795,44 @@ async fn preview_mail(
             Err(e) => return Err(store_fehler("Read media", e.into())),
         }
     }
-    let (basis, legal) = match st.customer().await {
+    let f = footer_parts(a, s, &c, saved).await?;
+    let mail = versand::vorschau_mail(&f.sender, f.newsletter.liste(), &f.view, &f.base, &f.legal);
+    Ok((mail, f.mail_server))
+}
+
+/// What the footer below a newsletter depends on.
+struct FooterParts {
+    sender: String,
+    newsletter: crate::abos::Newsletter,
+    /// The newsletter as its readers see it (`footer_view`).
+    view: versand::Campaign,
+    base: String,
+    legal: crate::mailer::Legal,
+    mail_server: Option<crate::mailserver::Mailserver>,
+}
+
+/// The lines of the footer below `c`, with the code instead of the personal link; for the editor.
+async fn newsletter_footer(
+    a: &App,
+    s: &Sitzung,
+    c: versand::Campaign,
+    saved: Option<u64>,
+) -> Result<crate::signup_mails::Footer, Response> {
+    let f = footer_parts(a, s, &c, saved).await?;
+    let mut footer =
+        crate::mailer::reader_footer(&f.sender, f.newsletter.liste(), &f.view, &f.base, "");
+    footer.link = crate::mail_blocks::UNSUBSCRIBE_CODE.into();
+    Ok(footer.lines(&f.legal))
+}
+
+async fn footer_parts(
+    a: &App,
+    s: &Sitzung,
+    c: &versand::Campaign,
+    saved: Option<u64>,
+) -> Result<FooterParts, Response> {
+    let st = a.o.store.fuer(s.mandant);
+    let (base, legal) = match st.customer().await {
         Ok(k) => (
             k.base_url(&a.o.versand.public_url),
             crate::mailer::Legal::of(&k),
@@ -3802,12 +3873,38 @@ async fn preview_mail(
             Err(e) => return Err(store_fehler("read newsletter", e)),
         },
     };
-    let view = match st.footer_view(&c).await {
+    let view = match st.footer_view(c).await {
         Ok(v) => v,
         Err(e) => return Err(store_fehler("Read recipient", e)),
     };
-    let mail = versand::vorschau_mail(&name, newsletter.liste(), &view, &basis, &legal);
-    Ok((mail, ms))
+    Ok(FooterParts {
+        sender: name,
+        newsletter,
+        view,
+        base,
+        legal,
+        mail_server: ms,
+    })
+}
+
+/// A draft that is not created yet, for its preview and its footer.
+fn new_draft(customer: u64, now: DateTime<Utc>) -> versand::Campaign {
+    versand::Campaign {
+        id: 0,
+        mandant_id: customer,
+        subject: String::new(),
+        body_text: String::new(),
+        body_html: None,
+        status: "draft".into(),
+        created_at: now.naive_utc(),
+        approved_at: None,
+        scheduled_at: None,
+        finished_at: None,
+        mailserver_id: None,
+        tag_id: None,
+        match_all: false,
+        tags: vec![],
+    }
 }
 
 /// Small preview in the draft list: the saved mail as its own document. It may load nothing at all, so no other
@@ -3867,22 +3964,7 @@ async fn versand_vorschau(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 Err(e) => return store_fehler("Read send", e),
             }
         }
-        None => versand::Campaign {
-            id: 0,
-            mandant_id: s.mandant,
-            subject: String::new(),
-            body_text: String::new(),
-            body_html: None,
-            status: "draft".into(),
-            created_at: jetzt.naive_utc(),
-            approved_at: None,
-            scheduled_at: None,
-            finished_at: None,
-            mailserver_id: None,
-            tag_id: None,
-            match_all: false,
-            tags: vec![],
-        },
+        None => new_draft(s.mandant, jetzt),
     };
     // In the draft the current, also unsaved state counts; afterwards only what is sent.
     if c.status == "draft" {
@@ -5084,7 +5166,9 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 button: "Einladen und E-Mail senden",
             }
         )),
-        benutzer::Einladung::Neu => Some(mail_prompt!(
+        benutzer::Einladung::Neu => {
+ let subject = setup_subject(&st, &ms.absender_name, LinkArt::Einladung).await;
+Some(mail_prompt!(
             a,
             s,
             h,
@@ -5094,13 +5178,13 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
                 kind: "Einladung",
                 content: "Ein Link, über den die Person Passwort oder Passkey einrichtet.".into(),
                 to: adresse.clone(),
-                subject: zugang_betreff(&ms.absender_name),
+                subject,
                 sender: MailPrompt::sender_of(&ms),
                 valid_for: Some(stunden_text(benutzer::einladung_ttl())),
                 note: None,
                 button: "Einladen und E-Mail senden",
             }
-        )),
+        ))}
     };
     match create().await {
         Ok((id, token)) => {
@@ -5112,8 +5196,7 @@ async fn benutzer_anlegen(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             let mail = match token {
                 Some(t) => {
                     let link = links::setup_link(&a.o.public_url, &t);
-                    let accent = accent_of(&st).await;
-                    link_mail(&ms.absender_name, &accent, &to, &link, LinkArt::Einladung)
+                    setup_mail(&st, &ms.absender_name, &to, &link, LinkArt::Einladung).await
                 }
                 // The account already exists: no new link, only the notice about the additional access.
                 None => zugang_mail(&ms.absender_name, &to, &a.o.public_url),
@@ -5191,33 +5274,36 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
         LinkArt::Einladung
     };
     let klick = match &person {
-        Some(p) => Some(mail_prompt!(
-            a,
-            s,
-            h,
-            "link",
-            id.to_string(),
-            MailPrompt {
-                kind: if reset {
-                    "Zugang zurücksetzen"
-                } else {
-                    "Einladung"
-                },
-                content: if reset {
-                    "Ein Link, mit dem die Person ein neues Passwort oder einen neuen Passkey einrichtet. Bis sie ihn \
+        Some(p) => {
+            let subject = setup_subject(&st, &ms.absender_name, kind).await;
+            Some(mail_prompt!(
+                a,
+                s,
+                h,
+                "link",
+                id.to_string(),
+                MailPrompt {
+                    kind: if reset {
+                        "Zugang zurücksetzen"
+                    } else {
+                        "Einladung"
+                    },
+                    content: if reset {
+                        "Ein Link, mit dem die Person ein neues Passwort oder einen neuen Passkey einrichtet. Bis sie ihn \
                      benutzt, gilt der alte Zugang."
                         .into()
-                } else {
-                    "Ein Link, über den die Person Passwort oder Passkey einrichtet.".into()
-                },
-                to: p.email.clone(),
-                subject: link_betreff(&ms.absender_name, kind),
-                sender: MailPrompt::sender_of(&ms),
-                valid_for: Some(stunden_text(benutzer::einladung_ttl())),
-                note: None,
-                button: "Link schicken",
-            }
-        )),
+                    } else {
+                        "Ein Link, über den die Person Passwort oder Passkey einrichtet.".into()
+                    },
+                    to: p.email.clone(),
+                    subject,
+                    sender: MailPrompt::sender_of(&ms),
+                    valid_for: Some(stunden_text(benutzer::einladung_ttl())),
+                    note: None,
+                    button: "Link schicken",
+                }
+            ))
+        }
         None => None,
     };
     if !a.allow_mails(
@@ -5234,8 +5320,7 @@ async fn benutzer_link(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Respo
     match benutzer::link_neu(&st, id, Some(s.benutzer.id), "web", now).await {
         Ok((u, token)) => {
             let link = links::setup_link(&a.o.public_url, &token);
-            let accent = accent_of(&st).await;
-            let mail = link_mail(&ms.absender_name, &accent, &u.email, &link, kind);
+            let mail = setup_mail(&st, &ms.absender_name, &u.email, &link, kind).await;
             // A click that could not send stays repeatable.
             if !send_now(&a, "Einrichtungslink", &ms, mail).await {
                 return fehler(

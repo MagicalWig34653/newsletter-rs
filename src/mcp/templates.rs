@@ -2,6 +2,7 @@
 
 use super::assign::message;
 use super::{Ergebnis, Server, nummer, text};
+use crate::mail_blocks::opened_blocks;
 use crate::mail_templates::Template;
 use crate::permissions::Scope;
 use crate::store::StoreError;
@@ -46,7 +47,7 @@ impl Server {
                 "betreff": c.subject,
                 "text": c.body_text,
                 "html": c.body_html,
-                "blocks": blocks.and_then(|b| serde_json::from_str::<Value>(&b).ok()),
+                "blocks": blocks.and_then(|b| opened_blocks(&b, &c.status)),
                 "places": places,
                 "text_manual": text_manual,
                 "status": c.status,
