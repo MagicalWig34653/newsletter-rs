@@ -42,20 +42,8 @@ async fn tag(app: &App, w: &Verwalter, name: &str) -> u64 {
 /// A released send with its state and day, set directly: the states of a send are not the subject here.
 async fn send(app: &App, subject: &str, status: &str, day: &str, tag: Option<u64>) -> u64 {
     let id: u64 = app.newsletter(subject).parse().unwrap();
-    sqlx::query(
-        "UPDATE campaigns SET status = ?, approved_at = ?, finished_at = IF(? = 'done', ?, NULL), tag_id = ? \
-         WHERE id = ?",
-    )
-    .bind(status)
-    .bind(format!("{day} 10:00:00"))
-    .bind(status)
-    .bind(format!("{day} 11:00:00"))
-    .bind(tag)
-    .bind(id)
-    .execute(app.store.pool())
-    .await
-    .unwrap();
-    // Without an open delivery the send worker would finish a paused send.
+    // Without an open delivery the send worker would finish a paused send, so the delivery comes first,
+    // while the worker still ignores the send as a draft.
     if status != "done" {
         let email = format!("open-{id}@example.test");
         app.kontakt(&email, "subscribed").await;
@@ -69,6 +57,19 @@ async fn send(app: &App, subject: &str, status: &str, day: &str, tag: Option<u64
         .await
         .unwrap();
     }
+    sqlx::query(
+        "UPDATE campaigns SET status = ?, approved_at = ?, finished_at = IF(? = 'done', ?, NULL), tag_id = ? \
+         WHERE id = ?",
+    )
+    .bind(status)
+    .bind(format!("{day} 10:00:00"))
+    .bind(status)
+    .bind(format!("{day} 11:00:00"))
+    .bind(tag)
+    .bind(id)
+    .execute(app.store.pool())
+    .await
+    .unwrap();
     if let Some(tag) = tag {
         sqlx::query("INSERT INTO campaign_tags (campaign_id, tag_id, bucket) VALUES (?, ?, 'any')")
             .bind(id)

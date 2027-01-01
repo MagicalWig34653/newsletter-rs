@@ -5,6 +5,18 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Behoben
+- Ist ein Entwurf nicht gespeichert, steht darin nicht mehr „Bitte später noch einmal versuchen“ direkt vor dem Satz,
+  dass das Speichern von selbst erneut versucht wird.
+
+## [1.3.0] – 2026-12-31
+
+### Verbessert: „Domains & Website“ und Felder der Verwaltung
+- Die Ränder von Eingabe- und Auswahlfeldern sind in der ganzen Verwaltung deutlicher zu sehen.
+- Auf „Domains & Website“ gibt es nur noch einen hervorgehobenen Knopf, „Domain hinzufügen“.
+- „CNAME“ und „Reverse-Proxy“ sind erklärt; statt „Namensdienst“ steht da, was nicht geklappt hat.
+- Vor dem ersten Absender steht bei der Unterschrift „folgt später“ statt „nicht bestätigt“.
+
 ### Alle Mails an Leser ganz änderbar
 - Auch „Willkommens-Mail“, „Neuer Abmelde-Link“ und „Schon angemeldet“ lassen sich jetzt wie die Bestätigungs-Mail
   ganz bearbeiten: Logo, Fußzeilen und jede feste Zeile. Unveränderte Mails gehen genau wie vorher raus.
@@ -85,6 +97,15 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   die Seite einmal, und wer bleibt, behält Entwurf, Eingabe und Newsletter.
 - „Mails an Leser“ am Rechner: Beim Rollen der Seite verdeckt die Werkzeugleiste die Einstellungen eines Bausteins nicht
   mehr.
+
+### Verbessert: Seiten der Verwaltung auf Handy, Tablet und Rechner
+- Jede Seite hat nur noch einen hervorgehobenen Knopf.
+- In den Dialogen der Formulare bleiben die Knöpfe sichtbar; am Handy steht „Löschen“ abgesetzt.
+- „Versände vergleichen“ zeigt jeden Versand einmal, mit ganzem Namen, auch am Handy.
+- „Aussehen der Verwaltung“ sagt, wenn es nicht laden kann, und bietet „Erneut versuchen“ statt eines leeren Formulars.
+- Textlinks lassen sich mit dem Finger leichter treffen; die Anmeldeseite hat keine winzige Schrift mehr.
+- Lädt eine Detailseite nicht, bleibt ihre Überschrift stehen. Eine leere Empfängerliste nennt den nächsten Schritt.
+- Ohne Entwürfe steht der Hinweis auf „Versände“ nur noch einmal da.
 
 ## [1.2.0] – 2026-12-30
 

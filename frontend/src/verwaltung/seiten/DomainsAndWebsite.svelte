@@ -60,7 +60,7 @@
 
 {#snippet cards(address: LinkAddress)}
   <div class="grid gap-4">
-    <LinkAddressCard value={address} editable saved={load} />
+    <LinkAddressCard value={address} editable saved={load} secondary={domainRight} />
     <section class="grid gap-3 rounded-xl border p-4" aria-labelledby="website">
       <div>
         <h2 id="website" class="text-base">Anmeldung über die eigene Website</h2>

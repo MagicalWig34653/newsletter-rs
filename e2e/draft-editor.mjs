@@ -439,6 +439,7 @@ const alert = p.getByRole('alert').filter({ hasText: 'noch nicht gespeichert' })
 await alert.waitFor();
 await state.filter({ hasText: 'Nicht gespeichert' }).waitFor();
 assert.match(await alert.innerText(), /Verbindung/);
+assert.doesNotMatch(await alert.innerText(), /später noch einmal/, 'the draft contradicts its own retry');
 assert.ok(await testButton.isDisabled(), 'test mail of an unsaved draft is offered');
 await image('entwurf-nicht-gespeichert');
 await context.setOffline(false);

@@ -18,7 +18,8 @@
     website_key: boolean;
   };
 
-  let { value, editable, saved }: { value: LinkAddress; editable: boolean; saved: () => Promise<void> } = $props();
+  /** `secondary`: the page has its main button already ("Domain hinzufügen"). */
+  let { value, editable, saved, secondary = false }: { value: LinkAddress; editable: boolean; saved: () => Promise<void>; secondary?: boolean } = $props();
 
   // svelte-ignore state_referenced_locally
   let mode = $state<'system' | 'subdomain' | 'website'>(value.mode);
@@ -116,8 +117,8 @@
           <Input id="link-host" bind:value={host} oninput={reset} aria-invalid={errorFor('link_host') ? 'true' : undefined} aria-describedby={errorFor('link_host') ? 'link-host-hinweis link-host-fehler' : 'link-host-hinweis'} placeholder="news.ihre-praxis.de" autocomplete="off" spellcheck={false} />
         </Feld>
         <ol class="m-0 grid list-decimal gap-2 pl-5 text-sm">
-          <li>Beim Anbieter Ihrer Domain einen DNS-Eintrag anlegen: <strong>{(!errorFor('link_host') && host.trim()) || 'news.ihre-praxis.de'}</strong> als CNAME (Verweis auf eine andere Adresse) auf <strong>{value.system_host}</strong>.</li>
-          <li>Der Betreiber des Servers trägt die Adresse im Reverse-Proxy (dem Eingang des Servers) ein, mit Zertifikat.</li>
+          <li>Beim Anbieter Ihrer Domain einen DNS-Eintrag anlegen, der <strong>{(!errorFor('link_host') && host.trim()) || 'news.ihre-praxis.de'}</strong> auf <strong>{value.system_host}</strong> zeigen lässt. Diese Art heißt dort „CNAME“.</li>
+          <li>Wer den Server betreut, schaltet die Adresse dort frei und richtet die sichere Verbindung (https) ein. Fachwörter dafür: Reverse-Proxy und Zertifikat.</li>
           <li>Hier „Prüfen und speichern“ drücken. Erst nach bestandener Prüfung verwenden neue Mails die Adresse.</li>
         </ol>
       {/if}
@@ -149,7 +150,7 @@
         </Feld>
       {/if}
       {#if message}<Meldung art={message.art === 'error' ? 'fehler' : 'ok'}>{message.text}</Meldung>{/if}
-      <div><Button type="submit" disabled={running}>{running ? 'Wird geprüft …' : mode === 'system' ? 'Übernehmen' : 'Prüfen und speichern'}</Button></div>
+      <div><Button type="submit" variant={secondary ? 'outline' : 'default'} disabled={running}>{running ? 'Wird geprüft …' : mode === 'system' ? 'Übernehmen' : 'Prüfen und speichern'}</Button></div>
     </form>
     {#if value.earlier_hosts.length}
       <div class="grid gap-2 text-sm">

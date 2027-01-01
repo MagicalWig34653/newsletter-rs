@@ -4264,6 +4264,7 @@ visible scrollbar.
 - **`latest` only after a full run:** it is no longer set by the image build alone. `test_level.py latest` runs after
   the build (`image.yml`) and after the full run (`ci.yml`); the later one finds both. It never moves to an older
   commit. **Consequence:** after a small change `latest` follows with the nightly run.
+- Abweichung IMAGE-TAGS: Lino 26.12. (card DCDF05FC): `latest` only after a green full run of the commit, so that it never points to an untested image; `:sha-<short>` still comes with every push.
 - **Every commit of `main` gets its own run** (concurrency group per commit); otherwise the next push drops a
   waiting full run and the tested state is lost.
 - **Pull requests of the project page** are tested by the job `site` in `ci.yml`, no longer by `pages.yml`.
@@ -5102,10 +5103,43 @@ there. Texts stored for them earlier stay in the database, unused as before.
 that is never sent is a dead path; choosing a version by subscription would leave the other one unsent for every reader
 of both.
 
+## 2026-12-30 – „Domains & Website“: field edge, one main button, plain words (card D811DF18)
+
+- **Field edge for the whole administration:** `--field-line` is 3:1 or more against the surfaces in light and dark
+  (WCAG 1.4.11); it was 1.77:1 in light. **Reason:** one token for all fields; a darker edge in this one dialog would
+  give the same field two looks. The underline of a quiet link and the line at the end of the menu keep the old value
+  (`--quiet-line`): nothing has to be found by them.
+- **One main button:** „Domain hinzufügen“ stays; the button of „Adresse in E-Mails“ is a secondary one as long as the
+  person sees „Domain hinzufügen“. Who only has `kunde.verwalten` still gets it as the main button.
+- **Technical words:** what has to be chosen or passed on keeps its name, explained beside it („CNAME“,
+  „Reverse-Proxy“); „Namensdienst“ is gone, the sentence says what did not work.
+- **No key yet is its own state in words:** an entry with `needs_sender` reads „folgt später“, a card that waits for
+  nothing else „wartet auf Absender“, also for the assistant. **Reason:** „nicht bestätigt“ suggested an entry that
+  could be checked. The stored states stay the same.
+
+## 2026-12-31 – Release 1.3.0 without PR 476 (card 2B0EF4CC)
+
+- **Decision:** 1.3.0 is main as of 09:36 plus the four fixes of card D811DF18. PR 476 (card 7B2A7130) is not in it
+  and goes into the next release; the tag is on a commit that main contains through the release PR, not on its head.
+  **Reason:** the order takes PR 476 only if it was merged or green at the start. It was merged at 09:48, after the
+  click-through of 1.3.0 had started, and a report is only valid for exactly its `frontend/` and `src/`.
+
+## 2026-12-31 – Release 1.3.0 includes PR 476 after all (card 2B0EF4CC)
+
+- **Decision:** replaces "Release 1.3.0 without PR 476" above. 1.3.0 is main with PR 476 (card 7B2A7130) and
+  PR 477 (card D811DF18). The click-through runs again on this state (branch `ui-check/v1.3.0-rc2`).
+- **Reason:** the order for finishing the release (31.12.) says PR 476 is merged and belongs to 1.3.0; main contains it,
+  so a tag on a main commit cannot leave it out.
+
+## 2026-12-31 – The unsaved draft does not ask to retry later (card 484823D1)
+
+- **Decision:** the editor drops „Bitte später noch einmal versuchen“ from the reason at its source, for its own
+  warning and for the note on other pages. **Reason:** both say in the next sentence that saving is retried
+  automatically. No new save handling: card 484823D1 itself shipped with PR 447 (1.2.0).
+
 ## 2026-12-31 – CI artifacts: three days, on green runs only as review evidence (order f-793fa8b7)
 
 - **Decision:** every artifact is kept for at most three days. Pictures and reports somebody reviews are called
   `review-pictures…` or `test-report…` and also come from green runs; screenshots of the project page only from red ones.
   The click-through report is now `test-report-ui-check`. **Reason:** the Actions storage was full.
 - **Decision:** an upload no later job downloads never turns a run red (`continue-on-error`).
-- Abweichung IMAGE-TAGS: `latest` only follows after a green full run of the commit (decision of 26.12., three test levels).
