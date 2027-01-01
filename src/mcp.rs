@@ -190,6 +190,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "people"
         | "person"
         | "newsletter_settings"
+        | "deletion_periods"
         | "admin_appearance"
         | "signup_protection"
         | "signup_protection_rejections"
@@ -282,6 +283,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "template_delete"
         | "draft_create_from_template"
         | "contact_delete"
+        | "deletion_periods_save"
         | "contact_resubscribe"
         | "contact_add"
         | "contact_change_address"
@@ -360,7 +362,9 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         "contact_add" => Some("kontakte.anlegen"),
         // Not a tool of its own: `tag_setzen` when it only unsubscribes, see `right_name`.
         "contact_unsubscribe" => Some("kontakte.abmelden"),
-        "contact_delete" => Some("kontakte.loeschen"),
+        "contact_delete" | "deletion_periods" | "deletion_periods_save" => {
+            Some("kontakte.loeschen")
+        }
         "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
         t if t.starts_with("signup_mail") => Some("newsletter.verwalten"),
@@ -439,6 +443,7 @@ mod audit;
 mod contacts;
 mod convert;
 mod customers;
+mod deletion_periods;
 mod domains;
 mod form_templates;
 mod groups;
@@ -984,6 +989,8 @@ impl Server {
             "contact" => s.contact(args, &u).await,
             "contact_note_save" => s.contact_note_save(args, &z, user).await,
             "contact_delete" => s.contact_delete(args, &u, user).await,
+            "deletion_periods" => s.deletion_periods(args, &u).await,
+            "deletion_periods_save" => s.deletion_periods_save(args, &u, user).await,
             "contact_resubscribe" => s.contact_resubscribe(args, &z, user).await,
             "contact_add" => s.contact_add(args, &u, &z, user).await,
             "contact_change_address" => s.contact_change_address(args, &u, &z, user).await,
@@ -2490,6 +2497,7 @@ fn werkzeuge() -> Value {
         l.push(overview_layout::tool());
         l.extend(contacts::note_tools());
         l.push(contacts::delete_tool());
+        l.extend(deletion_periods::tools());
         l.push(contacts::resubscribe_tool());
         l.extend(contacts::address_tools());
         l.push(audit::tool());

@@ -100,7 +100,7 @@ await logoPage.context().close();
 // ---------------------------------------------------------------- Categories on the left, only the chosen one right
 await p.goto(`${BASE}/admin/settings`);
 await h1('Einstellungen');
-for (const name of ['Branding', 'Anmeldung', 'Versand', 'Kontakt und Rechtliches', 'Zuweisen', 'Aussehen der Verwaltung']) await category(name).waitFor();
+for (const name of ['Branding', 'Anmeldung', 'Versand', 'Kontakt und Rechtliches', 'Löschfristen', 'Zuweisen', 'Aussehen der Verwaltung']) await category(name).waitFor();
 await heading('Branding').waitFor();
 assert.equal(await p.getByLabel('Thema').count(), 0, 'signup fields shown under branding');
 await category('Branding').click();
@@ -444,6 +444,52 @@ await images('known-mail-off', 'Derselbe Schalter ausgeschaltet: Der Hilfetext s
 await knownSwitch().click();
 await button('Speichern').click();
 await saved().waitFor();
+
+// ---------------------------------------------------------------- Deletion periods (card 934BA115)
+const people = (prefix, n, columns, values) =>
+  sql(`INSERT INTO contacts (email, source, signup_at, unsubscribe_token, ${columns}) VALUES ${Array.from({ length: n }, (_, i) => `('${prefix}${i + 1}@example.test', 'website', '2016-02-01', UUID(), ${values})`).join(', ')}`);
+people('abgemeldet', 4, 'status, confirmed_at, unsubscribed_at', `'unsubscribed', '2016-02-01', '2016-05-01'`);
+people('offen', 3, 'status, confirm_expires_at, created_at', `'pending', NOW() - INTERVAL 60 DAY, NOW() - INTERVAL 70 DAY`);
+people('bleibt', 2, 'status, confirmed_at', `'subscribed', '2016-02-01'`);
+const everybody = () => sql(`SELECT COUNT(*) FROM contacts`);
+const before = everybody();
+const due = () => p.getByTestId('deletion-due');
+const deletionState = () => p.getByTestId('deletion-state');
+await p.goto(`${BASE}/admin/settings`);
+await search.fill('automatisch löschen');
+await p.getByRole('link', { name: /Löschfristen/ }).first().click();
+await p.waitForURL('**/admin/settings/deletion*');
+await deletionState().getByText('Ausgeschaltet').waitFor();
+assert.match(await due().innerText(), /Nie bestätigt\s*3\s*Abgemeldet\s*4/, 'the page says how many go before anything is switched on');
+await images('deletion-off', 'Neu: Löschfristen. Nach dem Update ist nichts eingeschaltet; die Seite nennt vorher, wie viele Adressen betroffen wären.', p, due());
+await p.getByLabel('Abgemeldete löschen').selectOption({ label: 'nach 10 Jahren' });
+const tenYears = new Date().getFullYear() - 2016 > 10 ? 4 : 0;
+await due().getByText(String(tenYears), { exact: true }).waitFor();
+await p.getByLabel('Abgemeldete löschen').selectOption({ label: 'nach 3 Jahren' });
+await due().getByText('4', { exact: true }).waitFor();
+await button('Einschalten').click();
+const yes = p.getByTestId('confirm');
+await yes.getByText('7 Adressen').waitFor();
+await images('deletion-question', 'Vor dem Einschalten: Die Frage nennt die Zahl der Adressen und wann frühestens gelöscht wird.', p, yes);
+await button('Abbrechen', yes).click();
+await deletionState().getByText('Ausgeschaltet').waitFor();
+// One more is due by now than the page says: nothing is switched on, the new number is shown.
+people('spaeter', 1, 'status, confirmed_at, unsubscribed_at', `'unsubscribed', '2016-02-01', '2016-05-01'`);
+await button('Einschalten').click();
+await button('Einschalten', yes).click();
+await p.getByText(/Inzwischen sind mehr Adressen betroffen/).waitFor();
+await due().getByText('5', { exact: true }).waitFor();
+await images('deletion-more', 'Sind inzwischen mehr Adressen betroffen, wird nichts eingeschaltet, sondern die neue Zahl gezeigt.', p, p.getByText(/Inzwischen sind mehr Adressen betroffen/));
+await button('Einschalten').click();
+await yes.getByText('8 Adressen').waitFor();
+await button('Einschalten', yes).click();
+await deletionState().getByText('Eingeschaltet').waitFor();
+await p.getByText(/Die ersten Adressen gehen frühestens am/).waitFor();
+assert.equal(everybody(), String(Number(before) + 1), 'nothing is deleted on the spot');
+await images('deletion-on', 'Eingeschaltet: wer es wann war und ab wann gelöscht wird. Ausschalten geht jederzeit.', p, deletionState());
+await button('Ausschalten').click();
+await deletionState().getByText('Ausgeschaltet').waitFor();
+sql(`DELETE FROM contacts WHERE signup_at = '2016-02-01'`);
 
 // ---------------------------------------------------------------- Domains & Website (card 5F17216F)
 const menuEntry = () => p.getByRole('link', { name: 'Domains & Website', exact: true });

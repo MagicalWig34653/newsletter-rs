@@ -5,6 +5,26 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Neu: Löschfristen
+- Unter „Einstellungen“ gibt es „Löschfristen“: Nie bestätigte Adressen werden spätestens 30 Tage nach Ablauf des Links
+  gelöscht, abgemeldete am Ende des Jahres, das Sie wählen (Vorschlag: das dritte nach der Abmeldung).
+- Nach dem Update ist das ausgeschaltet, und es wird nichts gelöscht. Die Seite nennt vorher, wie viele Adressen
+  betroffen sind; nach dem Einschalten vergehen mindestens 24 Stunden. Assistenten haben dafür `deletion_periods` und
+  `deletion_periods_save`.
+- Solange es eingeschaltet ist, nennt die Bestätigungs-Mail die Frist. In eigenen Texten steht dafür der Platzhalter
+  „Löschhinweis“ bereit.
+
+### Abmelden, Löschen und Wiederanmelden
+- Mails an einen Tag haben unten zwei Links: nur diesen Tag beenden oder vom Newsletter abmelden. Der Abmelde-Knopf des
+  Mail-Programms beendet beides.
+- Beim endgültigen Löschen verschwindet die Adresse auch aus Protokoll und Zustellnotizen. Das Protokoll nennt
+  Empfänger nur noch mit ihrer Nummer, auch in älteren Einträgen.
+- „Wieder anmelden“ geht für einzeln markierte Personen und mit der Bestätigung, dass sie darum gebeten haben; das
+  Protokoll hält sie fest. Im Assistenten gilt dasselbe, mit höchstens 20 Adressen je Aufruf.
+- Zur Einwilligung stehen beim Empfänger jetzt auch der Wortlaut bei mehreren Newslettern und die verschickte
+  Bestätigungs-Mail. Die PHP-Bibliothek kann den Wortlaut der eigenen Website mitgeben (`consentText`); ältere Aufrufe
+  gelten weiter.
+
 ### Personen im Assistenten auch für einen einzelnen Newsletter
 - Wer bei einem Newsletter „Personen verwalten“ darf, kann das jetzt auch im Assistenten: die Personen dieses
   Newsletters ansehen, anlegen, sperren, entsperren, einladen, abmelden, Rollen ändern und entfernen. Es gelten

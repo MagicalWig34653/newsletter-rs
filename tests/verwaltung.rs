@@ -734,6 +734,8 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/website-files", 0, "einstellungen.lesen", leer.clone(), OK),
         ("GET", "/admin/api/link-address", 0, "kontakte.lesen", leer.clone(), OK),
         ("POST", "/admin/api/settings", 0, "kunde.verwalten", leer.clone(), OK),
+        ("GET", "/admin/api/deletion-periods", 0, "kontakte.loeschen", leer.clone(), OK),
+        ("POST", "/admin/api/deletion-periods", 0, "kontakte.loeschen", json!({"years": 3, "seen": 0}), OK),
         ("GET", "/admin/api/link-address/manage", 0, "kunde.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/link-address", 0, "kunde.verwalten", json!({"mode": "system"}), OK),
         ("POST", "/admin/api/link-address/key", 0, "kunde.verwalten", json!({"replace": true}), OK),
@@ -929,6 +931,82 @@ async fn jede_route_genau_ein_recht() {
             "{route}: Test {test} fehlt"
         );
     }
+}
+
+/// Card 934BA115: before anything is deleted by itself, the page says how many addresses go; nobody agrees to more than
+/// they have seen.
+#[tokio::test]
+async fn deletion_periods_say_how_many_go_before_they_are_switched_on() {
+    let e = env().await;
+    e.verwalter().await;
+    let (_, who) = e.mit_rechten("Periods", &["kontakte.loeschen"]).await;
+    let uri = "/admin/api/deletion-periods";
+    let left = async |email: &str| {
+        sqlx::query(
+            "INSERT INTO contacts (mandant_id, email, status, source, signup_at, confirmed_at, unsubscribed_at, \
+             unsubscribe_token) VALUES (1, ?, 'unsubscribed', 'website', '2015-01-01', '2015-01-01', '2016-01-01', UUID())",
+        )
+        .bind(email)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    };
+    left("one@example.test").await;
+    let v = e.get(Some(&who), uri).await.json();
+    assert_eq!(v["periods"], Value::Null, "{v}");
+    assert_eq!(v["suggested_years"], 3, "{v}");
+    assert_eq!(
+        v["due"],
+        json!({"unconfirmed": 0, "unsubscribed": 1}),
+        "{v}"
+    );
+    let v = e.get(Some(&who), &format!("{uri}?years=10")).await.json();
+    assert_eq!(v["due"]["unsubscribed"], 0, "{v}");
+    for bad in [
+        json!({"years": 3}),
+        json!({"years": 0, "seen": 9}),
+        json!({"years": 11, "seen": 9}),
+    ] {
+        let r = e.post(Some(&who), uri, bad.clone()).await;
+        assert_eq!(
+            r.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad}: {}",
+            r.body
+        );
+    }
+    // One more came in since the page was opened.
+    left("two@example.test").await;
+    let since = letzte_zeile(&e).await;
+    let r = e
+        .post(Some(&who), uri, json!({"years": 3, "seen": 1}))
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(r.json()["due"]["unsubscribed"], 2, "{}", r.body);
+    assert!(zeilen_seit(&e, since).await.is_empty());
+    let r = e
+        .post(Some(&who), uri, json!({"years": 3, "seen": 2}))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let v = e.get(Some(&who), uri).await.json();
+    assert_eq!(v["periods"]["years"], 3, "{v}");
+    assert_eq!(v["periods"]["set_by"], "Periods", "{v}");
+    let rows = zeilen_seit(&e, since).await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(
+        rows[0].1.contains("0 nie bestätigt, 2 abgemeldet"),
+        "{rows:?}"
+    );
+    let r = e.post(Some(&who), uri, json!({"years": null})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(e.get(Some(&who), uri).await.json()["periods"], Value::Null);
+    // Long after signing in the change asks for the passkey again.
+    *e.now.lock().unwrap() += chrono::Duration::minutes(30);
+    let r = e
+        .post(Some(&who), uri, json!({"years": 3, "seen": 2}))
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    assert_eq!(r.json()["fehler"], "bestaetigung", "{}", r.body);
 }
 
 #[tokio::test]

@@ -157,15 +157,22 @@ struct Target {
     versions: Vec<Version>,
     /// All newsletters by name, for "Neuer Abmelde-Link" when there are several; otherwise empty.
     several: Vec<String>,
+    /// What the confirmation mail says about the deletion period; empty where it is off.
+    deletion_note: String,
 }
 
 impl Target {
     fn default(&self) -> Template {
-        default_template(
+        let t = default_template(
             self.kind,
             self.newsletter.liste().is_some(),
             !self.topic.trim().is_empty(),
-        )
+        );
+        if self.deletion_note.is_empty() {
+            t
+        } else {
+            super::with_deletion_note(t)
+        }
     }
 
     fn current(&self) -> Template {
@@ -245,6 +252,7 @@ impl Target {
             ..footer
         };
         let mut values = values;
+        values.deletion_note = self.deletion_note.clone();
         // Preview and test mail show the mail of a reader of all newsletters.
         if let Some((_, link)) = values.unsubscribe_links.first().cloned()
             && !self.several.is_empty()
@@ -437,7 +445,12 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
         .flatten()
         .collect();
     let images = ctx.store.block_logos(&customer, &blocks).await;
+    let deletion_note = match crate::retention::periods(ctx.store).await? {
+        Some(_) if kind == Kind::Confirm => crate::retention::note(),
+        _ => String::new(),
+    };
     Ok(Target {
+        deletion_note,
         kind,
         customer,
         newsletter,

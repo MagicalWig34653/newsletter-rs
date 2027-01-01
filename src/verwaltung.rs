@@ -386,6 +386,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(einstellungen).post(einstellungen_speichern),
         )
         .route(
+            "/admin/api/deletion-periods",
+            get(deletion_periods::read).post(deletion_periods::save),
+        )
+        .route(
             "/admin/api/settings/preview",
             post(signup_mails::branding_preview),
         )
@@ -908,6 +912,7 @@ mod assignments;
 mod contact_delete;
 mod contact_groups;
 mod customers;
+mod deletion_periods;
 mod domains;
 mod form_templates;
 mod link_address;

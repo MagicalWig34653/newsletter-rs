@@ -176,7 +176,7 @@ async fn addresses_of(c: &mut MySqlConnection, contact: u64) -> Result<Vec<Strin
 
 /// Removes one recipient with every personal trace. The caller has checked who may do this and that no mail to them is
 /// on its way right now.
-async fn wipe_contact(
+pub(crate) async fn wipe_contact(
     tx: &mut MySqlConnection,
     customer: u64,
     contact: u64,
@@ -210,21 +210,30 @@ async fn wipe_contact(
     )
     .await?;
     for address in addresses {
-        // The rows of an address that never became a contact (no cascade reaches them).
-        for sql in [
-            "DELETE FROM tag_anmeldungen WHERE mandant_id = ? AND email_norm = ?",
-            "DELETE FROM contact_entries WHERE mandant_id = ? AND email_norm = ?",
-        ] {
-            sqlx::query(sql)
-                .bind(customer)
-                .bind(&address)
-                .execute(&mut *tx)
-                .await?;
-        }
+        wipe_loose_address(tx, customer, &address).await?;
     }
     // Takes subscriptions, tags, groups, history, proofs and waiting mails with it (cascade).
     // nl-frei: the recipient passed the scope of `kontakte.loeschen`
     each(tx, &["DELETE FROM contacts WHERE id = ?"], contact).await
+}
+
+/// Removes the rows of an address that never became a contact (no cascade reaches them).
+pub(crate) async fn wipe_loose_address(
+    tx: &mut MySqlConnection,
+    customer: u64,
+    address: &str,
+) -> Result<(), StoreError> {
+    for sql in [
+        "DELETE FROM tag_anmeldungen WHERE mandant_id = ? AND email_norm = ?",
+        "DELETE FROM contact_entries WHERE mandant_id = ? AND email_norm = ?",
+    ] {
+        sqlx::query(sql)
+            .bind(customer)
+            .bind(address)
+            .execute(&mut *tx)
+            .await?;
+    }
+    Ok(())
 }
 
 /// Deletes recipients of the store's customer with every personal trace: the contact with subscriptions, tags,

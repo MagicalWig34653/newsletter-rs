@@ -3078,6 +3078,16 @@ pub fn spawn(
                 if let Err(e) = store.purge_previous_media(jetzt).await {
                     tracing::error!("dropping previous media versions: {e}");
                 }
+                // Only newsletters that switched their deletion periods on.
+                match crate::retention::run(&store, jetzt).await {
+                    Ok(d) if d.total() > 0 => tracing::info!(
+                        "Deletion periods: {} unconfirmed and {} unsubscribed addresses deleted",
+                        d.unconfirmed,
+                        d.unsubscribed
+                    ),
+                    Ok(_) => {}
+                    Err(e) => tracing::error!("Deletion periods: {e}"),
+                }
             }
             if jetzt - protokoll_bereinigt >= chrono::Duration::days(1) {
                 protokoll_bereinigt = jetzt;
