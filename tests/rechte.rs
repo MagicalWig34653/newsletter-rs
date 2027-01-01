@@ -2803,6 +2803,22 @@ async fn assistant_manages_people_of_the_own_newsletter_only() {
         let (f, t) = werkzeug(&e, &manager, tool, args.clone()).await;
         assert!(f, "{tool} {args}: {t}");
     }
+    // Nobody takes somebody of another newsletter over by creating them here.
+    let (f, t) = werkzeug(
+        &e,
+        &manager,
+        "person_create",
+        json!({"email": "foreign@example.test", "name": "Neu", "roles": ["Leser"], "send_invitation": false}),
+    )
+    .await;
+    assert!(f, "{t}");
+    let theirs: Vec<u64> =
+        sqlx::query_scalar("SELECT newsletter_id FROM newsletter_members WHERE user_id = ?")
+            .bind(foreign)
+            .fetch_all(e.st.pool())
+            .await
+            .unwrap();
+    assert_eq!(theirs, [n2]);
     assert!(!state(own.id).await.3);
     assert!(!state(chief.id).await.2 && state(chief.id).await.3);
     assert!(!state(both.id).await.2);
