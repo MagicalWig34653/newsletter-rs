@@ -232,7 +232,7 @@
       </div>
     {:else}
       <form class="flex flex-col gap-4" onsubmit={(e) => { e.preventDefault(); if (canAsk) void ask(); }} novalidate>
-        <div class="flex flex-wrap gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Was soll Claude tun?">
+        <div class="flex w-fit max-w-full flex-wrap gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Was soll Claude tun?">
           {#each Object.entries(labels) as [id, label] (id)}
             <button type="button" class={tabClass} aria-pressed={action === id} onclick={() => { action = id as Action; error = null; }}>{label}</button>
           {/each}
@@ -257,7 +257,7 @@
               <legend class="mb-1 text-sm font-medium">Was soll passieren?</legend>
               <div class="flex flex-wrap gap-2">
                 {#each styles as s (s.id)}
-                  <label class="flex min-w-36 flex-1 cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm has-[:checked]:border-primary has-[:checked]:bg-muted/50">
+                  <label class="flex min-w-36 flex-1 cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm has-[:checked]:border-on has-[:checked]:bg-muted/50">
                     <input type="radio" name="ai-style" class="mt-0.5" value={s.id} bind:group={style} />
                     <span><strong>{s.label}</strong><span class="block text-xs text-muted-foreground">{s.hint}</span></span>
                   </label>

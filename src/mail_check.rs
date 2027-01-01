@@ -92,6 +92,9 @@ pub struct Record {
     pub entry: Option<Entry>,
     /// Not needed for sending (MX: only for replies).
     pub optional: bool,
+    /// The name an entry was found under, where there is nothing to enter any more (DKIM of a mail provider).
+    #[serde(skip)]
+    pub found_at: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -411,6 +414,9 @@ impl Lookup {
                     }
                     RData::A(a) => Some(a.0.to_string()),
                     RData::AAAA(a) => Some(a.0.to_string()),
+                    RData::CNAME(c) if kind == RecordType::CNAME => {
+                        Some(c.0.to_utf8().trim_end_matches('.').to_string())
+                    }
                     RData::MX(mx) => Some(format!(
                         "{} {}",
                         mx.preference,
@@ -421,6 +427,33 @@ impl Lookup {
                 .collect()),
             Err(e) if e.is_no_records_found() => Ok(vec![]),
             Err(_) => Err(()),
+        }
+    }
+
+    /// Counter-check: a name that cannot exist (`.test` is reserved, RFC 6761) must come back empty. A name service that answers it, or
+    /// does not answer at all, proves nothing, neither "found" nor "missing".
+    async fn trustworthy(&self) -> bool {
+        // Hex only: a label must not end in a hyphen or hold an underscore. Not `.invalid`: the resolver library
+        // answers that itself without asking the name service.
+        let probe = format!("newsletter-probe-{:016x}.test", rand::random::<u64>());
+        self.ask(&probe, RecordType::A)
+            .await
+            .is_ok_and(|found| found.is_empty())
+    }
+
+    /// The addresses of a name; `Err` only if neither kind could be asked.
+    async fn addresses(&self, name: &str) -> Result<Vec<String>, ()> {
+        let (v4, v6) = tokio::join!(
+            self.ask(name, RecordType::A),
+            self.ask(name, RecordType::AAAA)
+        );
+        match (v4, v6) {
+            (Err(()), Err(())) => Err(()),
+            (a, b) => Ok(a
+                .unwrap_or_default()
+                .into_iter()
+                .chain(b.unwrap_or_default())
+                .collect()),
         }
     }
 
@@ -452,11 +485,26 @@ fn record(
         found,
         entry,
         optional: false,
+        found_at: None,
     }
 }
 
 const NOT_ASKED: &str =
     "Die Domain ließ sich gerade nicht abfragen. Bitte in ein paar Minuten noch einmal prüfen.";
+
+impl Record {
+    /// The name service gave no usable answer: the entry is not checked, whatever its state was before.
+    pub fn unanswered(&self) -> bool {
+        self.message == NOT_ASKED
+    }
+
+    fn not_asked(mut self) -> Self {
+        self.status = Status::Unknown;
+        self.message = NOT_ASKED.into();
+        self.found = vec![];
+        self
+    }
+}
 
 /// How a sender's DKIM is checked.
 pub enum DkimCheck<'a> {
@@ -617,7 +665,135 @@ pub async fn sender_records(
         ),
     });
     mx.optional = true;
-    vec![spf, dkim, dmarc, mx]
+    let records = vec![spf, dkim, dmarc, mx];
+    if dns.trustworthy().await {
+        records
+    } else {
+        records.into_iter().map(Record::not_asked).collect()
+    }
+}
+
+/// The DNS entries of a domain that is prepared for a sender that does not exist yet and without any mail server.
+pub async fn prepared_sender_records(server: Option<SocketAddr>, domain: &str) -> Vec<Record> {
+    let dns = Lookup::new(server);
+    let (spf, dkim, dmarc, mut mx) = tokio::join!(
+        spf(&dns, domain, &[]),
+        dkim(&dns, domain, None),
+        dmarc(&dns, domain),
+        mx(&dns, domain)
+    );
+    mx.optional = true;
+    let records = vec![spf, dkim, dmarc, mx];
+    if dns.trustworthy().await {
+        records
+    } else {
+        records.into_iter().map(Record::not_asked).collect()
+    }
+}
+
+/// Does `host` lead to this newsletter system (`system`: its own host name or address)? Needed for the address in
+/// mails: a CNAME to it, or any record that ends at the same addresses.
+pub async fn link_record(server: Option<SocketAddr>, host: &str, system: &str) -> Record {
+    const TITLE: &str = "Adresse in E-Mails";
+    let system = system.trim_start_matches('[').trim_end_matches(']');
+    let kind = match system.parse::<IpAddr>() {
+        Ok(IpAddr::V4(_)) => "A",
+        Ok(IpAddr::V6(_)) => "AAAA",
+        Err(_) => "CNAME",
+    };
+    let entry = Entry {
+        kind,
+        name: host.to_string(),
+        value: Some(system.to_string()),
+        hint: Some(
+            "Danach braucht die Adresse noch ein Zertifikat beim Server (macht der Betreiber).",
+        ),
+    };
+    let dns = Lookup::new(server);
+    let done = |status, message: String, found| {
+        record("cname", TITLE, status, message, found, Some(entry))
+    };
+    if !dns.trustworthy().await {
+        return done(Status::Unknown, NOT_ASKED.into(), vec![]);
+    }
+    let Ok(alias) = dns.ask(host, RecordType::CNAME).await else {
+        return done(Status::Unknown, NOT_ASKED.into(), vec![]);
+    };
+    if alias.iter().any(|a| a.eq_ignore_ascii_case(system)) {
+        return done(
+            Status::Ok,
+            "Die Adresse zeigt auf das Newsletter-System.".into(),
+            alias,
+        );
+    }
+    let Ok(here) = dns.addresses(host).await else {
+        return done(Status::Unknown, NOT_ASKED.into(), vec![]);
+    };
+    let there = match system.parse::<IpAddr>() {
+        Ok(ip) => vec![ip.to_string()],
+        Err(_) => dns.addresses(system).await.unwrap_or_default(),
+    };
+    if here.iter().any(|a| there.contains(a)) {
+        return done(
+            Status::Ok,
+            "Die Adresse zeigt auf den Server des Newsletter-Systems.".into(),
+            here,
+        );
+    }
+    let found = if alias.is_empty() { here } else { alias };
+    if found.is_empty() {
+        done(Status::Missing, "Der Eintrag fehlt noch.".into(), found)
+    } else if there.is_empty() && found.iter().all(|f| f.parse::<IpAddr>().is_ok()) {
+        done(
+            Status::Unknown,
+            "Die Adresse hat einen Eintrag. Ob er zum Newsletter-System führt, lässt sich von hier nicht sagen.".into(),
+            found,
+        )
+    } else {
+        done(
+            Status::Failed,
+            "Die Adresse zeigt woandershin. Bitte den Eintrag durch den Wert hier ersetzen.".into(),
+            found,
+        )
+    }
+}
+
+/// A website needs no entry of its own; this only says whether its name is known at all.
+pub async fn website_record(server: Option<SocketAddr>, host: &str) -> Record {
+    const TITLE: &str = "Website";
+    let dns = Lookup::new(server);
+    let entry = Entry {
+        kind: "A",
+        name: host.to_string(),
+        value: None,
+        hint: Some(
+            "Diesen Eintrag legt der Anbieter Ihrer Website an. Für das Newsletter-System ist nichts weiter nötig.",
+        ),
+    };
+    let done = |status, message: &str, found| {
+        record("website", TITLE, status, message, found, Some(entry))
+    };
+    if !dns.trustworthy().await {
+        return done(Status::Unknown, NOT_ASKED, vec![]);
+    }
+    let (alias, addresses) = tokio::join!(dns.ask(host, RecordType::CNAME), dns.addresses(host));
+    let (Ok(alias), Ok(addresses)) = (alias, addresses) else {
+        return done(Status::Unknown, NOT_ASKED, vec![]);
+    };
+    let found: Vec<String> = alias.into_iter().chain(addresses).collect();
+    if found.is_empty() {
+        done(
+            Status::Missing,
+            "Unter diesem Namen ist keine Website zu finden.",
+            found,
+        )
+    } else {
+        done(
+            Status::Ok,
+            "Die Website ist unter diesem Namen zu finden.",
+            found,
+        )
+    }
 }
 
 /// Is exactly our key published under `selector`?
@@ -660,7 +836,7 @@ async fn own_dkim(dns: &Lookup, domain: &str, selector: &str, public_key: &str) 
             TITLE,
             Status::Missing,
             format!(
-                "Unter {name} steht noch kein Schlüssel. Ohne ihn kommen Mails unsigniert an und landen öfter im Spam."
+                "Unter {name} steht noch kein Schlüssel. Ohne ihn kann kein Empfänger die Unterschrift prüfen, und Mails landen öfter im Spam."
             ),
             vec![],
             Some(entry),
@@ -900,8 +1076,8 @@ async fn dkim_key(dns: &Lookup, name: &str) -> Result<Option<String>, ()> {
 
 async fn dkim(dns: &Lookup, domain: &str, selector: Option<&str>) -> Record {
     const TITLE: &str = "DKIM: digitale Unterschrift";
-    const HINT: &str = "Namen und Wert nennt der Mail-Anbieter (Stichwort „DKIM“). Manche verlangen statt TXT einen \
-         CNAME-Eintrag.";
+    const HINT: &str = "Namen und Wert nennt der Mail-Anbieter (Stichwort „DKIM“). Manche verlangen statt TXT die Art \
+         „CNAME“, also einen Verweis auf einen anderen Namen.";
     let entry = |selector: &str| Entry {
         kind: "TXT",
         name: format!("{selector}._domainkey.{domain}"),
@@ -920,7 +1096,7 @@ async fn dkim(dns: &Lookup, domain: &str, selector: Option<&str>) -> Record {
     for (name, key) in futures_util::future::join_all(lookups).await {
         match key {
             Ok(Some(key)) => {
-                return record(
+                let mut found = record(
                     "dkim",
                     TITLE,
                     Status::Ok,
@@ -928,6 +1104,8 @@ async fn dkim(dns: &Lookup, domain: &str, selector: Option<&str>) -> Record {
                     vec![key],
                     None,
                 );
+                found.found_at = Some(name);
+                return found;
             }
             Ok(None) => asked = true,
             Err(()) => {}

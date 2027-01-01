@@ -139,6 +139,61 @@ pub async fn rename(
     Ok(())
 }
 
+/// What moving a newsletter into `group` (or out of its group) changes for people: who gets access to it and who
+/// loses it, each as „Name (Roles)“. Who manages all newsletters is never named: nothing changes for them.
+#[derive(Debug, serde::Serialize)]
+pub struct AccessChange {
+    pub gain: Vec<String>,
+    pub lose: Vec<String>,
+}
+
+pub async fn access_change(
+    st: &Store,
+    newsletter: u64,
+    group: Option<u64>,
+) -> Result<AccessChange, StoreError> {
+    // Who holds a role for the new group and cannot see the newsletter yet.
+    let gain = sqlx::query_scalar(
+        "SELECT CAST(CONCAT(u.name, ' (', GROUP_CONCAT(r.name ORDER BY r.name SEPARATOR ', '), ')') AS CHAR) \
+         FROM access_grants a JOIN users u ON u.id = a.user_id JOIN roles r ON r.id = a.role_id \
+         WHERE a.newsletter_group_id = ? AND u.superadmin = 0 AND u.id NOT IN \
+           (SELECT v.user_id FROM newsletter_access v WHERE v.newsletter_id = ?) \
+         GROUP BY u.id, u.name ORDER BY u.name, u.id",
+    )
+    .bind(group)
+    .bind(newsletter)
+    .fetch_all(st.pool())
+    .await?;
+    // Who sees it through the present group only and has no role for the new one.
+    let lose = sqlx::query_scalar(
+        "SELECT CAST(CONCAT(u.name, ' (', GROUP_CONCAT(r.name ORDER BY r.name SEPARATOR ', '), ')') AS CHAR) \
+         FROM mandanten m JOIN access_grants a ON a.newsletter_group_id = m.newsletter_group_id \
+         JOIN users u ON u.id = a.user_id JOIN roles r ON r.id = a.role_id \
+         WHERE m.id = ? AND u.superadmin = 0 AND NOT EXISTS (SELECT 1 FROM access_grants k \
+           WHERE k.user_id = u.id AND (k.newsletter_id = m.id OR k.newsletter_group_id = ?)) \
+         GROUP BY u.id, u.name ORDER BY u.name, u.id",
+    )
+    .bind(newsletter)
+    .bind(group)
+    .fetch_all(st.pool())
+    .await?;
+    Ok(AccessChange { gain, lose })
+}
+
+/// Subscribed addresses of a newsletter and the people with a role for it (directly or through its group).
+pub async fn counts(st: &Store, newsletter: u64) -> Result<(i64, i64), StoreError> {
+    Ok(sqlx::query_as(
+        // nl-frei: `superadmin_gate` (both callers ask only for who manages all newsletters), whole-newsletter numbers
+        "SELECT (SELECT COUNT(*) FROM contacts WHERE mandant_id = ? AND status = 'subscribed'), \
+           (SELECT COUNT(DISTINCT v.user_id) FROM newsletter_access v JOIN users u ON u.id = v.user_id \
+            WHERE v.newsletter_id = ? AND u.superadmin = 0)",
+    )
+    .bind(newsletter)
+    .bind(newsletter)
+    .fetch_one(st.pool())
+    .await?)
+}
+
 /// Names of the newsletters in the group (what a delete would let go of).
 pub async fn members(st: &Store, id: u64) -> Result<Vec<String>, StoreError> {
     Ok(

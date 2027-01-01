@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import { connect, createServer } from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { fakeDns, foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { mailView, fakeDns, foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { assertStatus, statusPictures } from './status-appearance.mjs';
 
 const { DNS_PORT, BASE, MAILPIT_API: API, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, MAILSERVER_IMAGES: IMAGES, DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
 assert.ok(DNS_PORT && BASE && API && SMTP_ADDR && ADMIN_LINK && MEMBER_LINK && DB_CONTAINER && DB_NAME, 'environment incomplete');
@@ -160,9 +161,9 @@ async function createSender(name, address, server, own, selector = '', shoot = t
   if (shoot) await images(p, own ? '04-sender-dialog-own' : '07-sender-dialog-provider');
   await button(dialog, 'Anlegen').click();
   await dialog.waitFor({ state: 'detached' });
-  // Straight to its DNS entries: that is the next thing to do.
+  // Straight to its DNS check: that is the next thing to do.
   await h1(p, name);
-  await p.getByTestId('dns-record-dkim').waitFor();
+  await p.getByRole('button', { name: 'Erneut prüfen' }).waitFor();
 }
 
 await addServer(DEFAULT);
@@ -181,15 +182,24 @@ await images(p, '04a-sender-form-error');
 await button(dialog, 'Abbrechen').click();
 await dialog.waitFor({ state: 'detached' });
 await createSender('Beispielpraxis', 'versand@example.test', DEFAULT, true);
-const dkim = p.getByTestId('dns-record-dkim');
+const toCard = () => p.getByRole('link', { name: 'DNS-Einträge unter „Domains & Website“' });
+const senderPage = p.url();
+await toCard().click();
+const dkim = p.getByTestId('domain-entry-dkim');
+await dkim.locator('code').first().waitFor({ timeout: 20000 });
 const ownName = await dkim.locator('code').first().textContent();
+const ownValue = await dkim.locator('code').nth(1).textContent();
 assert.match(ownName, /^nl\d+\._domainkey\.example\.test$/);
-assert.match(await dkim.locator('code').nth(1).textContent(), /^v=DKIM1; k=rsa; p=MII/);
-await p.getByTestId('dns-record-dmarc').getByText('v=DMARC1; p=none; rua=mailto:versand@example.test').waitFor();
+assert.match(ownValue, /^v=DKIM1; k=rsa; p=MII/);
+await p.getByTestId('domain-entry-dmarc').getByText('v=DMARC1; p=none; rua=mailto:versand@example.test').waitFor();
+await p.goto(senderPage);
+await p.getByRole('button', { name: 'Erneut prüfen' }).and(p.locator(':enabled')).waitFor();
 await images(p, '05-sender-dns-own-key');
 // The first sender is the default of all; now a test mail goes out, signed with the own key.
 await mailServers(p);
 await card(p, DEFAULT).getByText('Absender: Beispielpraxis <versand@example.test>').waitFor();
+await assertStatus(p, card(p, DEFAULT), 'neutral', 'Werden nicht abgeholt');
+await statusPictures(p, 'mailserver-liste', 'Der Mailserver zeigt in Grau, dass Rückläufer nicht abgeholt werden.', card(p, DEFAULT));
 await button(card(p, DEFAULT), `Test-Mail an mich (${DEFAULT})`).click();
 await card(p, DEFAULT).getByText('an chef@example.test unterwegs', { exact: false }).waitFor();
 assert.ok(await mail('chef@example.test', 'Test'), 'no test mail');
@@ -202,11 +212,9 @@ assert.equal(await p.getByLabel('Dieser Newsletter versendet als').count(), 0, '
 await images(p, '06-operator-first-sender');
 
 // ---------------------------------------------------------------- Does the own signature arrive intact? (card F3B00450)
-await p.getByRole('link', { name: /DNS-Einträge von example\.test \(Beispielpraxis\)/ }).click();
+await p.getByRole('link', { name: /DNS-Prüfung von example\.test \(Beispielpraxis\)/ }).click();
 const probe = p.getByTestId('signature-probe');
 const verdict = p.getByTestId('signature-verdict');
-await p.getByTestId('dns-record-dkim').waitFor();
-const ownValue = await p.getByTestId('dns-record-dkim').locator('code').nth(1).textContent();
 /** The section on screen, under the name of the sender (the head of the page does not scroll). */
 async function probeImages(name) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
@@ -291,8 +299,11 @@ async function verdictInSight(name, check, expected) {
 
 // Nothing published yet: said in plain words, with what to do.
 await verdictInSight('15-probe-key-missing', upload, 'Der Schlüssel steht noch nicht bei example.test.');
+await assertStatus(p, verdict, 'error', /^Der Schlüssel steht noch nicht bei example\.test\./);
 records[`TXT ${ownName}`] = [ownValue];
 await verdictInSight('16-probe-valid', upload, 'Die Unterschrift ist gültig.');
+await assertStatus(p, verdict, 'success', /^Die Unterschrift ist gültig\./);
+await statusPictures(p, 'unterschrift-probe', 'Unterschrift-Probe: Das Ergebnis steht direkt unter der Eingabe.', verdict);
 // Pasted and changed on the way.
 const changed = `${raw.replace(/\r\n/g, '\n')}Angehängte Werbung\n`;
 await verdictInSight('17-probe-changed', () => paste(changed), 'Der Inhalt der Mail wurde unterwegs verändert');
@@ -302,8 +313,11 @@ assert.equal(await verdict.getByText('verändert', { exact: false }).count(), 0,
 // ---------------------------------------------------------------- A second sender with the provider's key, for one newsletter
 await addServer(OTHER);
 await createSender('Beispielverein', 'nord@example.test', OTHER, false, 's1');
-await p.getByTestId('dns-record-dkim').locator('code').getByText('s1._domainkey.example.test', { exact: true }).waitFor();
 await images(p, '08-sender-dns-provider-key');
+// One domain, two senders: the card names the key of each.
+await toCard().click();
+for (const host of [ownName, 's1._domainkey.example.test'])
+  await p.getByTestId('domain-entry-dkim').getByText(host, { exact: true }).waitFor({ timeout: 20000 });
 await senders(p);
 await card(p, 'Beispielverein').getByText('noch keinem Newsletter').waitFor();
 const choice = p.getByLabel('Dieser Newsletter versendet als');
@@ -397,10 +411,10 @@ const campaign = (await inNorth('campaigns', { betreff: 'Vereinsnachricht', text
 // The draft goes over the server of its newsletter; there is no second place to choose it.
 await chooseCustomer(p, NORTH);
 await p.goto(`${BASE}/admin/campaigns/${campaign}`);
-await p.getByText(`Versendet über „${OTHER}“`, { exact: false }).waitFor();
+await p.getByText(`Gesendet über „${OTHER}“`, { exact: false }).waitFor();
 assert.equal(await p.getByLabel('Versenden über').count(), 0, 'the draft still offers a server choice');
 // The preview shows the sender of the assigned server; in the mail editor it stands beside the HTML (card 7B5355B7).
-await p.getByRole('group', { name: 'Art' }).getByRole('button', { name: 'HTML', exact: true }).click();
+await mailView(p, 'HTML');
 await p.getByRole('region', { name: 'Vorschau' }).getByText('Beispielverein <nord@example.test>').waitFor();
 await images(p, '16-draft-sends-over-assigned');
 // The test mail names what is still missing at the sender's domain; sending still works (card CE415332).
@@ -408,12 +422,13 @@ await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
 const senderWarning = p.getByRole('status').filter({ hasText: 'Senden geht trotzdem.' });
 await senderWarning.waitFor();
 assert.match(await senderWarning.innerText(), /example\.test/);
+await assertStatus(p, senderWarning, 'warning', /Senden geht trotzdem\.$/);
 await images(p, '16a-draft-test-mail-sender-warning');
 const testMail = await mail('chef@example.test', 'Vereinsnachricht');
 const fromAssigned = await (await fetch(`${API}/api/v1/search?query=${encodeURIComponent('from:"nord@example.test" subject:"Vereinsnachricht"')}`)).json();
 assert.ok(fromAssigned.messages?.length >= 1, 'the test mail did not go out with the assigned sender');
 await new Promise((done) => forwarder.close(done) && connections.forEach((s) => s.destroy()));
-await inNorth(`campaigns/${campaign}/release`, { code: /Freigabe-Code: (\d{6})/.exec(testMail)[1] });
+await inNorth(`campaigns/${campaign}/release`, { code: /Code: (\d{6})/.exec(testMail)[1] });
 for (let i = 0; !(await inNorth(`campaigns/${campaign}`)).bericht.outage; i++) {
   assert.ok(i < 60, 'no outage reported');
   await p.waitForTimeout(500);
@@ -471,6 +486,7 @@ assert.equal(await choice.count(), 0, 'choice with a single sender');
 await mailServers(p);
 await button(card(p, DEFAULT), `${DEFAULT} löschen`).click();
 await button(dialog, 'Löschen').click();
+await dialog.waitFor({ state: 'detached' });
 await p.getByText(`„${DEFAULT}“ ist gelöscht.`).waitFor();
 await card(p, DEFAULT).waitFor({ state: 'detached', timeout: 5000 }).catch(() => assert.fail('deleted server still listed'));
 await images(p, '18-operator-old-default-deleted');

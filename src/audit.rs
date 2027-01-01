@@ -145,6 +145,41 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ("form.test", Area::Forms, "Formular getestet"),
     ("form.publish", Area::Forms, "Formular veröffentlicht"),
     ("form.delete", Area::Forms, "Formular gelöscht"),
+    (
+        "form_template.draft",
+        Area::Forms,
+        "Formular-HTML: Entwurf begonnen",
+    ),
+    (
+        "form_template.discard",
+        Area::Forms,
+        "Formular-HTML: Entwurf verworfen",
+    ),
+    (
+        "form_template.publish",
+        Area::Forms,
+        "Formular-HTML veröffentlicht",
+    ),
+    (
+        "form_template.restore",
+        Area::Forms,
+        "Formular-HTML: frühere Version als Entwurf geholt",
+    ),
+    (
+        "form_template.use_newsletter",
+        Area::Forms,
+        "Formular nutzt wieder die Vorlage",
+    ),
+    (
+        "form_template.link",
+        Area::Forms,
+        "Formular-HTML: Vorschau-Link für die Website erstellt",
+    ),
+    (
+        "form_template.look",
+        Area::Forms,
+        "Aussehen der Website für die Vorschau geladen",
+    ),
     ("versand.anlegen", Area::Drafts, "Entwurf angelegt"),
     ("campaign.delete", Area::Drafts, "Entwurf gelöscht"),
     ("versand.aendern", Area::Drafts, "Entwurf geändert"),
@@ -157,6 +192,22 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "campaign.copy",
         Area::Drafts,
         "Versand als Entwurf übernommen",
+    ),
+    // Only shared views are logged: a private one is nobody else's business.
+    (
+        "saved_view.create",
+        Area::Recipients,
+        "Ansicht für alle gespeichert",
+    ),
+    (
+        "saved_view.update",
+        Area::Recipients,
+        "Geteilte Ansicht geändert",
+    ),
+    (
+        "saved_view.delete",
+        Area::Recipients,
+        "Geteilte Ansicht gelöscht",
     ),
     ("template.save", Area::Drafts, "Vorlage gespeichert"),
     ("template.rename", Area::Drafts, "Vorlage umbenannt"),
@@ -224,6 +275,9 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Absender des Newsletters gewählt",
     ),
     ("sender.check", Area::MailServers, "DNS-Einträge geprüft"),
+    ("domain.add", Area::Website, "Domain hinzugefügt"),
+    ("domain.check", Area::Website, "Domain geprüft"),
+    ("domain.remove", Area::Website, "Domain entfernt"),
     (
         "sender.test",
         Area::MailServers,
@@ -291,6 +345,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Zweite Stufe zum Passwort geändert",
     ),
     ("user.rename", Area::People, "Name geändert"),
+    (
+        "user.statistics_level",
+        Area::People,
+        "Statistiken geändert",
+    ),
     ("user.email", Area::People, "Anmelde-Adresse geändert"),
     (
         "user.sign_out",
@@ -368,14 +427,14 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         Area::Settings,
         "Willkommens-Mail geschaltet",
     ),
-    ("media.upload", Area::Drafts, "Bild hochgeladen"),
-    ("media.replace", Area::Drafts, "Bild ersetzt"),
+    ("media.upload", Area::Drafts, "Datei hochgeladen"),
+    ("media.replace", Area::Drafts, "Datei ersetzt"),
     (
         "media.restore",
         Area::Drafts,
         "Frühere Fassung zurückgeholt",
     ),
-    ("media.delete", Area::Drafts, "Bild gelöscht"),
+    ("media.delete", Area::Drafts, "Datei gelöscht"),
     ("media.alt_text", Area::Drafts, "Bildbeschreibung geändert"),
     ("customer.archive", Area::Settings, "Newsletter stillgelegt"),
     (
@@ -628,6 +687,7 @@ const LABEL: &str = "CASE a.object_type \
     WHEN 'mailserver' THEN (SELECT label FROM customer_mailservers WHERE id = a.object_id AND customer_id = a.mandant_id) \
     WHEN 'sender' THEN (SELECT name FROM customer_senders WHERE id = a.object_id AND customer_id = a.mandant_id) \
     WHEN 'template' THEN (SELECT name FROM mail_templates WHERE id = a.object_id AND mandant_id = a.mandant_id) \
+    WHEN 'media' THEN (SELECT filename FROM media WHERE id = a.object_id AND customer_id = a.mandant_id) \
     WHEN 'newsletter' THEN (SELECT name FROM newsletters WHERE id = a.object_id AND mandant_id = a.mandant_id) \
     WHEN 'mandant' THEN (SELECT name FROM mandanten WHERE id = a.object_id AND id = a.mandant_id) \
     END";

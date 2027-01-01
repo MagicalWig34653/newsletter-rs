@@ -5,7 +5,7 @@
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
-import { foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
+import { fromMenu, foto, setScreenshotColorScheme, mailJa, passkeyEinrichten, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, SMTP_ADDR, MAILPIT_API, ADMIN_LINK, MEMBER_LINK, TEMPLATE_IMAGES: IMAGES } = process.env;
 assert.ok(BASE && SMTP_ADDR && MAILPIT_API && ADMIN_LINK && MEMBER_LINK, 'environment incomplete');
@@ -63,7 +63,7 @@ async function newTestMail(before) {
 async function sendTest(s) {
   const before = await mails();
   await s.getByRole('button', { name: 'Test-Mail an mich' }).click();
-  await s.getByText(/Test-Mail an .* verschickt\./).waitFor();
+  await s.getByText(/Geschickt an .*\./).waitFor();
   return newTestMail(before);
 }
 
@@ -90,8 +90,8 @@ await p.goto(`${BASE}/admin/templates`);
 await h1(p, 'Vorlagen');
 await p.getByText('Noch keine Vorlagen.').waitFor();
 await images('empty');
-await p.goto(`${BASE}/admin/drafts`);
-await h1(p, 'Entwürfe');
+await p.goto(`${BASE}/admin/drafts/new`);
+await h1(p, 'Neuer Newsletter');
 await p.getByRole('button', { name: 'Aus Vorlage' }).click();
 await dialog().getByText('Noch keine Vorlage.').waitFor();
 await images('pick-empty');
@@ -100,10 +100,12 @@ await p.keyboard.press('Escape');
 // ---------------------------------------------------------------- Save a draft as a template
 const draft = await post('campaigns', { betreff: 'Monatsbrief', text: 'Liebe Leserinnen und Leser', blocks });
 await p.goto(`${BASE}/admin/drafts/${draft.id}`);
+await p.getByRole('button', { name: 'Mehr', exact: true }).click();
 await p.getByRole('button', { name: 'Als Vorlage speichern' }).first().waitFor();
 await images('draft');
+await p.keyboard.press('Escape');
 const original = await sendTest(p);
-await p.getByRole('button', { name: 'Als Vorlage speichern' }).first().click();
+await fromMenu(p, 'Als Vorlage speichern');
 await dialog().getByLabel('Name der Vorlage').waitFor();
 assert.equal(await dialog().getByLabel('Name der Vorlage').inputValue(), 'Monatsbrief', 'the subject is suggested as the name');
 await images('save-dialog');
@@ -113,7 +115,7 @@ await p.getByText(/Als Vorlage „Monatsbrief mit Terminen“ gespeichert/).wait
 await images('saved');
 
 // The same name twice: said in plain words, nothing saved.
-await p.getByRole('button', { name: 'Als Vorlage speichern' }).first().click();
+await fromMenu(p, 'Als Vorlage speichern');
 await dialog().getByLabel('Name der Vorlage').fill('Monatsbrief mit Terminen');
 await dialog().getByRole('button', { name: 'Vorlage speichern' }).click();
 await dialog().getByText(/schon eine Vorlage mit diesem Namen/).waitFor();
@@ -135,8 +137,8 @@ await dialog().waitFor({ state: 'detached' });
 await p.getByText('Monatsbrief', { exact: true }).first().waitFor();
 
 // ---------------------------------------------------------------- A new draft from the template: same mail
-await p.goto(`${BASE}/admin/drafts`);
-await h1(p, 'Entwürfe');
+await p.goto(`${BASE}/admin/drafts/new`);
+await h1(p, 'Neuer Newsletter');
 await p.getByRole('button', { name: 'Aus Vorlage' }).click();
 await dialog().getByText('Monatsbrief', { exact: true }).waitFor();
 await dialog().frameLocator('iframe').first().getByText('Neues aus der Beispielpraxis').waitFor();
@@ -188,8 +190,8 @@ await h1(m, 'Vorlagen');
 await m.getByText('Monatsbrief', { exact: true }).first().waitFor();
 assert.equal(await m.getByRole('button', { name: /umbenennen|löschen/ }).count(), 0, 'no change buttons without the right');
 await images('read-only', m);
-await m.goto(`${BASE}/admin/drafts`);
-await h1(m, 'Entwürfe');
+await m.goto(`${BASE}/admin/drafts/new`);
+await h1(m, 'Neuer Newsletter');
 assert.equal(await m.getByRole('button', { name: 'Aus Vorlage' }).count(), 0, 'no "from template" without the right to edit');
 await m.close();
 

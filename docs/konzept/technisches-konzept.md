@@ -1,372 +1,371 @@
-# Newsletter-System: Technisches Konzept
+# Newsletter system: technical concept
 
-Stand 3. Dezember 2026, geprüft gegen `main` (Commit `ad33f9f`), 2. Fassung. Angaben wie `src/store.rs:150` verweisen auf
-Datei und Zeile in diesem Stand. Was noch nicht gebaut ist, steht ausdrücklich als **geplant** oder **offen** da.
-Ergänzt am 4. Dezember 2026 um Stufe 2, Fotos aus dem Chat (Abschnitt 1.5 und die Tabelle `fotos` in 2.1). Diese
-Teile sind gegen Commit `186266d` geprüft, ihre Zeilenangaben beziehen sich auf diesen Stand.
+As of 3 December 2026, checked against `main` (commit `ad33f9f`), 2nd version. References such as `src/store.rs:150` point to
+file and line in this state. What is not yet built is explicitly marked **planned** or **open**.
+Supplemented on 4 December 2026 with stage 2, photos from the chat (section 1.5 and the table `fotos` in 2.1). These
+parts are checked against commit `186266d`; their line references relate to that state.
 
-**Kurz:** Ein einzelnes Rust-Programm (axum, tokio, sqlx, lettre) mit MariaDB. Es liefert die Seiten für
-Anmeldung, Bestätigung und Abmeldung, verschickt Bestätigungs-, Willkommens- und Newsletter-Mails über SMTP und
-bringt zwei Unterkommandos mit: `campaign` (Newsletter anlegen, testen, freigeben, steuern) und
-`import mailchimp`. Einsatzspezifisches (Name, Farbe, Texte, Adressen, Zugangsdaten) kommt nur aus
-Umgebungsvariablen und liegt außerhalb des Repos.
+**In short:** a single Rust program (axum, tokio, sqlx, lettre) with MariaDB. It serves the pages for
+signup, confirmation and unsubscribe, sends confirmation, welcome and newsletter mails over SMTP and
+brings two subcommands: `campaign` (create, test, approve, control newsletters) and
+`import mailchimp`. Deployment-specific things (name, colour, texts, addresses, credentials) come only from
+environment variables and live outside the repo.
 
-## 1. Architektur
+## 1. Architecture
 
-![Komponenten](architektur.svg)
+![Components](architektur.svg)
 
-| Komponente | Datei | Aufgabe | Stand |
+| Component | File | Task | State |
 |---|---|---|---|
-| Start und Unterkommandos | `src/main.rs` | Konfiguration lesen, Store verbinden, Versand-Task starten (`src/main.rs:52`), HTTP-Server mit sauberem Herunterfahren (`src/main.rs:76`) | gebaut |
-| Web | `src/web.rs` | Routen `src/web.rs:68-80`, Sicherheits-Header `src/web.rs:87-96`, JSON-API | gebaut |
-| Leser-IP | `src/proxy.rs` | `X-Forwarded-For` nur von eingetragenen Proxys (`src/proxy.rs:47`) | gebaut |
-| Store | `src/store.rs` | Kontakte, Migrationen beim Start unter `GET_LOCK` (`src/store.rs:107-119`) | gebaut |
-| Versand | `src/versand.rs` | Newsletter, Sendungen, Drosselung, Wiederholungen | gebaut |
-| Mailer | `src/mailer.rs` | Mails bauen, SMTP über lettre | gebaut |
-| Import | `src/import.rs` | Mailchimp-CSV lesen, zusammenführen, abgleichen | gebaut |
-| Fotos aus dem Chat | `src/fotos.rs` | Foto über den Download-Link eines Chat-Anhangs laden, verkleinern, in der Datenbank ablegen, unter `/fotos/` ausliefern (Abschnitt 1.5) | gebaut (Stufe 2) |
-| Oberfläche | `frontend/` | Svelte 5 + Tailwind, beim Build ins Programm eingebettet | gebaut |
-| MCP-Schnittstelle | `src/mcp.rs`, `src/oauth.rs` | Bedienung durch Claude (Entwurf, Test-Mail, Freigabe, Anhalten, Bericht, Liste, Import): öffentlich unter `/mcp` mit OAuth (`NEWSLETTER_MCP_HTTP=an`), `newsletter mcp` über stdio nur für lokale Tests | gebaut |
-| Mitarbeiter-Oberfläche | – | Mitarbeiter pflegen Empfänger-Adressen; Rechte über Benutzergruppen, Anmeldung per Passkey | **geplant** (Abschnitt 2.3) |
+| Start and subcommands | `src/main.rs` | read configuration, connect store, start sending task (`src/main.rs:52`), HTTP server with clean shutdown (`src/main.rs:76`) | built |
+| Web | `src/web.rs` | routes `src/web.rs:68-80`, security headers `src/web.rs:87-96`, JSON API | built |
+| Reader IP | `src/proxy.rs` | `X-Forwarded-For` only from registered proxies (`src/proxy.rs:47`) | built |
+| Store | `src/store.rs` | contacts, migrations at start under `GET_LOCK` (`src/store.rs:107-119`) | built |
+| Sending | `src/versand.rs` | newsletters, sends, throttling, retries | built |
+| Mailer | `src/mailer.rs` | build mails, SMTP via lettre | built |
+| Import | `src/import.rs` | read Mailchimp CSV, merge, reconcile | built |
+| Photos from the chat | `src/fotos.rs` | load a photo via the download link of a chat attachment, downscale, store in the database, serve under `/fotos/` (section 1.5) | built (stage 2) |
+| UI | `frontend/` | Svelte 5 + Tailwind, embedded into the program at build time | built |
+| MCP interface | `src/mcp.rs`, `src/oauth.rs` | operation by Claude (draft, test mail, approval, pause, report, list, import): public under `/mcp` with OAuth (`NEWSLETTER_MCP_HTTP=an`), `newsletter mcp` over stdio only for local tests | built |
+| Staff UI | – | staff maintain recipient addresses; rights via user groups, sign-in with passkey | **planned** (section 2.3) |
 
-### 1.1 Anmeldung und Double-Opt-in
+### 1.1 Signup and double opt-in
 
-| Schritt | Was passiert | Beleg |
+| Step | What happens | Evidence |
 |---|---|---|
-| 1 | `POST /api/anmelden` (JSON: `email`, `einwilligung`, `quelle`, verstecktes Feld `website`). Drosselung 5 je IP und Minute in festen Minutenfenstern, Zähler im Prozessspeicher | `src/web.rs:264-276`, `src/main.rs:67` |
-| 2 | Honeypot gefüllt → Antwort „danke“, sonst nichts. Ungültige Adresse oder fehlendes Häkchen → 422 | `src/web.rs:297-313` |
-| 3 | In einer Transaktion mit `SELECT … FOR UPDATE`: neu → `pending`; wartend/abgemeldet/bereinigt → wieder `pending` mit neuem Token; schon angemeldet → keine Änderung, keine Mail, gleiche Antwort | `src/store.rs:137-187`, `src/store.rs:150` |
-| 4 | Bestätigungs-Mail direkt im Request (Timeout 30 s). Scheitert SMTP, bleibt der Kontakt `pending` und der Leser bekommt einen Fehler | `src/web.rs:336-341` |
-| 5 | `GET /bestaetigen?token=…` zeigt nur die Seite; erst `POST /api/bestaetigen` bestätigt (Link-Scanner bestätigen nichts). Token 32 Zufallsbytes, 7 Tage gültig | `src/links.rs:4-7`, `src/store.rs:23-24` |
-| 6 | Bestätigung: `subscribed`, `confirmed_at`, `confirm_ip`; Token gelöscht; Willkommens-Mail mit `List-Unsubscribe` | `src/store.rs:202-222` |
+| 1 | `POST /api/anmelden` (JSON: `email`, `einwilligung`, `quelle`, hidden field `website`). Throttle 5 per IP and minute in fixed minute windows, counter in process memory | `src/web.rs:264-276`, `src/main.rs:67` |
+| 2 | Honeypot filled → answer “danke”, nothing else. Invalid address or missing checkbox → 422 | `src/web.rs:297-313` |
+| 3 | In one transaction with `SELECT … FOR UPDATE`: new → `pending`; waiting/unsubscribed/cleaned → `pending` again with a new token; already subscribed → no change, no mail, same answer | `src/store.rs:137-187`, `src/store.rs:150` |
+| 4 | Confirmation mail directly in the request (timeout 30 s). If SMTP fails, the contact stays `pending` and the reader gets an error | `src/web.rs:336-341` |
+| 5 | `GET /bestaetigen?token=…` only shows the page; only `POST /api/bestaetigen` confirms (link scanners confirm nothing). Token 32 random bytes, valid 7 days | `src/links.rs:4-7`, `src/store.rs:23-24` |
+| 6 | Confirmation: `subscribed`, `confirmed_at`, `confirm_ip`; token deleted; welcome mail with `List-Unsubscribe` | `src/store.rs:202-222` |
 
-### 1.2 Versand
+### 1.2 Sending
 
-1. `newsletter campaign create` legt einen Entwurf an (Text, optional HTML); `campaign test ID ADRESSE` schickt
-   genau eine Test-Mail; oben darin stehen die Empfängerzahl und ein zufälliger Freigabe-Code für genau diese Fassung.
-2. `campaign approve ID CODE` (nur mit diesem Code, nicht bei leerem Verteiler) legt in einer Transaktion je Kontakt mit Status `subscribed` genau eine Sendung an
-   (`src/versand.rs:153-180`); der eindeutige Schlüssel `deliveries_once` verhindert Doppelte
-   (`migrations/0003_campaigns.sql:26`). Ein zweiter Aufruf ändert nichts.
-3. Der Versand-Task läuft alle `NEWSLETTER_SEND_POLL_MS` (`src/versand.rs:454-468`). Je Datenbank läuft nur ein
-   Durchlauf gleichzeitig (`GET_LOCK`, `src/versand.rs:326`).
-4. Je Sendung: Grenzen je Minute/Stunde/Tag aus den Sendezeiten in der Datenbank prüfen (gilt über Neustarts),
-   Zeile mit `FOR UPDATE SKIP LOCKED` holen (`src/versand.rs:368`), abgemeldete Kontakte → `skipped`, sonst vor
-   dem SMTP-Aufruf als `sending` festschreiben.
-5. Ergebnis: `sent`; vorübergehender Fehler → neuer Versuch nach 1, 5, dann je 30 Minuten
-   (`src/versand.rs:45-51`); endgültiger Fehler → `failed`. Hängt eine Sendung länger als 10 Minuten in
-   `sending` (Absturz), wird sie `failed` und **nicht** erneut gesendet (`src/versand.rs:347-355`).
-6. Keine offenen Sendungen mehr → Newsletter `done`. `campaign report ID` liefert JSON.
+1. `newsletter campaign create` creates a draft (text, optionally HTML); `campaign test ID ADRESSE` sends
+   exactly one test mail; at its top are the number of recipients and a random approval code for exactly this version.
+2. `campaign approve ID CODE` (only with this code, not with an empty distribution list) creates in one transaction exactly one send per contact with status `subscribed`
+   (`src/versand.rs:153-180`); the unique key `deliveries_once` prevents duplicates
+   (`migrations/0003_campaigns.sql:26`). A second call changes nothing.
+3. The sending task runs every `NEWSLETTER_SEND_POLL_MS` (`src/versand.rs:454-468`). Per database only one
+   run at a time (`GET_LOCK`, `src/versand.rs:326`).
+4. Per send: check limits per minute/hour/day from the send times in the database (holds across restarts),
+   fetch a row with `FOR UPDATE SKIP LOCKED` (`src/versand.rs:368`), unsubscribed contacts → `skipped`, otherwise commit as `sending`
+   before the SMTP call.
+5. Result: `sent`; temporary error → new attempt after 1, 5, then every 30 minutes
+   (`src/versand.rs:45-51`); permanent error → `failed`. If a send hangs longer than 10 minutes in
+   `sending` (crash), it becomes `failed` and is **not** sent again (`src/versand.rs:347-355`).
+6. No open sends left → newsletter `done`. `campaign report ID` delivers JSON.
 
-Jede Mail hat eine Fußzeile mit persönlichem Abmelde-Link sowie `List-Unsubscribe` und
+Every mail has a footer with a personal unsubscribe link as well as `List-Unsubscribe` and
 `List-Unsubscribe-Post` (`src/links.rs`, `src/mailer.rs:115`).
 
-### 1.3 Abmeldung
+### 1.3 Unsubscribe
 
-- `GET /abmelden?token=…` zeigt die Seite, `POST /api/abmelden` meldet ab. Mehrfacher Aufruf ändert den
-  Zeitpunkt nicht (`src/store.rs:238-264`).
-- Ein-Klick nach RFC 8058: `POST /abmelden?token=…` direkt vom Mail-Programm, ohne JavaScript
+- `GET /abmelden?token=…` shows the page, `POST /api/abmelden` unsubscribes. Calling it several times does not change the
+  time (`src/store.rs:238-264`).
+- One-click per RFC 8058: `POST /abmelden?token=…` directly from the mail program, without JavaScript
   (`src/web.rs:73`, `src/web.rs:465`).
-- Ungültiger Link: neuen Link per Mail anfordern (`POST /api/abmeldelink`); Mail nur an angemeldete Adressen,
-  Antwort immer gleich, ebenfalls gedrosselt (`src/web.rs:355-366`).
-- Nach der Abmeldung übersprungen: Sendungen, die schon angelegt waren, werden `skipped`.
+- Invalid link: request a new link by mail (`POST /api/abmeldelink`); mail only to subscribed addresses,
+  answer always the same, likewise throttled (`src/web.rs:355-366`).
+- Skipped after unsubscribing: sends that were already created become `skipped`.
 
-### 1.4 Import aus Mailchimp
+### 1.4 Import from Mailchimp
 
-`newsletter import mailchimp --angemeldet … --abgemeldet … --bereinigt … [--ausfuehren]` braucht nur
-`DATABASE_URL` und verschickt nie Mails (`src/main.rs:40-43`).
+`newsletter import mailchimp --angemeldet … --abgemeldet … --bereinigt … [--ausfuehren]` only needs
+`DATABASE_URL` and never sends mails (`src/main.rs:40-43`).
 
-- Ohne `--ausfuehren` Trockenlauf mit demselben Bericht; mit `--ausfuehren` alles in einer Transaktion
-  (`src/import.rs:389`, Commit `src/import.rs:493`).
-- Datei bestimmt den Status (`subscribed`, `unsubscribed`, `cleaned`). Doppelte werden zusammengeführt,
-  inaktiv gewinnt.
-- Abgleich: Inaktive werden nie aktiv. Aktive werden durch eine Abgemeldet-/Bereinigt-Zeile inaktiv, außer sie
-  haben sich hier nach dieser Abmeldung neu bestätigt (`confirmed_at` > `UNSUB_TIME`, `src/import.rs:439-444`).
-  Wartende haben kein `confirmed_at` und werden daher inaktiv (siehe offene Frage 6).
-- Neue Kontakte bekommen einen Abmelde-Token; ein zweiter Lauf ändert nichts.
+- Without `--ausfuehren` a dry run with the same report; with `--ausfuehren` everything in one transaction
+  (`src/import.rs:389`, commit `src/import.rs:493`).
+- The file determines the status (`subscribed`, `unsubscribed`, `cleaned`). Duplicates are merged,
+  inactive wins.
+- Reconciliation: inactive ones never become active. Active ones become inactive through an unsubscribed/cleaned row, unless they
+  have confirmed again here after that unsubscribe (`confirmed_at` > `UNSUB_TIME`, `src/import.rs:439-444`).
+  Waiting ones have no `confirmed_at` and therefore become inactive (see open question 6).
+- New contacts get an unsubscribe token; a second run changes nothing.
 
-### 1.5 Fotos aus dem Chat (Stufe 2)
+### 1.5 Photos from the chat (stage 2)
 
-Für den ersten Versand reichen Fotos als `https://`-Link im HTML. Stufe 2 übernimmt Fotos, die die Person dem
-Assistenten im Chat schickt (Entscheidungen vom 4.12. in `docs/entscheidungen.md`). Der Assistent gibt dafür
-nicht die Bilddaten weiter, sondern den Download-Link des Chat-Anhangs: Ein Handyfoto wären als Werkzeug-Argument
-Millionen Zeichen Base64, einen Link geben Chat-Plattformen für Anhänge her.
+For the first send, photos as `https://` links in the HTML are enough. Stage 2 takes over photos that the person
+sends to the assistant in the chat (decisions of 4.12. in `docs/entscheidungen.md`). For this the assistant does
+not pass on the image data but the download link of the chat attachment: a phone photo as a tool argument would be
+millions of characters of Base64, whereas chat platforms do provide a link for attachments.
 
-| Schritt | Was passiert | Beleg |
+| Step | What happens | Evidence |
 |---|---|---|
-| 1 | Werkzeug `foto_uebernehmen` mit `link` (Download-Link des Anhangs) und `beschreibung` (Alternativtext, Pflicht, 1 bis 300 Zeichen). Recht `assistent.versenden` wie beim Entwurf. Ist keine Quelle eingetragen, lehnt das Werkzeug mit Hinweis ab | `src/mcp.rs:69`, `src/mcp.rs:349-364`, `src/fotos.rs:20` |
-| 2 | **Quellen:** Der Link muss zu einem Ursprung aus `NEWSLETTER_FOTO_QUELLEN` gehören (Schema, Name und Port, durch Komma getrennt; leer = Übernahme aus). Links mit Benutzername werden abgelehnt | `src/fotos.rs:28-43`, `src/fotos.rs:62` |
-| 3 | **Laden:** ohne Umleitungen (eine Weiterleitung gilt als Fehler), 20 s Zeitlimit, höchstens **15 MB** (15 × 1024 × 1024 Byte): Abbruch schon bei zu großem `Content-Length`, sonst beim Mitzählen der Daten. 403, 404 und 410 melden „Link abgelaufen“ | `src/fotos.rs:13`, `:19`, `:66-67`, `:81-87`, `:100-112` |
-| 4 | **Verarbeiten:** nur JPEG, PNG und WebP (am Inhalt erkannt, nicht an der Endung); HEIC wird mit Hinweis abgelehnt. Kanten über 12 000 Pixel werden nicht entpackt. Exif-Drehung angewendet, breitere Bilder auf 1200 Pixel verkleinert (nie vergrößert), als JPEG mit Qualität 82 neu gespeichert. Das neue Speichern entfernt Exif-Daten wie Aufnahmeort und Gerät | `src/fotos.rs:118-158` |
-| 5 | **Ablegen:** in der Tabelle `fotos` (Abschnitt 2.1) mit zufälligem Token aus 32 Byte (43 Zeichen), damit sich Fotos nicht durchzählen lassen | `src/fotos.rs:187-191`, `src/links.rs:3-8` |
-| 6 | **Antwort:** öffentlicher Link `<NEWSLETTER_PUBLIC_URL>/fotos/<token>.jpg` und ein fertiges `<img>` (höchstens 600 Pixel breit, Höhe passend, Alternativtext maskiert), das der Assistent mit `entwurf_speichern` in den HTML-Teil setzt | `src/fotos.rs:161-174`, `src/mcp.rs:366-379` |
-| 7 | **Prüfung beim Entwurf:** `<img src>` nur mit `https://` oder auf die eigene Adresse `/fotos/`; eingebettete (`data:`), lokale und `http://`-Bilder lehnt `entwurf_speichern` mit Erklärung ab | `src/mcp.rs:171`, `src/mcp.rs:505-529` |
+| 1 | Tool `foto_uebernehmen` with `link` (download link of the attachment) and `beschreibung` (alternative text, mandatory, 1 to 300 characters). Right `assistent.versenden` as for the draft. If no source is configured, the tool refuses with a note | `src/mcp.rs:69`, `src/mcp.rs:349-364`, `src/fotos.rs:20` |
+| 2 | **Sources:** the link must belong to an origin from `NEWSLETTER_FOTO_QUELLEN` (scheme, name and port, comma-separated; empty = takeover off). Links with a user name are rejected | `src/fotos.rs:28-43`, `src/fotos.rs:62` |
+| 3 | **Loading:** without redirects (a forward counts as an error), 20 s time limit, at most **15 MB** (15 × 1024 × 1024 bytes): abort already on a too large `Content-Length`, otherwise while counting the data. 403, 404 and 410 report “Link abgelaufen” | `src/fotos.rs:13`, `:19`, `:66-67`, `:81-87`, `:100-112` |
+| 4 | **Processing:** only JPEG, PNG and WebP (recognised by content, not by extension); HEIC is rejected with a note. Edges over 12,000 pixels are not unpacked. Exif rotation applied, wider images downscaled to 1200 pixels (never enlarged), saved again as JPEG with quality 82. Saving again removes Exif data such as location and device | `src/fotos.rs:118-158` |
+| 5 | **Storing:** in the table `fotos` (section 2.1) with a random token of 32 bytes (43 characters), so that photos cannot be enumerated | `src/fotos.rs:187-191`, `src/links.rs:3-8` |
+| 6 | **Answer:** public link `<NEWSLETTER_PUBLIC_URL>/fotos/<token>.jpg` and a ready `<img>` (at most 600 pixels wide, height to match, alternative text escaped), which the assistant puts into the HTML part with `entwurf_speichern` | `src/fotos.rs:161-174`, `src/mcp.rs:366-379` |
+| 7 | **Check on the draft:** `<img src>` only with `https://` or to the own address `/fotos/`; `entwurf_speichern` rejects embedded (`data:`), local and `http://` images with an explanation | `src/mcp.rs:171`, `src/mcp.rs:505-529` |
 
-**Route `GET /fotos/<token>.jpg`** (`src/web.rs:190`, `src/web.rs:361-383`): öffentlich und ohne Anmeldung, weil
-Mail-Programme die Bilder beim Öffnen laden. Nur Namen aus 43 Zeichen mit `.jpg` werden nachgeschlagen, alles
-andere und gelöschte Fotos ergeben 404, ein Datenbankfehler 503. Antwort `image/jpeg` mit
-`Cache-Control: public, max-age=31536000, immutable`, denn ein Foto ändert sich unter seinem Namen nie.
+**Route `GET /fotos/<token>.jpg`** (`src/web.rs:190`, `src/web.rs:361-383`): public and without sign-in, because
+mail programs load the images when opening. Only names of 43 characters with `.jpg` are looked up, everything
+else and deleted photos give 404, a database error 503. Answer `image/jpeg` with
+`Cache-Control: public, max-age=31536000, immutable`, since a photo never changes under its name.
 
-**Löschung nach 7 Tagen** (`src/fotos.rs:23-25`, `src/fotos.rs:229-238`): Fotos, die älter als 7 Tage sind und
-in keinem Newsletter vorkommen (der Token steht in keinem `campaigns.body_html`, gleich welcher Status), löscht
-das Programm. Es räumt nach jedem neuen Foto auf (`src/fotos.rs:192`) und stündlich im Versand-Task, das erste
-Mal direkt nach dem Start (`src/versand.rs:852-864`). Fotos in Newslettern bleiben, solange der Newsletter da
-ist; ein Löschen von Newslettern gibt es heute nicht. Grund: Mail-Programme laden Bilder auch Wochen nach dem
-Versand. Folge: Nimmt der Assistent ein Foto aus dem Entwurf wieder heraus, verschwindet es 7 Tage nach der
-Übernahme; ein Foto, das erst später als 7 Tage nach der Übernahme in einen Entwurf käme, wäre schon weg.
+**Deletion after 7 days** (`src/fotos.rs:23-25`, `src/fotos.rs:229-238`): the program deletes photos that are older than 7 days and
+occur in no newsletter (the token is in no `campaigns.body_html`, whatever the status).
+It cleans up after every new photo (`src/fotos.rs:192`) and hourly in the sending task, the first
+time directly after the start (`src/versand.rs:852-864`). Photos in newsletters stay as long as the newsletter
+exists; deleting newsletters does not exist today. Reason: mail programs load images even weeks after
+sending. Consequence: if the assistant takes a photo out of the draft again, it disappears 7 days after
+the takeover; a photo that would only get into a draft more than 7 days after the takeover would already be gone.
 
-**Grenzen:** Die Quelle ist an die Chat-Plattform gebunden, die beim Einsatz läuft; ihren Ursprung trägt man in
-`NEWSLETTER_FOTO_QUELLEN` ein. Die Download-Links der Anhänge sind oft nur kurz gültig, abgelaufene Links meldet das
-Werkzeug verständlich. Transparenz (PNG, WebP) geht bei der Umwandlung in JPEG verloren.
+**Limits:** the source is tied to the chat platform running in the deployment; its origin is entered in
+`NEWSLETTER_FOTO_QUELLEN`. The download links of attachments are often only valid for a short time; the
+tool reports expired links understandably. Transparency (PNG, WebP) is lost in the conversion to JPEG.
 
-**Belege:** E2E-Test `y_assistent_foto_aus_dem_chat_in_der_test_mail` (`tests/e2e.rs:2800`) mit einer
-nachgebauten Chat-Ablage: aus ohne Quelle, Ablehnung fremder Quelle, Umleitung, Nicht-Bild, abgelaufener Link und
-fehlender Beschreibung; Hochkant-Foto gedreht und auf 1200 Pixel verkleinert, ohne Exif; Foto in Entwurf und
-Test-Mail; nach 8 Tagen bleibt das Foto im Newsletter, das unbenutzte ist weg (404). Zur Prüfung der
-`<img>`-Quellen: `r_assistent_leerer_verteiler_und_fotos` (`tests/e2e.rs:1503`).
+**Evidence:** E2E test `y_assistent_foto_aus_dem_chat_in_der_test_mail` (`tests/e2e.rs:2800`) with a
+recreated chat storage: off without a source, rejection of a foreign source, redirect, non-image, expired link and
+missing description; portrait photo rotated and downscaled to 1200 pixels, without Exif; photo in draft and
+test mail; after 8 days the photo stays in the newsletter, the unused one is gone (404). For checking the
+`<img>` sources: `r_assistent_leerer_verteiler_und_fotos` (`tests/e2e.rs:1503`).
 
-## 2. Datenmodell
+## 2. Data model
 
-### 2.1 Vorhanden
+### 2.1 Existing
 
-**`contacts`** (`migrations/0001_contacts.sql`, ergänzt durch `0002`, `0004`)
+**`contacts`** (`migrations/0001_contacts.sql`, extended by `0002`, `0004`)
 
-| Spalte | Bedeutung |
+| Column | Meaning |
 |---|---|
-| `email`, `email_norm` | Adresse; `email_norm = LOWER(email)`, eindeutig (`migrations/0001_contacts.sql:6`, `:18`) |
+| `email`, `email_norm` | address; `email_norm = LOWER(email)`, unique (`migrations/0001_contacts.sql:6`, `:18`) |
 | `status` | `pending`, `subscribed`, `unsubscribed`, `cleaned` (`migrations/0004_cleaned.sql`) |
-| `source`, `consent_text_version` | Herkunft (`?quelle=`, sonst `website`; Import: `mailchimp-import`) und Version des Einwilligungstexts |
-| `signup_at`, `signup_ip`, `confirmed_at`, `confirm_ip` | Einwilligungsnachweis (UTC, IPv6 bis 45 Zeichen) |
-| `unsubscribed_at` | Abmeldung bzw. Bereinigung |
-| `confirm_token`, `confirm_expires_at`, `unsubscribe_token` | je 43 Zeichen, eindeutig |
+| `source`, `consent_text_version` | origin (`?quelle=`, otherwise `website`; import: `mailchimp-import`) and version of the consent text |
+| `signup_at`, `signup_ip`, `confirmed_at`, `confirm_ip` | proof of consent (UTC, IPv6 up to 45 characters) |
+| `unsubscribed_at` | unsubscribe or cleaning |
+| `confirm_token`, `confirm_expires_at`, `unsubscribe_token` | 43 characters each, unique |
 
-**`fotos`** (`migrations/0012_fotos.sql`, Stufe 2, Abschnitt 1.5)
+**`fotos`** (`migrations/0012_fotos.sql`, stage 2, section 1.5)
 
-| Spalte | Bedeutung |
+| Column | Meaning |
 |---|---|
-| `id` | fortlaufend, nur intern |
-| `token` | 43 Zeichen, zufällig, eindeutig (`fotos_token`); Name in `/fotos/<token>.jpg` |
-| `breite`, `hoehe` | Pixel nach dem Verkleinern (Breite höchstens 1200) |
-| `daten` | JPEG ohne Exif-Daten (`MEDIUMBLOB`, bis 16 MB; nach dem Verkleinern meist 100 bis 300 KB) |
-| `created_at` | Zeitpunkt der Übernahme (UTC), Index `fotos_created` für die Löschung nach 7 Tagen |
+| `id` | sequential, internal only |
+| `token` | 43 characters, random, unique (`fotos_token`); name in `/fotos/<token>.jpg` |
+| `breite`, `hoehe` | pixels after downscaling (width at most 1200) |
+| `daten` | JPEG without Exif data (`MEDIUMBLOB`, up to 16 MB; after downscaling mostly 100 to 300 KB) |
+| `created_at` | time of the takeover (UTC), index `fotos_created` for deletion after 7 days |
 
-Keine Fremdschlüssel: Ob ein Foto gebraucht wird, ergibt sich daraus, ob sein Token im HTML eines Newsletters
-steht. Die Fotos liegen damit in der Datensicherung der Datenbank (Abschnitt 3.4), ein eigenes Volume braucht es
-nicht.
+No foreign keys: whether a photo is needed follows from whether its token is in the HTML of a newsletter.
+The photos are therefore in the database backup (section 3.4); no separate volume is
+needed.
 
-**`campaigns`**: Betreff, `body_text`, `body_html`, Status `draft → approved → sending ⇄ paused → done`.
-**`deliveries`**: je Newsletter und Kontakt eine Zeile, Status `pending/sending/sent/failed/skipped`,
-`attempts`, `next_attempt_at`, `locked_at`, `last_error`, `sent_at`. Fremdschlüssel auf `campaigns` mit
-`ON DELETE CASCADE`, auf `contacts` **ohne** (`migrations/0003_campaigns.sql:29-30`) – ein Kontakt lässt sich
-erst löschen, wenn seine Sendungen weg sind (wichtig für Löschfristen, Abschnitt 4.3).
+**`campaigns`**: subject, `body_text`, `body_html`, status `draft → approved → sending ⇄ paused → done`.
+**`deliveries`**: one row per newsletter and contact, status `pending/sending/sent/failed/skipped`,
+`attempts`, `next_attempt_at`, `locked_at`, `last_error`, `sent_at`. Foreign key to `campaigns` with
+`ON DELETE CASCADE`, to `contacts` **without** (`migrations/0003_campaigns.sql:29-30`) – a contact can
+only be deleted once its sends are gone (important for retention periods, section 4.3).
 
-### 2.2 Bekannte Lücken im heutigen Modell
+### 2.2 Known gaps in today's model
 
-- **Kein Verlauf der Einwilligung.** Meldet sich eine wartende, abgemeldete oder bereinigte Adresse neu an,
-  werden `signup_*` überschrieben und `confirmed_at`, `confirm_ip`, `unsubscribed_at` geleert
-  (`src/store.rs:171`). Der Nachweis zeigt also immer nur die letzte Einwilligung.
-- **Kein Ereignisprotokoll** in der Datenbank (wer hat wann freigegeben, importiert, abgemeldet).
-- **Zuordnung zu Personen**: Über `/mcp` meldet sich jede Person mit ihrem Benutzer an (OAuth); Werkzeugaufrufe stehen mit Benutzer-ID im Protokoll (`event=mcp.tool`).
+- **No history of consent.** If a waiting, unsubscribed or cleaned address signs up again,
+  `signup_*` are overwritten and `confirmed_at`, `confirm_ip`, `unsubscribed_at` emptied
+  (`src/store.rs:171`). So the proof always shows only the last consent.
+- **No event log** in the database (who approved, imported, unsubscribed when).
+- **Attribution to people**: via `/mcp` every person signs in with their user (OAuth); tool calls are in the log with the user ID (`event=mcp.tool`).
 
-### 2.3 Geplant: Mitarbeiter-Benutzer und Benutzergruppen (nur Konzept)
+### 2.3 Planned: staff users and user groups (concept only)
 
-Nichts davon ist gebaut und nichts davon ist für den ersten Versand nötig. **Zweck:** Mitarbeiter pflegen die
-**Empfänger-Adressen** (ansehen, suchen, anlegen, ändern, abmelden). Newsletter schreiben, testen und
-freigeben gehört nicht dazu; das bleibt beim Unterkommando `campaign` bzw. der späteren Bedienung. Was ein
-Mitarbeiter darf, bestimmt allein seine **Benutzergruppe**. Mitarbeiter mit dem passenden Recht legen
-weitere Benutzer selbst an. Angemeldet wird nur per Passkey (WebAuthn), ein Passwort gibt es nicht (Stand
-4.12.2026, siehe `docs/entscheidungen.md`).
+None of this is built and none of it is needed for the first send. **Purpose:** staff maintain the
+**recipient addresses** (view, search, create, change, unsubscribe). Writing, testing and
+approving newsletters is not part of it; that stays with the subcommand `campaign` or the later operation. What a
+staff member may do is determined solely by their **user group**. Staff with the matching right create
+further users themselves. Sign-in is only by passkey (WebAuthn); there is no password (as of
+4.12.2026, see `docs/entscheidungen.md`).
 
-| Tabelle (geplant) | Spalten | Zweck |
+| Table (planned) | Columns | Purpose |
 |---|---|---|
-| `users` | `id`, `email` (eindeutig), `name`, `webauthn_handle` (16 Zufallsbytes, eindeutig), `created_by` → `users.id`, `created_at`, `last_login_at`, `disabled_at` | Mitarbeiter-Zugang. Keine Rechte am Benutzer selbst. |
-| `passkeys` | `id`, `user_id`, `credential_id` (eindeutig), `public_key` (P-256, SEC1), `sign_count`, `name`, `created_at`, `last_used_at` | Mehrere Passkeys je Benutzer; der letzte lässt sich nicht entfernen |
-| `passkey_challenges` | `challenge_hash`, `purpose` (`anmelden`/`registrieren`), `user_id`, `link_id`, `expires_at` | Einmalige Challenge, 5 Minuten |
-| `user_groups` | `id`, `name` (eindeutig), `description` | Benutzergruppe, z. B. „Adresspflege“, „Verwaltung“ |
-| `user_group_members` | `user_id`, `group_id`; PK aus beiden | Zugehörigkeit; ein Benutzer kann in mehreren Gruppen sein |
-| `user_group_rights` | `group_id`, `right`; PK aus beiden | Rechte der Gruppe, siehe Liste unten |
-| `setup_links` | `id`, `user_id`, `token_hash` (eindeutig), `expires_at`, `used_at`, `requested_ip` | Einrichtungslink für den ersten oder einen neuen Passkey |
-| `sessions` | `id`, `user_id`, `token_hash`, `created_at`, `expires_at`, `ip` | Anmeldung im Browser (Cookie `HttpOnly`, `Secure`, `SameSite=Strict`) |
-| `consent_events` | `id`, `contact_id`, `at`, `kind` (`signup`, `confirm`, `unsubscribe`, `import`, `clean`, `staff_add`, `staff_change`), `ip`, `source`, `consent_text_version`, `user_id` NULL, `note` | Verlauf des Nachweises statt Überschreiben (Lücke 2.2) |
-| `audit_log` | `id`, `at`, `user_id` NULL, `actor` (`web`, `cli`, `system`), `action`, `object_type`, `object_id`, `details` (JSON, ohne Adressen) | Protokoll: wer hat wann was geändert |
+| `users` | `id`, `email` (unique), `name`, `webauthn_handle` (16 random bytes, unique), `created_by` → `users.id`, `created_at`, `last_login_at`, `disabled_at` | staff access. No rights on the user itself. |
+| `passkeys` | `id`, `user_id`, `credential_id` (unique), `public_key` (P-256, SEC1), `sign_count`, `name`, `created_at`, `last_used_at` | several passkeys per user; the last one cannot be removed |
+| `passkey_challenges` | `challenge_hash`, `purpose` (`anmelden`/`registrieren`), `user_id`, `link_id`, `expires_at` | one-time challenge, 5 minutes |
+| `user_groups` | `id`, `name` (unique), `description` | user group, e.g. “Adresspflege”, “Verwaltung” |
+| `user_group_members` | `user_id`, `group_id`; PK of both | membership; a user can be in several groups |
+| `user_group_rights` | `group_id`, `right`; PK of both | rights of the group, see list below |
+| `setup_links` | `id`, `user_id`, `token_hash` (unique), `expires_at`, `used_at`, `requested_ip` | setup link for the first or a new passkey |
+| `sessions` | `id`, `user_id`, `token_hash`, `created_at`, `expires_at`, `ip` | sign-in in the browser (cookie `HttpOnly`, `Secure`, `SameSite=Strict`) |
+| `consent_events` | `id`, `contact_id`, `at`, `kind` (`signup`, `confirm`, `unsubscribe`, `import`, `clean`, `staff_add`, `staff_change`), `ip`, `source`, `consent_text_version`, `user_id` NULL, `note` | history of the proof instead of overwriting (gap 2.2) |
+| `audit_log` | `id`, `at`, `user_id` NULL, `actor` (`web`, `cli`, `system`), `action`, `object_type`, `object_id`, `details` (JSON, without addresses) | log: who changed what when |
 
-**Rechte** (feste Liste im Programm, Zuordnung zur Gruppe in der Datenbank): `kontakte.lesen`,
+**Rights** (fixed list in the program, assignment to the group in the database): `kontakte.lesen`,
 `kontakte.anlegen`, `kontakte.aendern`, `kontakte.abmelden`, `kontakte.export`, `benutzer.verwalten`
-(Benutzer anlegen, sperren, Gruppen zuweisen), `gruppen.verwalten`. Jede Route prüft genau ein Recht; ohne
-Gruppe darf ein Benutzer nichts. Der erste Benutzer entsteht über ein Unterkommando auf dem Server, das einen
-einmaligen Einrichtungslink ausgibt; es gibt keinen Standardzugang. Der letzte Benutzer mit `benutzer.verwalten` lässt sich nicht sperren.
+(create, lock users, assign groups), `gruppen.verwalten`. Every route checks exactly one right; without a
+group a user may do nothing. The first user is created via a subcommand on the server which prints a
+one-time setup link; there is no default access. The last user with `benutzer.verwalten` cannot be locked.
 
-**Benutzer anlegen:** Wer `benutzer.verwalten` hat, legt Name, Adresse und Gruppen fest. Das Programm
-schickt eine Einladung mit einmaligem Link (48 Stunden); der neue Benutzer richtet darüber seinen Passkey ein.
+**Creating users:** whoever has `benutzer.verwalten` sets name, address and groups. The program
+sends an invitation with a one-time link (48 hours); the new user sets up their passkey through it.
 
-**Passkey:** ES256 mit `residentKey` und `userVerification` „required“, ohne Attestierung. Die Challenge
-gilt 5 Minuten, einmal und nur für ihren Zweck; Ursprung, RP-ID, Benutzerprüfung und Signatur werden geprüft,
-ein zurückfallender Zähler wird abgelehnt. Nach außen gibt es für jeden Fehler dieselbe Antwort.
+**Passkey:** ES256 with `residentKey` and `userVerification` “required”, without attestation. The challenge
+is valid for 5 minutes, once and only for its purpose; origin, RP ID, user verification and signature are checked,
+a counter going backwards is rejected. To the outside there is the same answer for every error.
 
-**Neuer Passkey:** „Kein Passkey zur Hand?“ nimmt die Adresse und antwortet immer gleich (kein Hinweis, ob es
-den Benutzer gibt); alternativ schickt ein Verwalter den Link. Der Link enthält 32 Zufallsbytes, gespeichert
-wird nur der Hash, einmal verwendbar; selbst angefordert gilt er 60 Minuten, vom Verwalter geschickt 48 Stunden. Nach dem Einlösen enden alle Sitzungen des Benutzers. Drosselung je Adresse und IP wie bei
-der Anmeldung der Leser.
+**New passkey:** “Kein Passkey zur Hand?” takes the address and always answers the same (no hint whether
+the user exists); alternatively an administrator sends the link. The link contains 32 random bytes, only the
+hash is stored, usable once; self-requested it is valid for 60 minutes, sent by an administrator 48 hours. After redeeming it all sessions of the user end. Throttling per address and IP as for
+reader signup.
 
-**Adressen, die Mitarbeiter anlegen oder ändern:**
+**Addresses that staff create or change:**
 
-- *Anlegen:* Vorschlag als Vorgabe: Der Kontakt entsteht als `pending` mit `source = "mitarbeiter"` und
-  bekommt die normale Bestätigungs-Mail. Aktiv wird er erst durch seine eigene Bestätigung, der Nachweis ist
-  dann derselbe wie bei der Formular-Anmeldung. Ein direktes Aktivsetzen ohne Bestätigung wäre nur mit Pflichtfeld
-  „Woher stammt die Einwilligung“ (`consent_events.note`) vertretbar, siehe Entscheidung 9.
-- *Adresse ändern:* gilt als neue Adresse, also neue Bestätigungs-Mail an die neue Adresse; bis dahin bleibt
-  die alte gültig.
-- *Abmelden:* sofort, ohne Rückfrage. Ein abgemeldeter oder bereinigter Kontakt lässt sich von Mitarbeitern
-  **nicht** wieder aktiv setzen; das geht nur über eine neue Anmeldung des Lesers.
-- Jede dieser Handlungen schreibt eine Zeile in `consent_events` (mit `user_id`) und in `audit_log`.
+- *Creating:* proposal as default: the contact is created as `pending` with `source = "mitarbeiter"` and
+  gets the normal confirmation mail. It becomes active only through its own confirmation; the proof is
+  then the same as for the form signup. Setting active directly without confirmation would only be justifiable with a mandatory field
+  “Where does the consent come from” (`consent_events.note`), see decision 9.
+- *Changing the address:* counts as a new address, so a new confirmation mail to the new address; until then
+  the old one stays valid.
+- *Unsubscribing:* immediately, without a confirmation prompt. Staff **cannot** set an unsubscribed or cleaned contact
+  active again; that is only possible through a new signup by the reader.
+- Each of these actions writes a row into `consent_events` (with `user_id`) and into `audit_log`.
 
-Zielgruppen für Empfänger (Themen, Verteiler) sind davon unabhängig und nicht Teil dieses Abschnitts.
+Audiences for recipients (topics, distribution lists) are independent of this and not part of this section.
 
-## 3. Betrieb
+## 3. Operation
 
 ### 3.1 Deployment
 
-| Baustein | Stand |
+| Building block | State |
 |---|---|
-| Image: dreistufiges Dockerfile, Laufzeit `distroless/cc-debian12:nonroot`, Port 8080, ohne Root (`Dockerfile:23-28`) | gebaut |
-| CI baut das Image für `linux/amd64` und `linux/arm64` auf nativen Runnern, **ohne Push** (`.github/workflows/ci.yml:95-113`) | gebaut |
-| Image-Push nach GHCR (Tags kurzer SHA und `latest`) | **geplant** |
-| Deploy-Branch (Push baut und veröffentlicht das Image; Ausrollen bleibt manuell) | **geplant** |
-| Swarm-Stack: Dienst + MariaDB mit Volume, Healthcheck, hinter vorhandenem Reverse-Proxy | **geplant** |
-| Healthcheck: `GET /healthz` pingt die Datenbank (`src/web.rs:128-129`). Das distroless-Image hat weder Shell noch curl; ein Docker-`HEALTHCHECK` braucht ein eigenes Unterkommando (z. B. `newsletter healthz`) | Endpunkt gebaut, Unterkommando **offen** |
+| Image: three-stage Dockerfile, runtime `distroless/cc-debian12:nonroot`, port 8080, without root (`Dockerfile:23-28`) | built |
+| CI builds the image for `linux/amd64` and `linux/arm64` on native runners, **without push** (`.github/workflows/ci.yml:95-113`) | built |
+| Image push to GHCR (tags short SHA and `latest`) | **planned** |
+| Deploy branch (push builds and publishes the image; rollout stays manual) | **planned** |
+| Swarm stack: service + MariaDB with volume, healthcheck, behind the existing reverse proxy | **planned** |
+| Healthcheck: `GET /healthz` pings the database (`src/web.rs:128-129`). The distroless image has neither shell nor curl; a Docker `HEALTHCHECK` needs its own subcommand (e.g. `newsletter healthz`) | endpoint built, subcommand **open** |
 
-Wichtig für den Stack: **genau eine Instanz**. Die Drosselung der Anmeldungen zählt im Prozessspeicher
-(`src/web.rs:56`); mehrere Instanzen hätten je eigene Zähler. Der Versand selbst wäre durch `GET_LOCK` und
-`SKIP LOCKED` auch mit mehreren Instanzen sicher. Migrationen laufen beim Start, ebenfalls unter Sperre.
+Important for the stack: **exactly one instance**. The throttling of signups counts in process memory
+(`src/web.rs:56`); several instances would each have their own counters. Sending itself would be safe even with several instances thanks to `GET_LOCK` and
+`SKIP LOCKED`. Migrations run at start, also under a lock.
 
-### 3.2 Konfiguration
+### 3.2 Configuration
 
-Alle Werte aus Umgebungsvariablen (`src/config.rs:96`), vollständige Liste im README. Pflicht sind nur
-`DATABASE_URL` und `SMTP_FROM`. Ungültige Werte, ausdrücklich leere Pflichttexte und die alte Variable
-`NEWSLETTER_TRUST_PROXY` verhindern den Start (`src/config.rs:179-180`).
+All values from environment variables (`src/config.rs:96`), complete list in the README. Only
+`DATABASE_URL` and `SMTP_FROM` are mandatory. Invalid values, explicitly empty mandatory texts and the old variable
+`NEWSLETTER_TRUST_PROXY` prevent the start (`src/config.rs:179-180`).
 
-| Gruppe | Variablen |
+| Group | Variables |
 |---|---|
-| Datenbank, Mail | `DATABASE_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` |
-| Adresse | `NEWSLETTER_LISTEN`, `NEWSLETTER_PUBLIC_URL` (steht in jedem Link jeder Mail) |
-| Erscheinung | `NEWSLETTER_SENDER_NAME`, `NEWSLETTER_ACCENT_COLOR`, `NEWSLETTER_SIGNUP_*`, `NEWSLETTER_TOPIC` |
-| Nachweis, Proxy | `NEWSLETTER_CONSENT_VERSION`, `NEWSLETTER_TRUSTED_PROXIES` |
-| Versand | `NEWSLETTER_SEND_PER_MINUTE/_HOUR/_DAY` (Standard 10/60/500, `src/config.rs:173-175`), `NEWSLETTER_SEND_MAX_ATTEMPTS`, `NEWSLETTER_SEND_POLL_MS` |
-| Fotos aus dem Chat | `NEWSLETTER_FOTO_QUELLEN`: erlaubte Ursprünge der Chat-Anhänge, durch Komma getrennt; leer = aus. Ein ungültiger Eintrag verhindert den Start, sobald `/mcp` an ist (`src/main.rs:102`, `src/main.rs:279-281`) |
+| Database, mail | `DATABASE_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` |
+| Address | `NEWSLETTER_LISTEN`, `NEWSLETTER_PUBLIC_URL` (is in every link of every mail) |
+| Appearance | `NEWSLETTER_SENDER_NAME`, `NEWSLETTER_ACCENT_COLOR`, `NEWSLETTER_SIGNUP_*`, `NEWSLETTER_TOPIC` |
+| Proof, proxy | `NEWSLETTER_CONSENT_VERSION`, `NEWSLETTER_TRUSTED_PROXIES` |
+| Sending | `NEWSLETTER_SEND_PER_MINUTE/_HOUR/_DAY` (default 10/60/500, `src/config.rs:173-175`), `NEWSLETTER_SEND_MAX_ATTEMPTS`, `NEWSLETTER_SEND_POLL_MS` |
+| Photos from the chat | `NEWSLETTER_FOTO_QUELLEN`: allowed origins of chat attachments, comma-separated; empty = off. An invalid entry prevents the start as soon as `/mcp` is on (`src/main.rs:102`, `src/main.rs:279-281`) |
 
 ### 3.3 Secrets
 
-- Geheim sind `DATABASE_URL` (enthält das DB-Passwort) und `SMTP_PASS`. Beide gehören in Swarm-Secrets oder
-  eine Umgebungsdatei mit Rechten `600` auf dem Server, nie ins Repo. **Offen:** Das Programm liest heute nur
-  Umgebungsvariablen, keine `*_FILE`-Varianten; für Swarm-Secrets braucht es entweder diese Varianten oder einen
-  Wrapper (im distroless-Image ohne Shell schwierig). Vorschlag: `SMTP_PASS_FILE` und `DATABASE_URL_FILE`
-  ergänzen.
-- Das SMTP-Passwort erscheint nie in Logs (`src/config.rs:15-24`).
-- Das Repo wird in der CI über die ganze Historie mit gitleaks geprüft (`.github/workflows/ci.yml:118-127`).
+- Secret are `DATABASE_URL` (contains the DB password) and `SMTP_PASS`. Both belong in Swarm secrets or
+  an environment file with permissions `600` on the server, never in the repo. **Open:** today the program only reads
+  environment variables, no `*_FILE` variants; Swarm secrets need either these variants or a
+  wrapper (difficult in the distroless image without a shell). Proposal: add `SMTP_PASS_FILE` and `DATABASE_URL_FILE`.
+- The SMTP password never appears in logs (`src/config.rs:15-24`).
+- In CI the repo is checked with gitleaks over the whole history (`.github/workflows/ci.yml:118-127`).
 
-### 3.4 Backups (geplant)
+### 3.4 Backups (planned)
 
-Nicht gebaut. Die Datenbank ist zugleich der Einwilligungsnachweis, daher Vorschlag: täglich
-`mariadb-dump --single-transaction` als eigener Dienst im Stack, verschlüsselt auf ein zweites System,
-14 Tagesstände und 6 Monatsstände; Wiederherstellung einmal probeweise in eine leere Datenbank (das Programm
-legt fehlende Tabellen beim Start selbst an). Gelöschte Kontakte bleiben in alten Sicherungen bis zu deren
-Ablauf; das gehört in die Datenschutzinformation.
+Not built. The database is at the same time the proof of consent, hence the proposal: daily
+`mariadb-dump --single-transaction` as a service of its own in the stack, encrypted to a second system,
+14 daily states and 6 monthly states; restore once as a trial into an empty database (the program
+creates missing tables itself at start). Deleted contacts remain in old backups until these
+expire; this belongs in the privacy information.
 
-### 3.5 Proxy und Leser-IP
+### 3.5 Proxy and reader IP
 
-`NEWSLETTER_TRUSTED_PROXIES` nennt die eigenen Proxys als Adressen oder CIDR-Netze (`src/proxy.rs:20`).
-`X-Forwarded-For` wird nur ausgewertet, wenn die Verbindung von einem dieser Proxys kommt, und dann von rechts
-gelesen; es zählt der erste Eintrag, der kein eingetragener Proxy ist (`src/proxy.rs:47-65`). Leer = keinem
-Header trauen. Beleg: E2E-Test `n_leser_ip_hinter_vertrauenswuerdigem_proxy` (`tests/e2e.rs:1085`).
+`NEWSLETTER_TRUSTED_PROXIES` names the own proxies as addresses or CIDR networks (`src/proxy.rs:20`).
+`X-Forwarded-For` is only evaluated when the connection comes from one of these proxies, and then read from the
+right; the first entry that is not a registered proxy counts (`src/proxy.rs:47-65`). Empty = trust no
+header. Evidence: E2E test `n_leser_ip_hinter_vertrauenswuerdigem_proxy` (`tests/e2e.rs:1085`).
 
-**Vor dem ersten Deploy setzen**: Ohne Eintrag sehen Drosselung und Nachweis nur die Adresse des Proxys – alle
-Leser teilen sich dann die Grenze von 5 Anmeldungen je Minute, und `signup_ip` ist wertlos. Im Swarm-Overlay
-ist das typischerweise das Overlay-Netz des Proxys (z. B. `10.0.0.0/8`), aber nur, wenn außer dem Proxy niemand
-in dieses Netz kommt.
+**Set before the first deploy**: without an entry, throttling and proof only see the address of the proxy – all
+readers then share the limit of 5 signups per minute, and `signup_ip` is worthless. In a Swarm overlay
+this is typically the overlay network of the proxy (e.g. `10.0.0.0/8`), but only if nobody other than the proxy
+gets into this network.
 
-**Offen: Einbindung in eine bestehende Website.** Die API nimmt heute nur JSON an und setzt keine CORS-Header.
-Ein Formular auf einer fremden Domain kann also nicht direkt posten. Wege: (a) Link oder iframe auf die eigene
-Seite `/anmelden` (einfach, IP stimmt), (b) API auf derselben Domain über den Proxy einbinden, (c) die Website
-reicht serverseitig weiter – dann muss sie `X-Forwarded-For` setzen und als Proxy eingetragen sein.
-Weg (c) ist ohne eigene Technik abgedeckt und getestet: direkt, weitergereicht und gefälschte Angabe eines
-nicht eingetragenen Servers (E2E-Test `n2_weitergereichte_anmeldung_ueber_den_website_server`, README
-„Anmeldung über den Server der Website weiterreichen“, `docs/entscheidungen.md`).
+**Open: integration into an existing website.** Today the API only accepts JSON and sets no CORS headers.
+A form on a foreign domain therefore cannot post directly. Ways: (a) link or iframe to the own
+page `/anmelden` (simple, IP is correct), (b) integrate the API on the same domain via the proxy, (c) the website
+passes it on server-side – then it has to set `X-Forwarded-For` and be registered as a proxy.
+Way (c) is covered without own technology and tested: direct, forwarded and forged specification by a
+non-registered server (E2E test `n2_weitergereichte_anmeldung_ueber_den_website_server`, README
+“Anmeldung über den Server der Website weiterreichen”, `docs/entscheidungen.md`).
 
-## 4. Sicherheit und Datenschutz
+## 4. Security and data protection
 
-### 4.1 Sicherheit (gebaut)
+### 4.1 Security (built)
 
-- Strenge CSP ohne fremde Quellen (`src/web.rs:41`), `nosniff`, `Referrer-Policy: no-referrer`,
-  `Cache-Control: no-store` auf API-Antworten (Tokens stehen in URLs).
-- Tokens aus 32 Zufallsbytes (`src/links.rs:4-7`); Bestätigung und Abmeldung nur per POST.
-- Keine Auskunft, ob eine Adresse bekannt ist (gleiche Antworten bei Anmeldung und Abmeldelink).
-- Honeypot und Drosselung je IP. Kein Captcha, keine Fremdskripte.
-- Container ohne Root. SQL nur mit gebundenen Parametern (sqlx).
-- **Offen:** SMTP mit `Tls::Opportunistic` (`src/mailer.rs:224-226`): Bietet der Server kein STARTTLS an,
-  geht die Mail unverschlüsselt samt Anmeldedaten. Für einen externen Postausgang Vorschlag: TLS erzwingen
-  (eigene Variable, z. B. `SMTP_TLS=required|implicit`, damit auch Port 465 geht); Mailpit in Tests bleibt ohne.
+- Strict CSP without third-party sources (`src/web.rs:41`), `nosniff`, `Referrer-Policy: no-referrer`,
+  `Cache-Control: no-store` on API answers (tokens are in URLs).
+- Tokens of 32 random bytes (`src/links.rs:4-7`); confirmation and unsubscribe only via POST.
+- No information whether an address is known (same answers for signup and unsubscribe link).
+- Honeypot and throttling per IP. No captcha, no third-party scripts.
+- Container without root. SQL only with bound parameters (sqlx).
+- **Open:** SMTP with `Tls::Opportunistic` (`src/mailer.rs:224-226`): if the server offers no STARTTLS,
+  the mail goes unencrypted including the credentials. For an external outgoing server, proposal: enforce TLS
+  (own variable, e.g. `SMTP_TLS=required|implicit`, so that port 465 works too); Mailpit in tests stays without.
 
-### 4.2 Einwilligungsnachweis und Protokoll
+### 4.2 Proof of consent and log
 
-Je Kontakt gespeichert: Zeitpunkt und IP der Anmeldung und der Bestätigung, Quelle, Version des
-Einwilligungstexts (Abschnitt 2.1). Den Wortlaut je Version führt das Repo nicht; er muss beim Einsatz zu jeder
-Version von `NEWSLETTER_CONSENT_VERSION` archiviert werden.
+Stored per contact: time and IP of signup and confirmation, source, version of the
+consent text (section 2.1). The repo does not keep the wording per version; it has to be archived at deployment for every
+version of `NEWSLETTER_CONSENT_VERSION`.
 
-Protokoll heute: nur Programm-Log auf stderr (`src/main.rs:11-16`). Es nennt Kontakte nur mit ID, nie mit
-Adresse (z. B. `src/versand.rs:422`, `:431`); die Sendungen in `deliveries` mit `sent_at` und `last_error`
-belegen, wer wann welchen Newsletter bekam. Ein dauerhaftes Protokoll der Bedienung fehlt (geplant:
-`audit_log`, Abschnitt 2.3).
+Log today: only the program log on stderr (`src/main.rs:11-16`). It names contacts only by ID, never by
+address (e.g. `src/versand.rs:422`, `:431`); the sends in `deliveries` with `sent_at` and `last_error`
+prove who got which newsletter when. A permanent log of operation is missing (planned:
+`audit_log`, section 2.3).
 
-### 4.3 Löschfristen (offen, nicht gebaut)
+### 4.3 Retention periods (open, not built)
 
-Heute wird außer unbenutzten Fotos aus dem Chat (7 Tage, Abschnitt 1.5) nichts gelöscht. Vorschlag als
-täglicher Lauf im Versand-Task:
+Today nothing is deleted except unused photos from the chat (7 days, section 1.5). Proposal as a
+daily run in the sending task:
 
-| Daten | Vorschlag | Begründung |
+| Data | Proposal | Reason |
 |---|---|---|
-| `pending`, nie bestätigt | löschen 30 Tage nach `signup_at` | keine Einwilligung zustande gekommen |
-| `unsubscribed` | Adresse bleibt als Sperreintrag; `signup_ip`, `confirm_ip` nach Frist leeren | verhindert erneutes Anschreiben, z. B. durch einen späteren Import |
-| `cleaned` | wie `unsubscribed` | |
-| `deliveries` | nach 12 Monaten löschen oder auf Zahlen je Newsletter verdichten | Zustellnachweis nur begrenzt nötig |
-| Löschung auf Wunsch | Kontakt samt Sendungen löschen (FK ohne Cascade beachten) | Recht auf Löschung |
+| `pending`, never confirmed | delete 30 days after `signup_at` | no consent came about |
+| `unsubscribed` | address stays as a block entry; empty `signup_ip`, `confirm_ip` after a period | prevents writing again, e.g. through a later import |
+| `cleaned` | as `unsubscribed` | |
+| `deliveries` | delete after 12 months or condense to numbers per newsletter | delivery proof only needed for a limited time |
+| Deletion on request | delete contact including sends (mind the FK without cascade) | right to erasure |
 
-Die Frist für die IP nach Abmeldung ist eine Entscheidung (Frage 8).
+The period for the IP after unsubscribing is a decision (question 8).
 
-## 5. Tests und E2E
+## 5. Tests and E2E
 
-| Ebene | Was | Wo |
+| Level | What | Where |
 |---|---|---|
-| Einheitentests | Konfiguration, Proxy-Liste, CSV-Lesen, Mails | `src/*.rs` (`#[cfg(test)]`) |
-| Integration gegen MariaDB | Store, API, Versand, Import; jede Testdatenbank frisch | `tests/api.rs`, `tests/versand.rs`, `tests/import.rs` |
-| E2E (Feature `e2e`) | Programm als Prozess, echte MariaDB, Mails über Mailpit | `tests/e2e.rs` (Tests `a_` bis `o_`) |
-| Browser-E2E | Playwright gegen zwei laufende Instanzen | `e2e/browser.mjs` |
+| Unit tests | configuration, proxy list, CSV reading, mails | `src/*.rs` (`#[cfg(test)]`) |
+| Integration against MariaDB | store, API, sending, import; every test database fresh | `tests/api.rs`, `tests/versand.rs`, `tests/import.rs` |
+| E2E (feature `e2e`) | program as a process, real MariaDB, mails via Mailpit | `tests/e2e.rs` (tests `a_` to `o_`) |
+| Browser E2E | Playwright against two running instances | `e2e/browser.mjs` |
 
-Beispiele: Neustart mitten im Versand sendet nicht doppelt (`tests/e2e.rs:636`), Import mit Trockenlauf,
-Wiederholung und anschließendem Versand (`tests/e2e.rs:830`), alte Proxy-Variable verhindert den Start
+Examples: a restart in the middle of sending does not send twice (`tests/e2e.rs:636`), import with dry run,
+repetition and subsequent send (`tests/e2e.rs:830`), old proxy variable prevents the start
 (`tests/e2e.rs:1113`).
 
-- **Lokal:** `make test` (fmt, clippy, alle Tests gegen eigenen Container `newsletter-rs-test-mariadb`),
-  `make e2e` (eigene Container `newsletter-rs-e2e-mariadb` und `newsletter-rs-e2e-mailpit`, danach entfernt,
+- **Local:** `make test` (fmt, clippy, all tests against its own container `newsletter-rs-test-mariadb`),
+  `make e2e` (own containers `newsletter-rs-e2e-mariadb` and `newsletter-rs-e2e-mailpit`, removed afterwards,
   `scripts/e2e.sh`).
-- **CI** (`.github/workflows/ci.yml`): Jobs `test`, `e2e` (MariaDB 11 und Mailpit als Service-Container),
-  `image` (amd64 und arm64) und `gitleaks`.
-- Testadressen nur unter `example.test`; Mailchimp-Testdateien erfunden unter `tests/fixtures/mailchimp/`;
-  echte Exportnamen stehen in `.gitignore`.
+- **CI** (`.github/workflows/ci.yml`): jobs `test`, `e2e` (MariaDB 11 and Mailpit as service containers),
+  `image` (amd64 and arm64) and `gitleaks`.
+- Test addresses only under `example.test`; Mailchimp test files invented under `tests/fixtures/mailchimp/`;
+  real export names are in `.gitignore`.
 
-## 6. Offene Entscheidungen für Lino
+## 6. Open decisions for Lino
 
-Die Fristen gelten für den Plan „Einrichtung Mo 7.12., erster Versand Di 8.12. oder Mi 9.12.“. Ist bis
-Mo 7.12. 12:00 nichts abgenommen und eingerichtet, steht die Frage an, ob dieser eine Versand noch über
-den bisherigen Dienst geht.
+The deadlines apply to the plan “setup Mon 7.12., first send Tue 8.12. or Wed 9.12.”. If by
+Mon 7.12. 12:00 nothing is accepted and set up, the question arises whether this one send still goes through
+the previous service.
 
-| # | Bis wann | Frage | Hintergrund und Vorschlag |
+| # | By when | Question | Background and proposal |
 |---|---|---|---|
-| 1 | **Sa 5.12.** | SMTP-Ausgang und seine Grenzen | Postfach beim Hoster oder Versanddienst? Davon hängen `NEWSLETTER_SEND_PER_*`, Versanddauer, TLS-Modus und SPF/DKIM ab. Ohne Zahlen bleibt es bei 10/60/500. Ohne Antwort kein Testversand am Montag. |
-| 2 | **So 6.12.** | Öffentliche Adresse des Systems | `NEWSLETTER_PUBLIC_URL` steht in jedem Bestätigungs- und Abmeldelink; nach dem ersten Versand nicht mehr ändern. Nötig für Proxy, Zertifikat und die Einrichtung am Montag. |
-| 3 | **So 6.12.** | Einbindung in die Website | Link/iframe auf `/anmelden`, API über denselben Proxy oder serverseitig weiterreichen (Abschnitt 3.5)? Vorschlag für den Start: Link auf `/anmelden`, das braucht keinen Umbau. |
-| 4 | **So 6.12.** | Secrets im Swarm | `*_FILE`-Varianten ins Programm aufnehmen (Vorschlag, etwa eine Stunde Arbeit) oder Umgebungsdatei auf dem Server. Muss vor dem Paket für den Server feststehen. |
-| 5 | **Mo 7.12., vor der Einrichtung** | Vertrauenswürdige Proxys | `NEWSLETTER_TRUSTED_PROXIES` auf das Netz des eigenen Proxys setzen. Eine noch gesetzte `NEWSLETTER_TRUST_PROXY` bricht den Start ab. |
-| 6 | **Mo 7.12., vor dem echten Import** | Import: Ausnahme „nach Abmeldung neu angemeldet“ | Heute zählt nur `confirmed_at`. Soll bei wartenden Kontakten auch `signup_at` jünger als die Abmeldung reichen? Vor dem ersten Versand gibt es kaum eigene Anmeldungen; der Probelauf zeigt, ob der Fall überhaupt vorkommt. |
-| 7 | **Mo 7.12., vor dem echten Import** | Angemeldete ohne Bestätigungszeit | Übernehmen (Vorgabe) oder mit `--ohne-bestaetigung ueberspringen` weglassen? Der Probelauf nennt die Zahl. |
-| 8 | bis Ende Dezember | Aufbewahrung der IP nach Abmeldung, Löschfristen, Backups | Vorschlag: IP 3 Jahre nach Abmeldung leeren (Nachweisfrist), Adresse als Sperreintrag behalten; Fristen aus Abschnitt 4.3 und Aufbewahrung der Sicherungen bestätigen. Eine tägliche Sicherung sollte ab dem echten Import laufen. |
-| 9 | vor dem Bau der Adresspflege (nicht vor dem 7.12.) | Dürfen Mitarbeiter Adressen ohne Bestätigungs-Mail aktiv setzen? | Vorschlag: nein, immer Bestätigungs-Mail (Abschnitt 2.3). Dazu: welche Benutzergruppen es zum Start gibt (Vorschlag „Adresspflege“ und „Verwaltung“) und ob der Reset-Link 60 Minuten gelten soll. |
-| 10 | ohne Frist | Alter einsatzbezogener Satz in frühen öffentlichen Commits | Bleibt er in der Historie (nur Text, kein Secret) oder wird die Historie bereinigt? Bereinigen hieße Force-Push. |
+| 1 | **Sat 5.12.** | SMTP outgoing server and its limits | Mailbox at the hoster or a sending service? `NEWSLETTER_SEND_PER_*`, sending duration, TLS mode and SPF/DKIM depend on it. Without numbers it stays at 10/60/500. Without an answer no test send on Monday. |
+| 2 | **Sun 6.12.** | Public address of the system | `NEWSLETTER_PUBLIC_URL` is in every confirmation and unsubscribe link; do not change it after the first send. Needed for proxy, certificate and the setup on Monday. |
+| 3 | **Sun 6.12.** | Integration into the website | Link/iframe to `/anmelden`, API via the same proxy or pass on server-side (section 3.5)? Proposal for the start: link to `/anmelden`, that needs no rebuild. |
+| 4 | **Sun 6.12.** | Secrets in the Swarm | Add `*_FILE` variants to the program (proposal, about an hour of work) or environment file on the server. Must be settled before the package for the server. |
+| 5 | **Mon 7.12., before setup** | Trusted proxies | Set `NEWSLETTER_TRUSTED_PROXIES` to the network of the own proxy. A still set `NEWSLETTER_TRUST_PROXY` aborts the start. |
+| 6 | **Mon 7.12., before the real import** | Import: exception “signed up again after unsubscribing” | Today only `confirmed_at` counts. For waiting contacts, should `signup_at` younger than the unsubscribe also suffice? Before the first send there are hardly any own signups; the dry run shows whether the case occurs at all. |
+| 7 | **Mon 7.12., before the real import** | Subscribed ones without a confirmation time | Take over (default) or leave out with `--ohne-bestaetigung ueberspringen`? The dry run names the number. |
+| 8 | by the end of December | Retention of the IP after unsubscribing, retention periods, backups | Proposal: empty the IP 3 years after unsubscribing (proof period), keep the address as a block entry; confirm the periods from section 4.3 and the retention of the backups. A daily backup should run from the real import on. |
+| 9 | before building address maintenance (not before 7.12.) | May staff set addresses active without a confirmation mail? | Proposal: no, always a confirmation mail (section 2.3). Also: which user groups exist at the start (proposal “Adresspflege” and “Verwaltung”) and whether the reset link should be valid for 60 minutes. |
+| 10 | no deadline | Old deployment-related sentence in early public commits | Does it stay in the history (only text, no secret) or is the history cleaned up? Cleaning would mean a force push. |

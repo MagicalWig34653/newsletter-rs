@@ -1,6 +1,6 @@
-# Zusatz zu stack.yaml, nur während eines Schlüsselwechsels: update.sh bindet ihn ein, solange das Secret
-# <STACK>_encryption_key_old existiert. Der nächste Start verschlüsselt die Geheimnisse in der Datenbank mit dem neuen
-# Schlüssel; danach Secret und Zusatz entfernen (Deploy-Anleitung, Abschnitt „Schlüssel wechseln“).
+# Addition to stack.yaml, only during a key change: update.sh includes it as long as the secret
+# <STACK>_encryption_key_old exists. The next start re-encrypts the secrets in the database with the new key;
+# afterwards remove the secret and this addition (deploy guide, section "Changing the key").
 services:
   app:
     environment:

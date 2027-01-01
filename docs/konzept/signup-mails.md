@@ -1,232 +1,232 @@
-# Konzept: Anmelde-Mails bearbeiten (Bestätigung, Willkommen, Vormerkung)
+# Concept: editing signup mails (confirmation, welcome, pre-registration)
 
-Karte DD603CB1 (HITL 20.12. 16:47). Stand 20.12.2026. **Nur Konzept, gebaut wird nach deinem Ja.** Alle Bilder sind
-Skizzen mit erfundenen Beispieldaten im Aussehen der echten Verwaltung.
+Card DD603CB1 (HITL 20.12. 16:47). As of 20.12.2026. **Concept only, building happens after your yes.** All pictures are
+sketches with invented example data in the look of the real administration.
 
-Deine Frage: „Für Newsletter noch: wann kann man die Opt in Formulare und die Bestätigungs/Willkommensmails bearbeiten?“
+Your question: “Für Newsletter noch: wann kann man die Opt in Formulare und die Bestätigungs/Willkommensmails bearbeiten?”
 
-**Was seit der Annahme anders ist** (maßgeblich ist `docs/entscheidungen.md`): Es gibt nur die Ebene Newsletter,
-keine Vormerk-Mail und keine Mail je Tag. Der Menüpunkt heißt „Mails an Leser“. Die Skizzen A.1–A.7 wurden nicht ins
-Repo übernommen; sie hängen als PDF an der Karte.
+**What has changed since acceptance** (`docs/entscheidungen.md` is authoritative): there is only the newsletter level,
+no pre-registration mail and no mail per tag. The menu item is called “Mails an Leser”. The sketches A.1–A.7 were not
+taken into the repo; they are attached to the card as a PDF.
 
-## Kurz
+## In short
 
-- **Wann:** Die Mails in zwei Stufen. Stufe 1 (Text ändern, HTML, Vorschau, Test-Mail, Übernehmen, Standard, Willkommen
-  aus) braucht etwa **8 Agentenstunden** und kann direkt nach dem neuen Entwurfs-Werkzeug (Baukarten Entwurf A und B)
-  kommen. Stufe 2 (Gestalten mit Bausteinen) braucht etwa **4 Agentenstunden** und folgt dem Baukasten (Baukarte 11).
-  Die **Formulare** bekommen bis zum Gestalter (Karte BEFB64DC, Priorität bleibt) nur zwei kleine Ergänzungen, etwa
-  **2 Agentenstunden**. Der Gestalter selbst ist mit **16–20 Agentenstunden** geschätzt; er bekommt ein eigenes Konzept.
-- **Was:** Bestätigungs-Mail, Willkommens-Mail und Vormerk-Mail sind **je Kunde, je Newsletter und je Tag** bearbeitbar:
-  Betreff, Text und HTML, mit Platzhaltern. Bestätigungslink, Abmelde- bzw. Austragen-Link, Impressum und Datenschutz
-  sind **fest** und lassen sich nicht entfernen.
-- **Wie:** Es ist **dasselbe Werkzeug wie beim Entwurf** (Konzept 6: Gestalten, Text ändern, HTML, Vollbild,
-  Handy/Rechner). Statt „Versand“ steht rechts „Diese Mail“, statt Test → Code → Freigabe heißt es **Test-Mail →
-  Übernehmen**. Die Vorschau ist die Mail, wie sie beim Versand rausgeht.
-- **Wo:** ein neuer Menüpunkt **„Anmelde-Mails“** unter „Formulare“. Die beiden Felder für Betreff und Text im
-  Tag-Fenster entfallen; dort führt „Mail bearbeiten“ hin. So gibt es jede Mail genau einmal.
-- **Assistent (MCP):** kann dasselbe; die Werkzeuge des Entwurfs gelten auch für Anmelde-Mails.
+- **When:** the mails in two stages. Stage 1 (change text, HTML, preview, test mail, apply, default, welcome off)
+  needs about **8 agent hours** and can come directly after the new draft tool (build cards draft A and B). Stage 2
+  (design with blocks) needs about **4 agent hours** and follows the block builder (build card 11).
+  Until the designer (card BEFB64DC, priority stays), the **forms** get only two small additions, about
+  **2 agent hours**. The designer itself is estimated at **16–20 agent hours**; it gets its own concept.
+- **What:** confirmation mail, welcome mail and pre-registration mail can be edited **per customer, per newsletter and per tag**:
+  subject, text and HTML, with placeholders. Confirmation link, unsubscribe or withdraw link, imprint and privacy
+  are **fixed** and cannot be removed.
+- **How:** it is **the same tool as for the draft** (concept 6: design, change text, HTML, full screen,
+  phone/desktop). Instead of “Versand”, “Diese Mail” is on the right; instead of test → code → approval it is **test mail →
+  apply**. The preview is the mail as it goes out when sent.
+- **Where:** a new menu item **“Anmelde-Mails”** under “Formulare”. The two fields for subject and text in the
+  tag window are dropped; “Mail bearbeiten” there leads to it. So every mail exists exactly once.
+- **Assistant (MCP):** can do the same; the draft tools also apply to signup mails.
 
-## Fragen an dich (je eine Empfehlung)
+## Questions for you (one recommendation each)
 
-1. **Erst übernehmen, dann gültig:** Änderungen speichern sich automatisch, gelten für Leser aber erst nach einer
-   Test-Mail und „Übernehmen“ (ohne Code, weil nichts an viele Personen auf einmal geht). Empfehlung: ja. Sonst bekäme
-   eine Person, die sich gerade anmeldet, eine halb geschriebene Mail.
-2. **Platzhalter „Name“** heißt hier der Name des Absenders (Kunde oder Newsletter). Den Namen der Person kennt das
-   Programm nicht, die Anmeldeseite fragt ihn nicht ab. Empfehlung: kein Feld für den Namen der Person (Begründung im
-   Abschnitt „Anmeldeseite bis zum Gestalter“).
-3. **Impressum-Link im festen Fuß aller Leser-Mails**, auch im Newsletter selbst (heute fehlt er dort). Ohne
-   eingetragenes Impressum wird nur gewarnt, der Versand bleibt möglich. Empfehlung: ja, ein Fuß für alle Mails an
-   Leser.
-4. **Zwei Stufen** (erst Text und HTML, dann Bausteine). Empfehlung: ja. So sind die Mails früher änderbar und hängen
-   nicht am Baukasten.
+1. **Apply first, then valid:** changes save automatically, but apply to readers only after a
+   test mail and “Übernehmen” (without a code, because nothing goes to many people at once). Recommendation: yes. Otherwise
+   a person signing up at that moment would get a half-written mail.
+2. **Placeholder “Name”** here means the name of the sender (customer or newsletter). The program does not know the
+   person's name; the signup page does not ask for it. Recommendation: no field for the person's name (reasons in the
+   section “Signup page until the designer”).
+3. **Imprint link in the fixed footer of all reader mails**, also in the newsletter itself (today it is missing there). Without
+   an entered imprint there is only a warning; sending stays possible. Recommendation: yes, one footer for all mails to
+   readers.
+4. **Two stages** (first text and HTML, then blocks). Recommendation: yes. That way the mails can be changed earlier and do
+   not depend on the block builder.
 
-## Was es heute gibt
+## What exists today
 
-| Mail | Heute | Fehlt |
+| Mail | Today | Missing |
 |---|---|---|
-| Bestätigungs-Mail Newsletter | fester Text im Programm, nur Absender und Newsletter-Name wechseln; je Formular abschaltbar | eigener Betreff und Text, HTML, Vorschau, Test |
-| Willkommens-Mail | fester Text, „Thema“ aus den Einstellungen; geht immer raus, wenn bestätigt wird | eigener Text, abschalten |
-| Vormerk-Mail je Tag | Betreff und Text (nur Text, bis 2.000 Zeichen) im Tag-Fenster, Platzhalter `{{tag}}` und `{{kunde}}` | HTML, Vorschau, Test, Standard je Kunde |
-| Anmeldeseite | Überschrift, Einleitung, Knopf, Thema je bis 200 Zeichen, Akzentfarbe, Links zu Datenschutz und Impressum; Satz neben dem Häkchen fest | längere Einleitung; der feste Satz ist in der Verwaltung nicht zu sehen |
+| Newsletter confirmation mail | fixed text in the program, only sender and newsletter name change; can be switched off per form | own subject and text, HTML, preview, test |
+| Welcome mail | fixed text, “Thema” from the settings; always goes out on confirmation | own text, switching off |
+| Pre-registration mail per tag | subject and text (text only, up to 2,000 characters) in the tag window, placeholders `{{tag}}` and `{{kunde}}` | HTML, preview, test, default per customer |
+| Signup page | heading, introduction, button, topic each up to 200 characters, accent colour, links to privacy and imprint; sentence next to the checkbox fixed | longer introduction; the fixed sentence is not visible in the administration |
 
-Alle drei Mails gehen heute nur als reiner Text raus. Danach bekommen sie wie der Newsletter HTML und Textfassung.
+Today all three mails go out as plain text only. Afterwards they get HTML and a text version like the newsletter.
 
-## Übersicht „Anmelde-Mails“
+## Overview “Anmelde-Mails”
 
-- **Drei Ebenen**, von allgemein zu genau:
-  - **Kunde** gilt für alle seine Newsletter.
-  - **Newsletter:** Eine eigene Fassung gibt es nur, wenn der Kunde mehrere Newsletter hat; sonst entfällt dieser
-    Abschnitt.
-  - **Tag:** „Standard für alle Tags“, dazu je Tag eine eigene Fassung.
-  - Ohne eigene Fassung gilt die nächst allgemeinere. Ganz oben steht die Vorgabe des Programms.
-- **Zeilen:** Je Zeile stehen Betreff, Stand („angepasst“, „aus“, „noch nicht übernommen“) mit Person und Datum sowie
-  „Bearbeiten“. „Eigene Fassung“ legt eine Kopie der geltenden Mail an.
-- **Ob überhaupt eine Bestätigungs-Mail rausgeht,** bleibt wie heute je Formular eingestellt (Einstellungen, Formulare,
-  Tag-Fenster). Das ist eine Eigenschaft des Anmeldewegs, nicht des Textes. Es gibt keinen zweiten Schalter.
-- **Rechte:** wie heute bei Tags und Anmeldeseite. Mit `newsletter.verwalten` kann man sehen und ändern. Ohne dieses
-  Recht fehlt der Menüpunkt.
+- **Three levels**, from general to specific:
+  - **Customer** applies to all their newsletters.
+  - **Newsletter:** an own version only exists if the customer has several newsletters; otherwise this section
+    is omitted.
+  - **Tag:** “Standard für alle Tags”, plus an own version per tag.
+  - Without an own version the next more general one applies. At the very top is the program's default.
+- **Rows:** each row shows subject, state (“angepasst”, “aus”, “noch nicht übernommen”) with person and date, and
+  “Bearbeiten”. “Eigene Fassung” creates a copy of the currently applying mail.
+- **Whether a confirmation mail goes out at all** stays set per form as today (settings, forms,
+  tag window). That is a property of the signup route, not of the text. There is no second switch.
+- **Rights:** as today for tags and signup page. With `newsletter.verwalten` you can view and change. Without this
+  right the menu item is missing.
 
-## Bestätigungs-Mail bearbeiten
+## Editing the confirmation mail
 
-- **Kopf:** Name der Mail, Speicherstand, Geltungsbereich. Rechts stehen die Schritte **Test-Mail → Übernehmen** mit
-  dem jeweils nächsten Knopf, wie die Leiste im Entwurf.
-- **Mitte:** die Mail in der Gestaltung des Kunden (Akzentfarbe, Absender). Platzhalter erscheinen als blaue Marken.
-- **Pflichtteile:**
-  - Der Bestätigen-Knopf lässt sich verschieben und neu beschriften. Statt „Löschen“ zeigt seine Leiste ein Schloss.
-    Den Link setzt das Programm je Person.
-  - Der Fuß ist fest: Er sagt, warum die Mail kommt, und hat Links zu Impressum und Datenschutz. Bei der
-    Vormerk-Mail kommt „Austragen“ dazu, bei der Willkommens-Mail „Abmelden“.
-- **Rechts „Diese Mail“:**
-  - Geltungsbereich, Platzhalter zum Einfügen und die Liste der festen Teile.
-  - Absender, Spam-Einschätzung und Textfassung wie im Entwurf.
-  - „Zurück auf Standard“.
-- **Bausteine:** dieselben wie im Entwurf. „Zwei Spalten“ fehlt, weil es für eine kurze Mail keinen Nutzen hat.
+- **Head:** name of the mail, save state, scope. On the right are the steps **test mail → apply** with
+  the respective next button, like the bar in the draft.
+- **Middle:** the mail in the customer's design (accent colour, sender). Placeholders appear as blue chips.
+- **Mandatory parts:**
+  - The confirm button can be moved and relabelled. Instead of “Löschen” its bar shows a lock.
+    The program sets the link per person.
+  - The footer is fixed: it says why the mail arrives and has links to imprint and privacy. The
+    pre-registration mail additionally gets “Austragen”, the welcome mail “Abmelden”.
+- **On the right “Diese Mail”:**
+  - Scope, placeholders to insert and the list of fixed parts.
+  - Sender, spam assessment and text version as in the draft.
+  - “Zurück auf Standard”.
+- **Blocks:** the same as in the draft. “Zwei Spalten” is missing because it is of no use for a short mail.
 
-**Platzhalter.** In der Oberfläche erscheinen sie als Marken; im HTML stehen sie in doppelten geschweiften Klammern.
+**Placeholders.** In the UI they appear as chips; in the HTML they are in double curly braces.
 
-| Marke | Im HTML | Wird zu |
+| Chip | In the HTML | Becomes |
 |---|---|---|
-| Absender | `{{customer}}` | Absendername des Newsletters, sonst Name des Kunden |
-| Newsletter | `{{newsletter}}` | Name des Newsletters |
-| Tag | `{{tag}}` | Name des Tags (nur Vormerk-Mail) |
-| Gültigkeit | `{{valid_days}}` | „7 Tage“ (Gültigkeit des Bestätigungslinks) |
-| Thema | `{{topic}}` | „Thema“ aus den Einstellungen (nur Willkommens-Mail) |
-| Link | `{{confirm_link}}` | Bestätigungslink; Pflicht in Bestätigungs- und Vormerk-Mail |
+| Absender | `{{customer}}` | sender name of the newsletter, otherwise name of the customer |
+| Newsletter | `{{newsletter}}` | name of the newsletter |
+| Tag | `{{tag}}` | name of the tag (pre-registration mail only) |
+| Gültigkeit | `{{valid_days}}` | “7 Tage” (validity of the confirmation link) |
+| Thema | `{{topic}}` | “Thema” from the settings (welcome mail only) |
+| Link | `{{confirm_link}}` | confirmation link; mandatory in confirmation and pre-registration mail |
 
-Ein unbekannter Platzhalter wird beim Speichern abgelehnt, die Meldung nennt die möglichen. Gespeicherte Texte mit
-`{{kunde}}` werden beim Update einmalig auf `{{customer}}` umgeschrieben.
+An unknown placeholder is rejected on saving; the message names the possible ones. Stored texts with
+`{{kunde}}` are rewritten once to `{{customer}}` on update.
 
-## Willkommens-Mail, Test-Mail und Übernehmen
+## Welcome mail, test mail and applying
 
-- **Abschalten:** Der Schalter „Willkommens-Mail verschicken“ steht oben in „Diese Mail“. Er wirkt sofort, auch ohne
-  Test-Mail, weil keine Mail entsteht. Er lässt sich je Kunde und je Newsletter setzen (Bild A.1, „Konzerte“).
-- **Test-Mail an mich:**
-  - Die Test-Mail geht an die Adresse der angemeldeten Person und zeigt genau die Mail, wie sie Leser bekämen, mit
-    Beispielwerten.
-  - Die Links darin führen auf eine Seite „Das war eine Test-Mail“ und melden niemanden an oder ab.
-- **Übernehmen** ist erst nach einer Test-Mail des aktuellen Stands möglich. Danach gilt die neue Fassung für alle
-  folgenden Anmeldungen.
-  - Schon verschickte Mails bleiben, wie sie sind.
-  - Wer noch einen offenen Bestätigungslink hat, für den gilt der Link weiter.
-- **Fassungen:** Wie im Entwurf bleiben die letzten 30 übernommenen Fassungen unter „Frühere Fassungen“.
+- **Switching off:** the switch “Willkommens-Mail verschicken” is at the top of “Diese Mail”. It takes effect immediately, even without
+  a test mail, because no mail is created. It can be set per customer and per newsletter (picture A.1, “Konzerte”).
+- **Test mail to me:**
+  - The test mail goes to the address of the signed-in person and shows exactly the mail as readers would get it, with
+    example values.
+  - The links in it lead to a page “Das war eine Test-Mail” and sign nobody up or off.
+- **Apply** is only possible after a test mail of the current state. After that the new version applies to all
+  following signups.
+  - Mails already sent stay as they are.
+  - For anyone who still has an open confirmation link, the link remains valid.
+- **Versions:** as in the draft, the last 30 applied versions remain under “Frühere Fassungen”.
 
-## HTML und fehlende Pflichtteile
+## HTML and missing mandatory parts
 
-- Fehlt im HTML der Platzhalter für den Bestätigungslink, sind Test-Mail und Übernehmen gesperrt. Die Meldung zeigt,
-  wie der Link aussehen muss. Bis dahin gilt weiter die bisher übernommene Fassung.
-- Den festen Fuß setzt das Programm immer selbst unter das HTML. Er ist im Code-Feld nur als Hinweis zu sehen und kann
-  dort nicht entfernt werden.
-- Wie im Entwurf: Wer eine Baukasten-Mail im HTML ändert, macht daraus eingefügtes HTML. Vorher fragt die Seite nach.
+- If the placeholder for the confirmation link is missing in the HTML, test mail and apply are locked. The message shows
+  what the link has to look like. Until then the previously applied version stays in effect.
+- The program always sets the fixed footer below the HTML itself. In the code field it is only visible as a note and cannot
+  be removed there.
+- As in the draft: whoever changes a block builder mail in the HTML turns it into pasted HTML. The page asks first.
 
-## Zurück auf Standard
+## Back to default
 
-- Gilt sofort, nach der Rückfrage. Die Vorgabe ist geprüft, eine Test-Mail ist dafür nicht nötig.
-- Die bisherige Fassung bleibt unter „Frühere Fassungen“.
-- Eigene Fassungen genauerer Ebenen (ein Newsletter, ein Tag) bleiben. Die Rückfrage nennt sie.
+- Takes effect immediately, after the confirmation prompt. The default is checked; no test mail is needed for it.
+- The previous version remains under “Frühere Fassungen”.
+- Own versions of more specific levels (a newsletter, a tag) remain. The prompt names them.
 
-## Tag-Fenster
+## Tag window
 
-- Die Felder „Betreff“ und „Text der Bestätigungs-Mail“ entfallen.
-- Bestehende Texte übernimmt das Update als eigene Fassung des Tags, ohne Änderung am Wortlaut. Nach dem Update sieht
-  die Mail darum gleich aus, nur mit HTML-Fassung und festem Fuß.
-- Der Formular-Dialog (Formulare) zeigt dieselbe Zeile mit „Mail bearbeiten“.
+- The fields “Betreff” and “Text der Bestätigungs-Mail” are dropped.
+- The update takes over existing texts as the tag's own version, without changing the wording. After the update
+  the mail therefore looks the same, only with an HTML version and fixed footer.
+- The form dialog (Formulare) shows the same row with “Mail bearbeiten”.
 
-## Anmeldeseite bis zum Gestalter
+## Signup page until the designer
 
-Die Anmeldeseite braucht bis zum Gestalter (BEFB64DC, Priorität unverändert) nur zwei kleine Ergänzungen:
+Until the designer (BEFB64DC, priority unchanged), the signup page needs only two small additions:
 
-1. **Einleitung bis 1.000 Zeichen mit Absätzen** (heute 200). Dann passen ein Satz zum Inhalt und ein Satz zum
-   Datenschutz.
-2. **Satz neben dem Häkchen in den Einstellungen anzeigen**, mit Fassung und Datum, nur zum Lesen. Heute steht er nur
-   auf der Seite selbst.
+1. **Introduction up to 1,000 characters with paragraphs** (today 200). Then a sentence about the content and a sentence about
+   privacy fit in.
+2. **Show the sentence next to the checkbox in the settings**, with version and date, read-only. Today it is only
+   on the page itself.
 
-**Bewusst nicht vorgezogen:**
-- **Eigener Satz neben dem Häkchen.** Er ist der Nachweis der Einwilligung; ein änderbarer Satz braucht eine
-  Fassungsverwaltung, und die gehört zum Gestalter.
-- **Ein Feld „Name“.** Die Bestätigungs-Mail geht an eine noch nicht geprüfte Adresse. Mit einem Namensfeld könnte jeder
-  beliebigen Text in eine Mail an fremde Adressen schreiben. Außerdem gilt: nur so viele Daten wie nötig.
-- **Weitere Felder, eigene Gestaltung und mehrere Formulare je Newsletter:** gehören zum Gestalter.
+**Deliberately not brought forward:**
+- **An own sentence next to the checkbox.** It is the proof of consent; a changeable sentence needs
+  version management, and that belongs to the designer.
+- **A field “Name”.** The confirmation mail goes to a not yet verified address. With a name field anyone could
+  write arbitrary text into a mail to strangers' addresses. Also: only as much data as necessary.
+- **Further fields, own design and several forms per newsletter:** belong to the designer.
 
-## Zustände
+## States
 
-| Zustand | Verhalten |
+| State | Behaviour |
 |---|---|
-| Vorgabe, nie angepasst | Zeile „Vorgabe des Programms“; „Bearbeiten“ öffnet die Vorgabe, die erste Änderung legt die eigene Fassung an |
-| Geändert, nicht übernommen | Zeile und Kopf: „Änderung … noch nicht übernommen“; Leser bekommen weiter die übernommene Fassung |
-| Pflichtteil fehlt (nur HTML) | rote Meldung mit Behebung, Test-Mail und Übernehmen gesperrt |
-| Unbekannter Platzhalter | Meldung am Text mit den möglichen Platzhaltern; nichts wird gespeichert, bis er korrigiert ist |
-| Impressum nicht eingetragen | Hinweis in „Diese Mail“ mit Link zu den Einstellungen; Fuß ohne den Link, Versand möglich |
-| Willkommens-Mail aus | Zeile „aus“; im Editor bleibt der Text änderbar, Hinweis „wird nicht verschickt“ |
-| Bestätigungs-Mail im Formular aus | Mail bleibt bearbeitbar; Hinweis „Diese Mail geht gerade bei keinem Formular raus“ mit Link |
-| Keine Tags | Abschnitt „Vormerkungen“ zeigt nur „Standard für alle Tags“ und den Satz „Tags legen Sie unter Tags an“ |
-| Laden | Platzhalter in Form der Zeilen bzw. von Kopf, Leiste und Mail |
-| Nicht gespeichert | wie im Entwurf (Konzept 6, Bild 6.6): Änderung bleibt, Test-Mail und Übernehmen gesperrt |
-| Gleichzeitig geändert | wie im Entwurf: Name und Zeit, „Neu laden“ oder „Meine Fassung behalten“ |
-| Handy | eine Spalte, Leiste Gestalten · Text · HTML · Vorschau, „Diese Mail“ unter der Mail (Bild A.2 Handy) |
+| Default, never adapted | row “Vorgabe des Programms”; “Bearbeiten” opens the default, the first change creates the own version |
+| Changed, not applied | row and head: “Änderung … noch nicht übernommen”; readers still get the applied version |
+| Mandatory part missing (HTML only) | red message with fix, test mail and apply locked |
+| Unknown placeholder | message at the text with the possible placeholders; nothing is saved until it is corrected |
+| Imprint not entered | notice in “Diese Mail” with link to the settings; footer without the link, sending possible |
+| Welcome mail off | row “aus”; in the editor the text stays changeable, notice “wird nicht verschickt” |
+| Confirmation mail off in the form | mail stays editable; notice “Diese Mail geht gerade bei keinem Formular raus” with link |
+| No tags | section “Vormerkungen” shows only “Standard für alle Tags” and the sentence “Tags legen Sie unter Tags an” |
+| Loading | placeholders in the shape of the rows, or of head, bar and mail |
+| Not saved | as in the draft (concept 6, picture 6.6): change remains, test mail and apply locked |
+| Changed at the same time | as in the draft: name and time, “Neu laden” or “Meine Fassung behalten” |
+| Phone | one column, bar Gestalten · Text · HTML · Vorschau, “Diese Mail” below the mail (picture A.2 phone) |
 
-## Assistent und MCP
+## Assistant and MCP
 
-Jede Funktion gibt es einmal in der Oberfläche und einmal im MCP. Wo das Entwurfs-Werkzeug schon ein MCP-Werkzeug hat,
-gilt es auch für Anmelde-Mails. Es gibt kein zweites.
+Every function exists once in the UI and once in MCP. Where the draft tool already has an MCP tool,
+it also applies to signup mails. There is no second one.
 
-| Werkzeug | Neu oder erweitert | Was |
+| Tool | New or extended | What |
 |---|---|---|
-| `signup_mails` | neu | Liste wie Bild A.1: Art, Ebene, Stand, an/aus, Betreff |
-| `draft_read`, `draft_text_replace`, `entwurf_speichern` (`blocks`/`html`) | erweitert | nehmen statt einer Entwurfs-Kennung auch eine Anmelde-Mail (`signup_mail: {kind, newsletter?, tag?}`); Speichern legt nur den Stand an, der noch übernommen werden muss |
-| `signup_mail_test` | neu | Test-Mail an die Adresse der angemeldeten Person |
-| `signup_mail_publish` | neu | Übernehmen; nur nach Test-Mail des aktuellen Stands |
-| `signup_mail_reset` | neu | Zurück auf Standard, verlangt `confirm` |
-| `signup_mail_welcome` | neu | Willkommens-Mail an/aus je Kunde oder Newsletter |
-| `tag_speichern` | geändert | nimmt keinen Mail-Betreff und -Text mehr; alte Aufrufe damit bekommen eine Meldung mit dem neuen Weg |
+| `signup_mails` | new | list as in picture A.1: kind, level, state, on/off, subject |
+| `draft_read`, `draft_text_replace`, `entwurf_speichern` (`blocks`/`html`) | extended | instead of a draft identifier also take a signup mail (`signup_mail: {kind, newsletter?, tag?}`); saving only creates the state that still has to be applied |
+| `signup_mail_test` | new | test mail to the address of the signed-in person |
+| `signup_mail_publish` | new | apply; only after a test mail of the current state |
+| `signup_mail_reset` | new | back to default, requires `confirm` |
+| `signup_mail_welcome` | new | welcome mail on/off per customer or newsletter |
+| `tag_speichern` | changed | no longer takes mail subject and text; old calls with them get a message with the new way |
 
-Rechte: Der Assistent braucht wie bei Tags `assistent.versenden` **und** `newsletter.verwalten`.
+Rights: as with tags, the assistant needs `assistent.versenden` **and** `newsletter.verwalten`.
 
-## Technik in einem Satz je Punkt
+## Technology in one sentence per point
 
-- **Speicher:**
-  - Neue Tabelle `signup_mail_templates` mit Kunde, optional Newsletter oder Tag, Art (`confirm`, `welcome`,
-    `preregistration_confirm`), Betreff, Bausteinen oder HTML, Textfassung, an/aus sowie übernommener und offener
-    Stand.
-  - Die Fassungen liegen in derselben Fassungstabelle wie beim Entwurf.
-  - Die Migration fügt nur hinzu. `tags.mail_betreff` und `tags.mail_text` werden kopiert und bleiben für den Rückweg
-    stehen.
-- **Eine Stelle zum Bauen:**
-  - `signup_mail` erzeugt Vorschau, Test-Mail und echte Mail aus derselben Funktion.
-  - Sie ersetzt `confirm_mail`, `welcome_mail` und `vormerk_mail` in `src/mailer.rs`. Die bisherigen Texte werden
-    die Vorgaben des Programms. So bleibt kein toter Pfad.
-  - HTML und Textfassung entstehen über `mail_blocks` aus Konzept 6.
-- **Fester Fuß:**
-  - Eine Funktion für alle Leser-Mails, aufgebaut wie `reader_footer` heute.
-  - Darin stehen Grund, Abmelden bzw. Austragen und die Links zu Impressum und Datenschutz.
-  - `List-Unsubscribe` bleibt, wo es heute steht.
-- **Test-Links:** Test-Mails tragen einen eigenen Token, den nur die Seite „Das war eine Test-Mail“ annimmt.
+- **Storage:**
+  - New table `signup_mail_templates` with customer, optionally newsletter or tag, kind (`confirm`, `welcome`,
+    `preregistration_confirm`), subject, blocks or HTML, text version, on/off as well as applied and open
+    state.
+  - The versions are in the same version table as for the draft.
+  - The migration only adds. `tags.mail_betreff` and `tags.mail_text` are copied and stay for the way
+    back.
+- **One place to build:**
+  - `signup_mail` produces preview, test mail and real mail from the same function.
+  - It replaces `confirm_mail`, `welcome_mail` and `vormerk_mail` in `src/mailer.rs`. The previous texts become
+    the program's defaults. So no dead path remains.
+  - HTML and text version are produced via `mail_blocks` from concept 6.
+- **Fixed footer:**
+  - One function for all reader mails, structured like `reader_footer` today.
+  - It contains the reason, unsubscribe or withdraw and the links to imprint and privacy.
+  - `List-Unsubscribe` stays where it is today.
+- **Test links:** test mails carry their own token, which only the page “Das war eine Test-Mail” accepts.
 - **Tests:**
-  - E2E gegen Mailpit je Art und Ebene: Die geänderte Mail kommt an, Pflichtlinks sind enthalten und wirken.
-  - Die Test-Mail meldet niemanden an.
-  - Bei „Willkommen aus“ geht keine Mail raus.
-  - „Zurück auf Standard“ wirkt.
-  - Browser-Test für Bild A.1–A.7, hell und dunkel, Handy und Rechner.
+  - E2E against Mailpit per kind and level: the changed mail arrives, mandatory links are contained and work.
+  - The test mail signs nobody up.
+  - With “welcome off” no mail goes out.
+  - “Zurück auf Standard” works.
+  - Browser test for pictures A.1–A.7, light and dark, phone and desktop.
 
-## Bauaufwand und Reihenfolge
+## Build effort and order
 
-| Stufe | Inhalt | Agentenstunden | Hängt an |
+| Stage | Content | Agent hours | Depends on |
 |---|---|---|---|
-| 1 | Tabelle, eine Funktion für alle drei Mails samt Vorgaben, fester Fuß mit Impressum, Seite „Anmelde-Mails“, Text ändern und HTML, Vorschau, Test-Mail, Übernehmen, Zurück auf Standard, Willkommen aus, Tag-Fenster, MCP, E2E | ca. 8 | Entwurf A und B (Baukarten 2 und 5) |
-| 2 | Gestalten mit Bausteinen, Bestätigen-Knopf als fester Baustein, Vorgaben als Bausteine | ca. 4 | Baukasten (Baukarte 11) |
-| F | Anmeldeseite: Einleitung bis 1.000 Zeichen, Satz neben dem Häkchen sichtbar | ca. 2 | nichts, jederzeit |
-| G | Formular-Gestalter (BEFB64DC): eigene Felder, eigener Einwilligungssatz mit Fassungen, Gestaltung | ca. 16–20, eigenes Konzept | Stufe 2 |
+| 1 | table, one function for all three mails including defaults, fixed footer with imprint, page “Anmelde-Mails”, change text and HTML, preview, test mail, apply, back to default, welcome off, tag window, MCP, E2E | approx. 8 | draft A and B (build cards 2 and 5) |
+| 2 | design with blocks, confirm button as a fixed block, defaults as blocks | approx. 4 | block builder (build card 11) |
+| F | signup page: introduction up to 1,000 characters, sentence next to the checkbox visible | approx. 2 | nothing, any time |
+| G | form designer (BEFB64DC): own fields, own consent sentence with versions, design | approx. 16–20, own concept | stage 2 |
 
-**Bauaufwand gesamt** in Agentenstunden:
+**Total build effort** in agent hours:
 
-- Anmelde-Mails: etwa **12** (8 + 4).
-- Kleine Formular-Ergänzungen: etwa **2**.
-- Formular-Gestalter: etwa **16–20**.
+- Signup mails: about **12** (8 + 4).
+- Small form additions: about **2**.
+- Form designer: about **16–20**.
 
-Wann das fertig ist, hängt an den Plätzen. Stufe F kann sofort laufen. Stufe 1 folgt etwa einen Arbeitstag nach Entwurf
-A und B. Stufe 2 folgt etwa einen halben Tag nach dem Baukasten.
+When this is finished depends on the slots. Stage F can run immediately. Stage 1 follows about one working day after draft
+A and B. Stage 2 follows about half a day after the block builder.
 
-## Nicht dabei
+## Not included
 
-- Keine Mail an Leser ohne festen Fuß, keine abschaltbare Bestätigungs-Mail über diesen Weg (das bleibt je Formular).
-- Die Mail „neuer Abmelde-Link auf Anfrage“ bleibt fest; sie ist eine reine Sicherheitsmail.
-- Keine Öffnungs- oder Klickzählung, keine Platzhalter mit persönlichen Daten.
+- No mail to readers without the fixed footer, no confirmation mail that can be switched off this way (that stays per form).
+- The mail “new unsubscribe link on request” stays fixed; it is a pure security mail.
+- No open or click counting, no placeholders with personal data.

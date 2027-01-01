@@ -1,80 +1,80 @@
-# Senden im Namen einer anderen Domain
+# Sending in the name of another domain
 
-Stand 23.12.2026, Karte D0973A91. Die eigene Unterschrift ist gebaut (Seite „Absender“, Karte CE415332,
-`senders.md`), die Rückadresse und das Abholen der Rückläufer mit Karte A4F0A6C5. Die Bilder unten sind die alten
-Entwürfe. Beispielwerte unter `example.test`.
+As of 23.12.2026, card D0973A91. The own signature is built (page „Absender“, card CE415332,
+`senders.md`), the return address and fetching the bounces with card A4F0A6C5. The images below are the old
+drafts. Example values under `example.test`.
 
-## 1. Worum es geht
+## 1. What it is about
 
-Über einen vorhandenen Mailserver (z. B. `versand@absender.example.test`) soll ein Newsletter als
-`post@verein.example.test` rausgehen. Damit er ankommt, muss die fremde Domain das erlauben. Das Programm sagt, welche
-DNS-Einträge dort hinein müssen, und prüft sie (wie bei Mailchimp).
+Through an existing mail server (e.g. `versand@absender.example.test`) a newsletter is to go out as
+`post@verein.example.test`. For it to arrive, the other domain has to allow that. The program says which
+DNS entries have to go there, and checks them (as Mailchimp does).
 
-## 2. Was es schon gibt (wird nicht neu gebaut)
+## 2. What already exists (is not built anew)
 
-| Schon da | Wofür |
+| Already there | What for |
 |---|---|
-| Eigener Absender je Kunde an einem gemeinsamen Mailserver, Absender im eigenen Mailserver | **Hier** trägt man die fremde Adresse ein. Kein zweites Feld, keine neue Seite. |
-| DNS-Prüfung auf „Mailserver“ (SPF, DKIM, DMARC, MX), Karte 535C313E | Zeigt je Eintrag, ob er stimmt, und was einzutragen ist. Wird um die eigene Unterschrift erweitert. |
-| „Adresse in E-Mails“ in den Einstellungen (eigene Unteradresse per DNS oder über das PHP-SDK) | Betrifft nur die **Links** in den Mails, nicht den Absender. Bleibt wie es ist. |
-| Rückläufer lesen (Konzept FBE7AD78, `zustellung.md` Abschnitt 3; gebaut mit A4F0A6C5) | Braucht, dass Rückläufer im Postfach des Mailservers landen (Abschnitt 3, Punkt 3). |
+| Own sender per customer on a shared mail server, sender in the own mail server | **Here** the other address is entered. No second field, no new page. |
+| DNS check on „Mailserver“ (SPF, DKIM, DMARC, MX), card 535C313E | Shows per entry whether it is right and what has to be entered. Is extended by the own signature. |
+| „Adresse in E-Mails“ in the settings (own subaddress via DNS or through the PHP SDK) | Concerns only the **links** in the mails, not the sender. Stays as it is. |
+| Reading bounces (concept FBE7AD78, `zustellung.md` section 3; built with A4F0A6C5) | Needs bounces to land in the mail server's mailbox (section 3, item 3). |
 
-## 3. Vorschlag
+## 3. Proposal
 
-1. **Eigene Unterschrift (DKIM) je Absenderdomain und Kunde.** Sobald die Absenderadresse eine andere Domain hat als
-   das Konto des Mailservers, erzeugt das Programm ein Schlüsselpaar (RSA 2048). Der private Schlüssel liegt
-   verschlüsselt in der Datenbank (wie die Mailserver-Passwörter) und wird nie angezeigt. Jede Mail an Leser wird
-   damit unterschrieben.
-2. **Ein Pflicht-Eintrag, einer empfohlen.** Mehr braucht die fremde Domain nicht:
+1. **Own signature (DKIM) per sender domain and customer.** As soon as the sender address has a different domain than
+   the mail server's account, the program generates a key pair (RSA 2048). The private key lies
+   encrypted in the database (like the mail server passwords) and is never shown. Every mail to readers is
+   signed with it.
+2. **One mandatory entry, one recommended.** The other domain needs no more:
 
-   | Eintrag | Name | Wert | Wozu |
+   | Entry | Name | Value | What for |
    |---|---|---|---|
-   | TXT (Pflicht) | `nl1._domainkey.verein.example.test` | `v=DKIM1; k=rsa; p=…` (kommt fertig aus dem Programm) | Unterschrift prüfbar, DMARC besteht |
-   | TXT (empfohlen, falls noch keiner da ist) | `_dmarc.verein.example.test` | `v=DMARC1; p=none` | verlangen Google und Yahoo |
+   | TXT (mandatory) | `nl1._domainkey.verein.example.test` | `v=DKIM1; k=rsa; p=…` (comes ready from the program) | signature verifiable, DMARC passes |
+   | TXT (recommended, if there is none yet) | `_dmarc.verein.example.test` | `v=DMARC1; p=none` | required by Google and Yahoo |
 
-3. **Rückadresse (Return-Path) beim Postfach des Mailservers, aber nur mit passender Unterschrift.** Liegt die
-   Absenderadresse auf einer anderen Domain als das Konto, ist der Umschlag-Absender (`MAIL FROM`) das Konto des
-   Mailservers (das Rückläufer-Postfach, wenn eines eingerichtet ist, sonst der SMTP-Benutzer, jeweils nur, wenn er
-   eine Adresse ist). „Von“ bleibt die Absender-Domain. Das geschieht nur, wenn das Programm selbst unterschreibt
-   **und** im DNS der Absender-Domain genau dieser Schlüssel steht: Sonst bestünde DMARC weder über SPF (andere
-   Domain) noch über DKIM. Ist der Eintrag nicht da oder das DNS nicht lesbar, bleibt der Umschlag-Absender die
-   Absenderadresse, wie bisher. Dasselbe gilt beim Weg „Schlüssel vom Mail-Anbieter“, weil das Programm die
-   Unterschrift dort nicht prüfen kann. Mit passender Unterschrift braucht die fremde Domain **keinen** SPF-Eintrag;
-   die Seite „Absender“ sagt das so. Eigene Return-Path-Unteradressen (wie bei Mailchimp) wären ein späterer Ausbau
-   mit MX-Eintrag und eigenem Postfach je Kunde; sie bringen für DMARC nichts, was die Unterschrift nicht schon
-   leistet.
-4. **Anleitung zum Weitergeben.** „Einträge kopieren“ liefert einen fertigen Text für die Person, die die Domain
-   verwaltet. Hat der Kunde auch eine eigene Unteradresse für Links, steht deren Eintrag mit darin.
-5. **Prüfen.** „Jetzt prüfen“ vergleicht den veröffentlichten Schlüssel mit dem eigenen. Zustände wie bei den anderen
-   Einträgen: in Ordnung, Hinweis, fehlt. Beim Versand mit fehlendem Eintrag **warnt** das Programm, es sperrt nicht.
-6. **Für Assistenten (MCP):** dieselbe DNS-Prüfung liefert die einzutragenden Werte; ein neues Werkzeug braucht es
-   nicht.
+3. **Return address (Return-Path) at the mail server's mailbox, but only with a matching signature.** If the
+   sender address is on a different domain than the account, the envelope sender (`MAIL FROM`) is the mail
+   server's account (the bounce mailbox if one is set up, otherwise the SMTP user, in each case only if it is
+   an address). „From“ remains the sender domain. This only happens if the program signs itself
+   **and** exactly this key is in the DNS of the sender domain: otherwise DMARC would pass neither via SPF (different
+   domain) nor via DKIM. If the entry is not there or the DNS cannot be read, the envelope sender remains the
+   sender address, as before. The same applies to the way „Schlüssel vom Mail-Anbieter“, because the program cannot
+   check the signature there. With a matching signature the other domain needs **no** SPF entry;
+   the page „Absender“ says so. Own Return-Path subaddresses (as at Mailchimp) would be a later extension
+   with an MX entry and an own mailbox per customer; for DMARC they bring nothing that the signature does not already
+   achieve.
+4. **Instructions to pass on.** „Einträge kopieren“ delivers a ready text for the person who manages the domain.
+   If the customer also has an own subaddress for links, its entry is included.
+5. **Check.** „Jetzt prüfen“ compares the published key with the own one. States as for the other
+   entries: fine, notice, missing. When sending with a missing entry the program **warns**, it does not block.
+6. **For assistants (MCP):** the same DNS check delivers the values to be entered; no new tool is
+   needed.
 
-*Hier prüfen:* So sähe die Prüfung für eine fremde Domain aus (Entwurf, nicht gebaut). Versteht man, was bei der
-Domain einzutragen ist?
+*Check here:* this is what the check for another domain would look like (draft, not built). Is it understandable what has to be entered
+at the domain?
 
-![Verbindung testen mit fremder Absender-Domain, Rechner](../bilder/send-as-concept/fremde-domain-desktop.webp)
+![Test connection with another sender domain, desktop](../bilder/send-as-concept/fremde-domain-desktop.webp)
 
-![Verbindung testen mit fremder Absender-Domain, Handy](../bilder/send-as-concept/fremde-domain-phone.webp)
+![Test connection with another sender domain, phone](../bilder/send-as-concept/fremde-domain-phone.webp)
 
-## 4. Grenzen, die man vorher wissen muss
+## 4. Limits you need to know beforehand
 
-- **Der Mail-Anbieter muss fremde Absender zulassen.** Viele Postfächer lehnen eine fremde „Von“-Adresse ab. Das zeigt
-  erst die Test-Mail; die Meldung sagt dann genau das. Ein Versand-Dienst (Relay) lässt es in der Regel zu.
-- Manche Anbieter verändern Mails nach dem Unterschreiben. Dann besteht die Unterschrift nicht; die Test-Mail an ein
-  fremdes Postfach zeigt es in den Kopfzeilen.
-- CNAME statt TXT (Schlüssel wechselt, ohne dass die Domain etwas ändert) ginge nur, wenn das Programm selbst
-  DNS-Einträge anlegen könnte. Vorschlag: TXT; ein neuer Schlüssel bekommt den Namen `nl2`, der alte bleibt gültig.
+- **The mail provider must allow foreign senders.** Many mailboxes reject a foreign „From“ address. Only the
+  test mail shows that; the message then says exactly this. A sending service (relay) usually allows it.
+- Some providers change mails after signing. Then the signature does not pass; the test mail to an
+  external mailbox shows it in the headers.
+- CNAME instead of TXT (the key changes without the domain changing anything) would only work if the program itself
+  could create DNS entries. Proposal: TXT; a new key gets the name `nl2`, the old one stays valid.
 
-## 5. Fragen
+## 5. Questions
 
-1. **Rückläufer und SPF:** Entschieden (Lino 23.12.2026): Die Rückadresse ist bei fremder Domain das Postfach des
-   Mailservers, sobald die Unterschrift der Absender-Domain passt (Abschnitt 3, Punkt 3).
-2. **Fehlender Eintrag:** Nur warnen (Empfehlung), oder den Versand mit fremder Domain sperren, bis er stimmt?
+1. **Bounces and SPF:** Decided (Lino 23.12.2026): for a foreign domain the return address is the mail server's
+   mailbox, as soon as the signature of the sender domain matches (section 3, item 3).
+2. **Missing entry:** only warn (recommendation), or block sending with a foreign domain until it is right?
 
-## 6. Technik
+## 6. Technology
 
-Schlüssel und Signierer stehen beim Absender (`senders.md`, eigener Signierer nach RFC 6376). Die Rückadresse
-entscheidet `mailer.rs` je Mail; ein gefundener Schlüssel gilt 5 Minuten, ein fehlender wird beim nächsten Versuch neu
-gefragt. Gelesen wird das Postfach nur (`EXAMINE`, `BODY.PEEK`), Einzelheiten in `zustellung.md` Abschnitt 3. Der
-Test `tests/e2e_teile/bounces.rs` belegt Umschlag, „Von“ und Unterschrift mit Mailpit und Test-Namensdienst.
+Key and signer are with the sender (`senders.md`, own signer following RFC 6376). `mailer.rs` decides the return address
+per mail; a key that was found is valid for 5 minutes, a missing one is asked again on the next attempt. The mailbox is
+only read (`EXAMINE`, `BODY.PEEK`), details in `zustellung.md` section 3. The
+test `tests/e2e_teile/bounces.rs` proves envelope, „From“ and signature with Mailpit and a test name service.

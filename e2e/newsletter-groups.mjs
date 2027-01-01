@@ -32,6 +32,12 @@ const group = (name) => p.getByRole('region', { name: `Gruppe ${name}` });
 const ungrouped = () => p.getByRole('region', { name: 'Newsletter ohne Gruppe' });
 const switcher = () => p.locator('#leiste select').first();
 
+/** What to check, written into the pictures of these states. */
+const CAPTIONS = {
+  'group-assign': 'Newsletter → Gruppe ändern. Hier prüfen: „Gruppe“ ist ein Auswahlfeld; darunter steht, wer Zugriff bekommt.',
+  grouped: 'Newsletter, nach dem Speichern. Hier prüfen: Die Meldung nennt, wer Zugriff bekam; je Zeile stehen die Zahlen.',
+};
+
 /** The current state in four versions; also checks that nothing scrolls sideways. */
 async function images(name) {
   for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
@@ -39,10 +45,16 @@ async function images(name) {
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     const open = (await dialog().count()) > 0;
     if (open) assert.ok(await dialog().evaluate((d) => d.scrollWidth <= d.clientWidth + 1), `${name}: dialog scrolls sideways on ${device}`);
+    // A select in a dialog is a field, not a line of text: 44 px on the phone, 40 px otherwise.
+    for (const select of await p.getByRole('dialog').locator('select').all()) {
+      // The layout height: the dialog may still be zooming in.
+      const height = await select.evaluate((e) => e.offsetHeight);
+      assert.ok(height >= (device === 'phone' ? 44 : 40), `${name}: select is ${height} px high on ${device}`);
+    }
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
       await setScreenshotColorScheme(p, mode);
-      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !open, handy: device === 'phone' });
+      await foto(p, `${IMAGES}/${name}-${device}-${mode}.png`, { voll: !open, handy: device === 'phone', caption: CAPTIONS[name] });
     }
   }
   await p.emulateMedia({ colorScheme: 'light' });
@@ -83,11 +95,35 @@ await images('group-duplicate');
 await button('Abbrechen', dialog()).click();
 
 // ---------------------------------------------------------------- Put a newsletter into the group
+// Somebody holds a role for the group: saving gives them the newsletter's addresses, which the dialog says first.
+await p.evaluate(async () => {
+  const get = async (path) => (await fetch(`/admin/api/${path}`)).json();
+  const { csrf } = await get('session');
+  const person = (await get('users')).benutzer.find((x) => x.email === 'mia.muster@example.test');
+  const group = (await get('newsletter-groups')).groups[0];
+  const role = { action: 'group_roles', group: group.id, roles: ['Adresspflege'] };
+  const r = await fetch(`/admin/api/people/${person.id}/customers`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': csrf }, body: JSON.stringify(role) });
+  if (!r.ok) throw new Error(`group role: ${r.status} ${await r.text()}`);
+});
+const gains = `1 Person bekommt dadurch Zugriff auf „${NORTH}“, je nach Rolle auch auf die Adressen: Mia Muster (Adresspflege).`;
+// Without that answer nothing can be saved: nobody would learn who gets the addresses.
+await p.route('**/admin/api/customers/*/group*', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"fehler":"Testfehler beim Laden."}' }));
 await button(`Gruppe von ${NORTH} ändern`).click();
 await dialog().getByLabel('Gruppe').selectOption({ label: 'Vereine' });
+await dialog().getByText('Testfehler beim Laden.').waitFor();
+assert.equal(await button('Speichern', dialog()).isDisabled(), true, 'saving without knowing who gets access');
+await button('Abbrechen', dialog()).click();
+await p.unroute('**/admin/api/customers/*/group*');
+// The injected 500 answers are the only console errors expected so far.
+assert.ok(errors.every((e) => /status of 500/.test(e)), errors.join('\n'));
+errors.length = 0;
+await button(`Gruppe von ${NORTH} ändern`).click();
+await dialog().getByLabel('Gruppe').selectOption({ label: 'Vereine' });
+await dialog().getByText(gains, { exact: true }).waitFor();
 await images('group-assign');
 await button('Speichern', dialog()).click();
-await message(`${NORTH} ist jetzt in der Gruppe Vereine.`);
+await message(`${NORTH} ist jetzt in der Gruppe Vereine. ${gains}`);
+await group('Vereine').getByText('0 angemeldet · Zugriff: 1 Person', { exact: true }).waitFor();
 await group('Vereine').getByText(NORTH, { exact: true }).waitFor();
 assert.equal(await ungrouped().getByText(NORTH, { exact: true }).count(), 0, 'newsletter listed twice');
 await ungrouped().getByText(SOUTH, { exact: true }).waitFor();

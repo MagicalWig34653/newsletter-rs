@@ -2,8 +2,8 @@
   import { onMount, type Snippet } from 'svelte';
   import { Skeleton } from '$lib/components/ui/skeleton';
 
-  // Platzhalter in Form des Inhalts. Zu sehen erst nach 200 ms, damit schnelle Seiten nicht flackern;
-  // der Text bleibt für Vorlesegeräte von Anfang an da. `karten={0}`: ohne Rahmen (schon in einer Karte).
+  // Placeholder in the shape of the content. Visible only after 200 ms, so fast pages do not flicker;
+  // the text is there for screen readers from the start. `karten={0}`: without a frame (already in a card).
   let {
     form = 'liste',
     text = 'Wird geladen …',
@@ -12,13 +12,13 @@
     karten = 2,
     children,
   }: {
-    form?: 'liste' | 'tabelle' | 'formular' | 'kacheln' | 'vorschau';
+    form?: 'liste' | 'tabelle' | 'formular' | 'kacheln' | 'vorschau' | 'envelopes' | 'tiles' | 'drafts';
     text?: string;
     rows?: number;
     zeilen?: number;
     karten?: 0 | 1 | 2;
-    // Der Aufbau des fertigen Inhalts mit Beispielwerten: Beschriftungen bleiben stehen, Werte (`laden-wert`) und Knöpfe
-    // werden zu Balken. Dann brechen die Zeilen bei jeder Breite wie im Inhalt um und beim Eintreffen springt nichts.
+    // The structure of the finished content with sample values: labels stay, values (`laden-wert`) and buttons
+    // become bars. Then lines wrap at every width as in the content and nothing jumps when it arrives.
     children?: Snippet;
   } = $props();
 
@@ -31,8 +31,8 @@
 
 <p class="sr-only" role="status">{text}</p>
 
-<!-- Eine Zeile so hoch wie die Textzeile im echten Inhalt, der Balken darin mittig: So liegen Platzhalter und Inhalt
-     Zeile für Zeile übereinander und beim Eintreffen springt nichts. -->
+<!-- A row as tall as the text line in the real content, the bar centred in it: that way placeholder and content
+     lie on top of each other line by line and nothing jumps when it arrives. -->
 {#snippet zeile(hoehe: string, balken: string)}
   <div class="flex items-center {hoehe}"><Skeleton class={balken} /></div>
 {/snippet}
@@ -53,15 +53,15 @@
     {#if children}
       <div class="laden-text">{@render children()}</div>
     {:else if form === 'tabelle'}
-      <!-- Wie die Empfängerliste: Zahl darüber (Zeile 20 px + 12 px Abstand), breit eine Tabelle, schmal Karten. Die echte
-           Seite hat 50 Zeilen und reicht über jedes Fenster; 20 Zeilen füllen es ebenso (sonst endet der Platzhalter früher). -->
+      <!-- Like the recipient list: a number above (line 20 px + 12 px gap), a table if wide, cards if narrow. The real
+           page has 50 rows and reaches past every window; 20 rows fill it as well (else the placeholder ends earlier). -->
       <div class="mb-3">{@render zeile('h-5', 'h-3 w-24')}</div>
       <div class="hidden overflow-hidden rounded-xl border md:block">
         <div class="flex h-10 items-center bg-muted/50 px-4"><Skeleton class="h-4 w-24" /></div>
         {#each { length: 20 }, i (i)}
           <div class="grid h-[45px] grid-cols-[2fr_1fr_2fr_1fr] items-center gap-4 border-t px-4">
             <Skeleton class="h-4 w-4/5" />
-            <Skeleton class="h-6 w-20 rounded-full" />
+            <Skeleton class="h-5 w-5 rounded-full" />
             <Skeleton class="h-4 w-3/5" />
             <Skeleton class="h-4 w-20" />
           </div>
@@ -69,11 +69,44 @@
       </div>
       <div class="flex flex-col gap-2 md:hidden">
         {#each { length: rows ?? zeilen }, i (i)}
-          <div class="flex h-[78px] flex-col gap-1 rounded-xl border p-3">
-            {@render zeile('h-6', 'h-4 w-2/3 max-w-72')}
-            <div class="flex items-center gap-2">
-              <Skeleton class="h-6 w-20 shrink-0 rounded-full" />
-              <Skeleton class="h-2.5 w-1/2 max-w-48" />
+          <div class="flex h-[78px] items-start gap-4 rounded-xl border p-3">
+            <div class="flex h-6 shrink-0 items-center"><Skeleton class="h-5 w-5 rounded-full" /></div>
+            <div class="flex min-w-0 flex-1 flex-col gap-1">
+              {@render zeile('h-6', 'h-4 w-2/3 max-w-72')}
+              {@render zeile('h-6', 'h-2.5 w-1/2 max-w-48')}
+            </div>
+          </div>
+        {/each}
+      </div>
+    {:else if form === 'envelopes'}
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {#each { length: rows ?? zeilen }, i (i)}
+          <div class="flex flex-col gap-2 rounded-xl border p-2">
+            <Skeleton class="aspect-[2.1] w-full sm:aspect-[1.55]" />
+            <div class="px-2 pb-1">{@render zeile('h-6', 'h-3 w-1/2')}</div>
+          </div>
+        {/each}
+      </div>
+    {:else if form === 'tiles'}
+      <!-- Like a draft tile: the mail preview, the subject and three short lines. -->
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {#each { length: rows ?? zeilen }, i (i)}
+          <div data-placeholder class="flex flex-col gap-2 rounded-xl border p-2">
+            <Skeleton class="aspect-[4/3] w-full" />
+            <div class="grid gap-1 px-2 pb-1">{@render zeile('h-6', 'h-4 w-3/4')}{@render zeile('h-5', 'h-3 w-1/2')}{@render zeile('h-5', 'h-3 w-1/3')}{@render zeile('h-5', 'h-3 w-2/3')}</div>
+          </div>
+        {/each}
+      </div>
+    {:else if form === 'drafts'}
+      <!-- Like a row of the draft list: the small preview and the facts (columns when wide). -->
+      <div class="flex flex-col gap-3">
+        {#each { length: rows ?? zeilen }, i (i)}
+          <div data-placeholder class="flex rounded-xl border">
+            <div class="flex min-w-0 flex-1 items-start gap-3 p-2 lg:items-center">
+              <Skeleton class="h-20 w-20 shrink-0 sm:w-28" />
+              <div class="grid min-w-0 flex-1 gap-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_14rem_minmax(0,1.3fr)] lg:items-center lg:gap-4">
+                {@render zeile('h-12 lg:h-6', 'h-4 w-3/4')}{@render zeile('h-5', 'h-3 w-1/2')}{@render zeile('h-5', 'h-3 w-1/3')}{@render zeile('h-10 lg:h-5', 'h-3 w-2/3')}
+              </div>
             </div>
           </div>
         {/each}
@@ -101,7 +134,7 @@
         </div>
       {/if}
     {:else}
-      <!-- Wie die Vorschau: Von/Betreff, Hinweiszeile, Rahmen der Mail (Abstände wie im echten Inhalt: 16 px). -->
+      <!-- Like the preview: from/subject, note line, frame of the mail (spacing as in the real content: 16 px). -->
       <div class="preview-body @container flex flex-col gap-4">
         <div data-platz="von" class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
           <div class="w-10">{@render zeile('h-5', 'h-3 w-8')}</div>
@@ -112,7 +145,7 @@
           <div>{@render zeile('h-5', 'h-3 w-10')}</div>
           {@render zeile('h-5', 'h-3 w-1/2 max-w-56')}
         </div>
-        <!-- Der Satz der Vorschau selbst (Breite in Pixeln dreistellig): Er bricht je nach Schrift und Breite um. -->
+        <!-- The preview's own sentence (width in pixels has three digits): it wraps depending on font and width. -->
         <div data-platz="hinweis" class="laden-text">
           <p class="m-0 text-xs text-muted-foreground"><span class="laden-wert">So sieht die Mail auf einem Handy aus, 390 Pixel breit.</span></p>
         </div>

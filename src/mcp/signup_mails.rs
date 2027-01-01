@@ -103,6 +103,12 @@ impl Server {
                 names.join(" und ")
             ));
         }
+        if v["legal_removed"] == true {
+            notes.push(
+                "Hinweis: Diese Mail zeigt Impressum oder Datenschutz nicht (Baustein entfernt oder geändert)."
+                    .to_string(),
+            );
+        }
         let versions: Vec<String> = v["versions"]
             .as_array()
             .into_iter()
@@ -409,7 +415,7 @@ fn state_text(v: &Value) -> &'static str {
 
 pub(super) fn tools() -> Vec<Value> {
     let newsletter = json!({"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletters); ohne Angabe der einzige oder der Standard-Newsletter"});
-    let kind = json!({"type": "string", "enum": Kind::ALL.map(Kind::key), "description": "confirm (Vorgabe) = Bestätigungs-Mail, welcome = Willkommens-Mail, unsubscribe_link = Systemmail „Neuer Abmelde-Link“, already_subscribed = Systemmail „Schon angemeldet“ (wer den Newsletter schon abonniert hat und sich über ein Formular erneut einträgt; {{topic}} = Name des neuen Tags); Seiten im Browser: page_pending = „Bitte bestätigen“, page_confirmed = „Anmeldung bestätigt“, page_unsubscribed = „Abgemeldet“, page_link_expired = „Link abgelaufen“"});
+    let kind = json!({"type": "string", "enum": Kind::ALL.map(Kind::key), "description": "confirm (Vorgabe) = Bestätigungs-Mail, welcome = Willkommens-Mail, unsubscribe_link = Systemmail „Neuer Abmelde-Link“, already_subscribed = Systemmail „Schon angemeldet“ (wer den Newsletter schon abonniert hat und sich erneut einträgt: Formular mit Tag immer, sonst je nach already_subscribed_mail in den Einstellungen; {{topic}} = Name des neuen Tags); Seiten im Browser: page_pending = „Bitte bestätigen“, page_confirmed = „Anmeldung bestätigt“, page_unsubscribed = „Abgemeldet“, page_link_expired = „Link abgelaufen“"});
     let target = json!({"newsletter": newsletter, "kind": kind});
     let with = |extra: Value| {
         let mut p = target.clone();
@@ -429,19 +435,25 @@ pub(super) fn tools() -> Vec<Value> {
             "annotations": read}),
         json!({"name": "signup_mail_read", "title": "Mail oder Seite an Leser lesen",
             "description": "Eine Mail oder Seite: gültige Fassung, offene Änderung, Standardtext, Platzhalter und die festen \
-                            Teile, die das Programm immer anhängt.",
+                            Teile, die das Programm immer anhängt. Bei Mails (nicht bei Seiten) stehen Logo und Fußzeilen \
+                            selbst als Bausteine in current.blocks; footer_defaults nennt, was die Fußzeilen ohne eigenen \
+                            Text sagen.",
             "inputSchema": {"type": "object", "properties": target},
             "annotations": read}),
         json!({"name": "signup_mail_save", "title": "Mail oder Seite an Leser ändern",
             "description": "Speichert eine Änderung; Leser bekommen sie erst nach signup_mail_test (bei Seiten: Vorschau) \
                             und signup_mail_publish. Der Bestätigungslink {{confirm_link}} bzw. der Abmeldelink \
                             {{unsubscribe_link}} muss in der Mail stehen; Fuß mit Impressum und Datenschutz hängt das \
-                            Programm selbst an. Seiten bestehen nur aus Bausteinen (blocks), ohne HTML.",
+                            Programm selbst an, außer die Mail besteht als Ganzes aus Bausteinen (erster Baustein page mit whole: true); dort müssen die nötigen Links selbst stehen. „Neuer Abmelde-Link“ gibt es nur einmal, beim ersten Newsletter, und gilt für alle. Bei mehreren Newslettern steht der Abmelde-Knopf in „Neuer Abmelde-Link“ mit seiner Hilfszeile je abonniertem Newsletter einmal; {{newsletter}} in der Beschriftung wird dessen Name. Seiten bestehen nur aus Bausteinen (blocks), ohne HTML.",
             "inputSchema": {"type": "object", "properties": with(json!({
                 "subject": {"type": "string", "description": "Betreff, eine Zeile; bei Seiten der Titel über dem Inhalt"},
                 "text": {"type": "string", "description": "Text der Mail mit Platzhaltern wie {{newsletter}}, {{valid_days}}, {{topic}}, {{confirm_link}}, {{unsubscribe_link}}, {{signup_link}} (signup_mail_read nennt die Platzhalter der Art). Mit blocks optional: ohne Angabe schreibt das Programm die Textfassung aus den Bausteinen"},
                 "html": {"type": "string", "description": "Optional, nur für Mails: HTML-Fassung"},
-                "blocks": {"type": "array", "description": "Bausteine wie beim Entwurf (heading, text, button, note, divider, spacer, image, columns); Pflicht für Seiten. Nur page_signup: genau ein {type: form, email_label, email_placeholder?, button_label, consent_text}; hinter consent_text steht immer der Hinweis zur Abmeldung", "items": {"type": "object"}},
+                "blocks": {"type": "array", "description": "Bausteine wie beim Entwurf (heading, text, button, note, divider, spacer, image, columns); Pflicht für Seiten. Bei Mails ist alles änderbar, verschiebbar und löschbar: \
+                    zuerst {type: page, whole: true} (Farbe um die Mail, card, width, Schrift), {type: logo, media? (Nummer aus „Medien“; \
+                    ohne = Logo aus den Einstellungen), width?, align?, link?} und {type: small, part?: reason|contact|legal|link_fallback, \
+                    text?} (kleine Zeile; ohne text kommt der Inhalt aus den Einstellungen). Am besten current.blocks aus signup_mail_read \
+                    ändern. Ohne diese Bausteine hängt das Programm Logo und Fuß selbst an. Nur page_signup: genau ein {type: form, email_label, email_placeholder?, button_label, consent_text}; hinter consent_text steht immer der Hinweis zur Abmeldung", "items": {"type": "object"}},
                 "revision": {"type": "string", "description": "Optional: revision aus signup_mail_read; hat inzwischen jemand anderes geändert, wird nicht überschrieben"}
             })), "required": ["subject"]},
             "annotations": change(false)}),

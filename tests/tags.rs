@@ -1,6 +1,6 @@
-//! Tags und Interessentenliste (Konzept `docs/konzept-interessentenliste.md`) gegen eine echte MariaDB, Mails im
-//! Speicher: Migration, Verwaltungs-Schnittstelle, Vormerkung über das SDK, Double-Opt-in, Fälle mit Status `ohne`,
-//! Rechte, Kundentrennung, CSV und MCP.
+//! Tags and interest list (concept `docs/konzept-interessentenliste.md`) against a real MariaDB, mails in
+//! memory: migration, administration interface, pre-registration through the SDK, double opt-in, cases with state
+//! `ohne`, rights, customer separation, CSV and MCP.
 
 #[path = "gemeinsam/aufbau.rs"]
 mod aufbau;
@@ -152,7 +152,7 @@ impl Env {
         self.send(b.body(Body::from(v.to_string())).unwrap()).await
     }
 
-    /// Signierte Anfrage wie die PHP-Bibliothek.
+    /// Signed request like the PHP library.
     async fn signiert(&self, pfad: &str, v: Value) -> Resp {
         let body = v.to_string();
         let zeit = self.t().timestamp();
@@ -174,6 +174,7 @@ impl Env {
     }
 
     async fn sent(&self) -> Vec<Mail> {
+        // Mails leave through a background queue; a loaded runner needs more than a few milliseconds.
         let mut n = usize::MAX;
         for _ in 0..100 {
             let m = self.mail.sent.lock().unwrap().len();
@@ -181,7 +182,7 @@ impl Env {
                 break;
             }
             n = m;
-            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
         }
         self.mail.sent.lock().unwrap().clone()
     }
@@ -211,7 +212,7 @@ impl Env {
         Wer { id, token, csrf }
     }
 
-    /// Verwalter mit frisch bestätigtem Passkey (für den Export).
+    /// Administrator with a freshly confirmed passkey (for the export).
     async fn verwalter(&self) -> Wer {
         let (id, _) = testgeraet::person(
             &self.st,
@@ -329,7 +330,7 @@ fn confirm_token(body: &str) -> String {
     rest.chars().take(43).collect()
 }
 
-/// Token aus dem Link `…/preregistration/<art>?token=…` der Mail.
+/// Token from the link `…/preregistration/<art>?token=…` of the mail.
 fn token(body: &str, art: &str) -> String {
     let marke = format!("/preregistration/{art}?token=");
     let rest = body
@@ -384,7 +385,7 @@ async fn tags_anlegen_umbenennen_loeschen_mit_protokoll() {
         )
         .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
-    // Gleiche abgeleitete Kennung bekommt eine Nummer.
+    // The same derived slug gets a number.
     e.tag(&w, "Kartenverkauf fuer Oeffnung").await;
     assert_eq!(
         e.zahl("SELECT COUNT(*) FROM tags WHERE kennung = 'kartenverkauf-fuer-oeffnung-2'")
@@ -486,7 +487,7 @@ async fn schnittstelle_prueft_tag_version_und_trennt_von_der_anmeldung() {
         let r = e.signiert("/api/website/interesse", f).await;
         assert_eq!(r.status.as_u16(), status, "{feld}: {}", r.body);
     }
-    // Die Meldung kann beim Leser landen: kein Entwickler-Satz, und vom Vormerken statt von der Anmeldung.
+    // The message can end up with the reader: no developer sentence, and about pre-registering instead of signing up.
     let spaeter =
         "Das Vormerken ist gerade nicht möglich. Bitte versuchen Sie es später noch einmal.";
     for (feld, wert, status) in [
@@ -516,7 +517,7 @@ async fn schnittstelle_prueft_tag_version_und_trennt_von_der_anmeldung() {
         "ohne Signatur: {}",
         r.body
     );
-    // Eine signierte Vormerkung wird nie als Newsletter-Anmeldung eingespielt.
+    // A signed pre-registration is never replayed as a newsletter signup.
     let r = e
         .signiert(
             "/api/website/anmelden",
@@ -591,7 +592,7 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
         let st = e.st.clone();
         async move { st.contact_by_email(email).await.unwrap() }
     };
-    // subscribed, pending, unsubscribed, cleaned anlegen
+    // create subscribed, pending, unsubscribed, cleaned
     for x in ["sub", "weg", "kaputt"] {
         let t = e.anmeldung(&format!("{x}@example.test")).await;
         e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
@@ -661,10 +662,12 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
         );
         e.post(None, "/api/confirm", json!({"token": t})).await.ok();
         let again = e.post(None, "/api/confirm", json!({"token": t})).await;
-        assert_eq!(
-            again.status,
-            StatusCode::NOT_FOUND,
-            "{x}: a click works once"
+        // a click works once; a second opening only says so (card 8C22F95F)
+        assert_eq!(again.status, StatusCode::OK, "{x}");
+        assert!(
+            again.body.contains("schon-bestaetigt"),
+            "{x}: {}",
+            again.body
         );
         let after = e.st.contact_by_email(&email).await.unwrap();
         assert_eq!(after.status, "subscribed", "{x}");
@@ -687,7 +690,8 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
         0,
         "ein Tag-Formular meldet beim Newsletter an"
     );
-    // Wer den Tag schon nachweislich hat, bekommt keine Bestätigung mehr, nur die Info, dass er schon angemeldet ist.
+    // Whoever already has the tag with proof gets no confirmation any more, only the info that they are already signed
+    // up.
     let n = e.sent().await.len();
     e.weiter(Duration::minutes(16));
     e.vormerken("neu@example.test", "kartenverkauf").await.ok();
@@ -707,7 +711,7 @@ async fn bestaetigen_je_status_und_doppelklick_und_ablauf() {
             .contains("/preregistration/confirm")
     );
 
-    // Abgelaufen: 410, und die offene Zeile verschwindet 30 Tage danach.
+    // Expired: 410, and the open row disappears 30 days later.
     e.vormerken("spaet@example.test", "kartenverkauf")
         .await
         .ok();
@@ -742,8 +746,8 @@ async fn handgesetzter_tag_widerruf_und_newsletter_bleiben_getrennt() {
     assert_eq!(d["tags"][0]["herkunft"], "verwaltung");
     assert_eq!(d["tags"][0]["name"], "Kartenverkauf");
     assert_eq!(d["vormerkungen"], json!([]));
-    // Von Hand gesetzt, kein Nachweis: Die Adresse ist angemeldet, also braucht der Eintrag keine Bestätigung; das
-    // Formular schreibt den Nachweis, und eine Info-Mail sagt, dass sie schon angemeldet ist.
+    // Set by hand, no proof: the address is subscribed, so the entry needs no confirmation; the
+    // form writes the proof, and an info mail says that they are already signed up.
     e.weiter(Duration::minutes(16));
     e.vormerken("sub@example.test", "kartenverkauf").await.ok();
     let sent = e.sent().await;
@@ -774,7 +778,7 @@ async fn handgesetzter_tag_widerruf_und_newsletter_bleiben_getrennt() {
     );
     assert_eq!(v["ohne_bestaetigung"], json!(true));
 
-    // Widerruf ändert den Newsletter-Status nicht.
+    // Withdrawal does not change the newsletter state.
     let vorher = e.st.contact_by_email("sub@example.test").await.unwrap();
     assert_eq!(
         e.get(
@@ -807,7 +811,7 @@ async fn handgesetzter_tag_widerruf_und_newsletter_bleiben_getrennt() {
         e.st.contact_by_email("sub@example.test").await.unwrap(),
         vorher
     );
-    // Der alte Bestätigen-Link setzt den Tag nicht wieder.
+    // The old confirm link does not set the tag again.
     let r = e
         .post(
             None,
@@ -825,7 +829,7 @@ async fn handgesetzter_tag_widerruf_und_newsletter_bleiben_getrennt() {
         )
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
-    // Austragen vor dem Bestätigen nimmt die offene Anfrage zurück.
+    // Opting out before confirming takes back the open request.
     e.weiter(Duration::minutes(16));
     e.vormerken("offen@example.test", "kartenverkauf")
         .await
@@ -861,13 +865,13 @@ async fn status_ohne_im_bestand() {
     let c = e.st.contact_by_email("nur@example.test").await.unwrap();
     assert_eq!(c.status, "ohne");
 
-    // Versand: nur Angemeldete.
+    // Sending: subscribers only.
     let v =
         e.st.create_campaign("Betreff", "Text", None, e.t())
             .await
             .unwrap();
     assert_eq!(e.st.count_empfaenger(v).await.unwrap(), 0);
-    // Abmeldelink: keine Mail.
+    // Unsubscribe link: no mail.
     let n = e.sent().await.len();
     e.post(
         None,
@@ -877,7 +881,7 @@ async fn status_ohne_im_bestand() {
     .await
     .ok();
     assert_eq!(e.sent().await.len(), n);
-    // Adresse ändern: abgelehnt mit eigenem Satz.
+    // Change address: rejected with its own sentence.
     let r = e
         .post(
             Some(&w),
@@ -888,9 +892,19 @@ async fn status_ohne_im_bestand() {
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
     assert_eq!(
         r.json()["fehler"],
-        "Diese Adresse ist nur vorgemerkt. Die Person kann sich mit der neuen Adresse selbst vormerken."
+        "Für diese Adresse gilt „kein Newsletter“. Die Person kann sich mit der neuen Adresse selbst vormerken."
     );
-    // „Abmelden“ durch Mitarbeiter: es gibt kein Abo.
+    // The assistant gets the same sentence, with the word of the recipient list (card A4AC80AD).
+    let (err, _, text) = e
+        .mcp(
+            Some(w.id),
+            "contact_change_address",
+            json!({"email": "nur@example.test", "new_email": "neu@example.test"}),
+        )
+        .await;
+    assert!(err, "{text}");
+    assert!(text.contains("„kein Newsletter“"), "{text}");
+    // „Abmelden“ by staff: there is no subscription.
     let r = e
         .post(
             Some(&w),
@@ -899,7 +913,11 @@ async fn status_ohne_im_bestand() {
         )
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
-    // Empfänger hinzufügen: Bestätigungs-Mail, keine zweite Zeile.
+    assert_eq!(
+        r.json()["fehler"],
+        "Für diese Adresse gilt „kein Newsletter“, es gibt nichts abzumelden."
+    );
+    // Add a recipient: confirmation mail, no second row.
     e.weiter(Duration::minutes(16));
     let r = e
         .post(
@@ -911,7 +929,7 @@ async fn status_ohne_im_bestand() {
         .ok();
     assert_eq!(r["bestaetigung_gesendet"], true);
     assert_eq!(e.zahl("SELECT COUNT(*) FROM contacts").await, 1);
-    // Newsletter-Anmeldung: normaler Double-Opt-in, Tags bleiben.
+    // Newsletter signup: normal double opt-in, tags stay.
     e.weiter(Duration::minutes(16));
     let t = e.anmeldung("nur@example.test").await;
     let c = e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
@@ -932,7 +950,7 @@ async fn import_behandelt_ohne_wie_noch_nicht_angemeldet() {
         json!({"art": art, "name": name, "inhalt": format!(
             "Email Address,OPTIN_TIME,OPTIN_IP,CONFIRM_TIME,CONFIRM_IP\n{email},2024-01-02 03:04:05,192.0.2.1,2024-01-02 03:10:00,192.0.2.2\n")})
     };
-    let w = e.sitzung(w.id).await; // der Import verlangt eine frische Bestätigung
+    let w = e.sitzung(w.id).await; // the import demands a fresh confirmation
     let r = e
         .post(
             Some(&w),
@@ -1000,7 +1018,7 @@ async fn liste_filtert_nach_tag_und_status_und_export_hat_spalten() {
         "{l}"
     );
 
-    let w = e.sitzung(w.id).await; // der Export verlangt eine frische Bestätigung
+    let w = e.sitzung(w.id).await; // the export demands a fresh confirmation
     let csv = e.get(Some(&w), "/admin/api/recipients.csv").await;
     assert_eq!(csv.status, StatusCode::OK, "{}", csv.body);
     let mut z = csv.body.lines();
@@ -1071,7 +1089,7 @@ async fn rechte_und_kundentrennung_mit_gegenprobe() {
         .await;
     e.post(Some(&pflege), &setzen, an.clone()).await.ok();
 
-    // Anderer Kunde: sieht den Tag nicht und kann ihn weder ändern noch setzen.
+    // Other customer: does not see the tag and can neither change nor set it.
     let zwei = newsletter::customer::create(&e.st, "Zweitpraxis", None, e.t())
         .await
         .unwrap();
@@ -1129,7 +1147,7 @@ async fn mcp_werkzeuge_mit_rechten() {
         .await;
     assert!(!err, "{text}");
     assert_eq!(d["kennung"], "kartenverkauf");
-    // Ein Ding, ein Wort: die Kennung heißt nie „Name“ (Abnahme f-b4957a03, Befund 1).
+    // One thing, one word: the slug is never called „Name“ (acceptance f-b4957a03, finding 1).
     assert_eq!(
         text,
         "Tag „Kartenverkauf“ gespeichert. Kennung: kartenverkauf."
@@ -1205,7 +1223,7 @@ async fn mcp_werkzeuge_mit_rechten() {
         "{d}"
     );
 
-    // Rechte: lesen allein reicht weder zum Ändern noch zum Export.
+    // Rights: reading alone is enough neither for changing nor for the export.
     let leser = e
         .mit_rechten("Assi", &["assistent.lesen", "kontakte.lesen"])
         .await;
@@ -1269,7 +1287,7 @@ async fn seiten_der_mail_links_gibt_es_je_kunde() {
     assert_eq!(r.status, StatusCode::NOT_FOUND);
 }
 
-// ---------------------------------------------------------------- Bestätigungs-Mail abschaltbar (Karte 07198739)
+// --------------------------------------------------------------- Confirmation mail can be switched off (card 07198739)
 
 async fn mail_aus_newsletter(e: &Env, w: &Wer) {
     e.post(
@@ -1295,7 +1313,7 @@ async fn bestaetigungsmail_ist_vorgabe_an_und_bleibt_gespeichert() {
     assert_eq!(lesen().await, json!(true));
     mail_aus_newsletter(&e, &w).await;
     assert_eq!(lesen().await, json!(false));
-    // Ein Speichern ohne das Feld lässt den Schalter stehen.
+    // A save without the field leaves the switch as it is.
     e.post(Some(&w), "/admin/api/settings", json!({"thema": "Termine"}))
         .await
         .ok();
@@ -1386,7 +1404,7 @@ async fn a_form_without_own_switch_keeps_what_its_tag_said() {
 async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
     let e = env().await;
     let w = e.verwalter().await;
-    // Vorgabe: Mail geht raus, die Antwort sagt es (samt Seite „Bitte bestätigen“).
+    // Default: the mail goes out, the answer says so (with the page „Bitte bestätigen“).
     let v = e
         .signiert("/api/website/anmelden", anmeldeform("vor@example.test"))
         .await
@@ -1397,7 +1415,7 @@ async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
     assert_eq!(e.sent().await.len(), 1);
 
     mail_aus_newsletter(&e, &w).await;
-    // Neu, noch unbestätigt und nur vorgemerkt: alle sofort angemeldet, keine Mail.
+    // New, still unconfirmed and only pre-registered: all subscribed at once, no mail.
     for adresse in ["neu@example.test", "vor@example.test"] {
         e.weiter(Duration::minutes(16));
         assert_eq!(
@@ -1442,13 +1460,13 @@ async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
     ));
     assert_eq!(e.sent().await.len(), 1);
 
-    // Wer sich abgemeldet hat, kommt nur per Klick zurück: sonst hebt jeder die Abmeldung eines anderen auf.
+    // Whoever has unsubscribed comes back only by click: otherwise anyone undoes another person's unsubscribe.
     let c = e.st.contact_by_email("neu@example.test").await.unwrap();
     e.st.unsubscribe(c.unsubscribe_token.as_deref().unwrap(), e.t())
         .await
         .unwrap();
     e.weiter(Duration::minutes(16));
-    // Die Antwort verrät nicht, was bei dieser Adresse gespeichert ist.
+    // The answer does not reveal what is stored for this address.
     assert_eq!(
         e.signiert("/api/website/anmelden", anmeldeform("neu@example.test"))
             .await
@@ -1465,7 +1483,7 @@ async fn anmeldung_ohne_bestaetigungsmail_gilt_sofort_mit_nachweis() {
     assert_eq!(e.sent().await.len(), 2);
 }
 
-/// Ohne Mail gibt es keinen Link; für den Widerruf im Test das gespeicherte Token.
+/// Without a mail there is no link; for the withdrawal in the test the stored token.
 async fn token_aus_austragen(e: &Env, kennung: &str) -> String {
     let tag = e.st.tag_finden(kennung).await.unwrap().id;
     sqlx::query_scalar("SELECT token FROM tag_anmeldungen WHERE tag_id = ? ORDER BY id LIMIT 1")
@@ -1504,7 +1522,7 @@ async fn bestaetigungsmail_im_mcp_einstellbar() {
         )
         .await;
     assert!(err, "{text}");
-    // Ohne das Recht, Newsletter zu verwalten, bleibt der Schalter.
+    // Without the right to manage newsletters the switch stays.
     let w = e
         .mit_rechten(
             "Schreiber",
@@ -2014,7 +2032,8 @@ async fn snippet_has_fixed_classes_placeholder_and_accessible_name() {
         // The consent stays visible text in the label that wraps its box (the script reads it from there).
         assert!(
             snippet.contains(
-                r#"<label class="nl-consent"><input type="checkbox" name="consent" required>"#
+                // no closing bracket: the PHP page appends the kept tick
+                r#"<label class="nl-consent"><input type="checkbox" name="consent" required"#
             ),
             "{name}: {snippet}"
         );
@@ -2024,10 +2043,7 @@ async fn snippet_has_fixed_classes_placeholder_and_accessible_name() {
             "{name}: {snippet}"
         );
         assert!(
-            way["install_instructions"]
-                .as_str()
-                .unwrap()
-                .contains("nl-email"),
+            way["install_note"].as_str().unwrap().contains("nl-email"),
             "{name}: the instructions name the classes"
         );
         // Turnstile: no script tag of its own, no implicit widget class of Cloudflare.
@@ -2092,19 +2108,13 @@ async fn embed_code_has_no_turnstile_once_it_is_switched_off() {
     for way in l.as_array().unwrap() {
         assert_eq!(way["bot_protection"], json!("none"), "{way}");
         no_turnstile("UI code", way["snippet"].as_str().unwrap());
-        no_turnstile(
-            "UI instructions",
-            way["install_instructions"].as_str().unwrap(),
-        );
+        no_turnstile("UI instructions", way["install_note"].as_str().unwrap());
     }
     let (err, d, text) = e.mcp(Some(w.id), "optin_ways", json!({})).await;
     assert!(!err, "{text}");
     for way in d["ways"].as_array().unwrap() {
         no_turnstile("MCP code", way["snippet"].as_str().unwrap());
-        no_turnstile(
-            "MCP instructions",
-            way["install_instructions"].as_str().unwrap(),
-        );
+        no_turnstile("MCP instructions", way["install_note"].as_str().unwrap());
     }
     let (err, d, text) = e
         .mcp(
@@ -2641,7 +2651,7 @@ async fn test_and_code(e: &Env, w: &Wer, id: u64) -> (String, Mail) {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     let m = e.sent().await.last().unwrap().clone();
-    let code = m.body.split_once("Freigabe-Code: ").unwrap().1[..6].to_string();
+    let code = m.body.split_once("Code: ").unwrap().1[..6].to_string();
     (code, m)
 }
 
@@ -4521,6 +4531,138 @@ async fn others_are_still_asked_to_confirm() {
     );
 }
 
+/// A subscriber with a confirmed newsletter signup, and the mails sent to the address so far.
+async fn subscriber_with_mails(e: &Env, email: &str) -> usize {
+    let t = e.anmeldung(email).await;
+    e.st.confirm(&t, e.t(), "192.0.2.1").await.unwrap();
+    mails_to(e, email).await.len()
+}
+
+/// Card E81257AE: whoever subscribes already and enters the signup page or a form without tag again gets the info
+/// mail, once per address in 24 hours. The answer is the same as for a new address.
+#[tokio::test]
+async fn a_subscriber_signing_up_again_without_a_tag_gets_the_info_mail() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    mail_aus_newsletter(&e, &w).await;
+    sqlx::query("UPDATE newsletters SET bestaetigungsmail = 1")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let (_, form) = new_way(&e, &w, json!({"name": "Footer"})).await;
+    sqlx::query("UPDATE optin_ways SET published = 1")
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let before = subscriber_with_mails(&e, "a@example.test").await;
+
+    // Signup page.
+    let known = e
+        .post(None, "/api/subscribe", anmeldeform("a@example.test"))
+        .await;
+    let unknown = e
+        .post(None, "/api/subscribe", anmeldeform("new@example.test"))
+        .await;
+    assert_eq!(known.status, unknown.status);
+    assert_eq!(known.json(), unknown.json(), "the answer must not tell");
+    let mails = mails_to(&e, "a@example.test").await;
+    assert_eq!(mails.len(), before + 1, "{mails:#?}");
+    let body = &mails.last().unwrap().body;
+    assert!(body.contains("Sie sind bereits angemeldet"), "{body}");
+    assert!(!body.contains("/confirm?token="), "{body}");
+
+    // A form without tag within 24 hours: the throttle holds it back.
+    let entry = |email: &str| json!({"email": email, "consent": true});
+    let (known, _) = way_post(&e, &form, entry("a@example.test")).await;
+    let (unknown, _) = way_post(&e, &form, entry("other@example.test")).await;
+    assert_eq!(known.json(), unknown.json(), "the answer must not tell");
+    assert_eq!(mails_to(&e, "a@example.test").await.len(), before + 1);
+
+    // After 24 hours the form without tag sends it.
+    e.weiter(Duration::hours(25));
+    way_post(&e, &form, entry("a@example.test")).await.0.ok();
+    let mails = mails_to(&e, "a@example.test").await;
+    assert_eq!(mails.len(), before + 2, "{mails:#?}");
+    assert!(
+        mails
+            .last()
+            .unwrap()
+            .body
+            .contains("Sie sind bereits angemeldet"),
+        "{}",
+        mails.last().unwrap().body
+    );
+
+    // The website of the customer passes signups on in the same way.
+    e.weiter(Duration::hours(25));
+    e.signiert("/api/website/anmelden", anmeldeform("a@example.test"))
+        .await
+        .ok();
+    assert_eq!(mails_to(&e, "a@example.test").await.len(), before + 3);
+}
+
+/// Card E81257AE: the mail can be switched off per newsletter, in the administration and by the assistant. It is on
+/// by default, also for newsletters that existed before. Forms with a tag keep their info mail.
+#[tokio::test]
+async fn the_info_mail_for_signups_without_a_tag_can_be_switched_off() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    e.tag(&w, "Kurs").await;
+    let settings = e.get(Some(&w), "/admin/api/settings").await.ok();
+    assert_eq!(
+        settings["kunde"]["already_subscribed_mail"],
+        json!(true),
+        "on by default: {settings}"
+    );
+    let before = subscriber_with_mails(&e, "a@example.test").await;
+
+    e.post(
+        Some(&w),
+        "/admin/api/settings",
+        json!({"already_subscribed_mail": false}),
+    )
+    .await
+    .ok();
+    let settings = e.get(Some(&w), "/admin/api/settings").await.ok();
+    assert_eq!(settings["kunde"]["already_subscribed_mail"], json!(false));
+    let known = e
+        .post(None, "/api/subscribe", anmeldeform("a@example.test"))
+        .await;
+    let unknown = e
+        .post(None, "/api/subscribe", anmeldeform("new@example.test"))
+        .await;
+    assert_eq!(known.json(), unknown.json(), "the answer must not tell");
+    assert_eq!(
+        mails_to(&e, "a@example.test").await.len(),
+        before,
+        "switched off"
+    );
+
+    // A form with a tag is not affected, and the switched off signup above has not used up the daily mail.
+    e.vormerken("a@example.test", "kurs").await.ok();
+    assert_eq!(mails_to(&e, "a@example.test").await.len(), before + 1);
+
+    // The assistant reads and switches it.
+    let (failed, read, text) = e
+        .mcp(None, "newsletter_settings", json!({"customer": "Standard"}))
+        .await;
+    assert!(!failed, "{text}");
+    assert_eq!(read["already_subscribed_mail"], json!(false), "{read}");
+    let (failed, _, text) = e
+        .mcp(
+            None,
+            "newsletter_settings_save",
+            json!({"customer": "Standard", "already_subscribed_mail": true}),
+        )
+        .await;
+    assert!(!failed, "{text}");
+    e.weiter(Duration::hours(25));
+    e.post(None, "/api/subscribe", anmeldeform("a@example.test"))
+        .await
+        .ok();
+    assert_eq!(mails_to(&e, "a@example.test").await.len(), before + 2);
+}
+
 #[tokio::test]
 async fn assistant_asks_before_switching_off_the_confirmation_mail() {
     let e = env().await;
@@ -4782,9 +4924,14 @@ async fn resubscribing_with_several_newsletters_follows_the_newsletter_the_addre
     assert_eq!(list_status(&e, left, second).await, "unsubscribed");
     let mails = e.delivered().await;
     let mail = mails.last().expect("confirmation mail");
-    e.st.confirm_abo(&confirm_token(&mail.body), e.t(), "192.0.2.9")
-        .await
-        .unwrap();
+    e.st.confirm_abo(
+        &confirm_token(&mail.body),
+        e.t(),
+        "192.0.2.9",
+        newsletter::abos::ConfirmedBy::Button,
+    )
+    .await
+    .unwrap();
     assert_eq!(list_status(&e, left, second).await, "subscribed");
     assert_eq!(
         e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_bestaetigung' AND details LIKE '%Zweiter%'").await,
@@ -5177,7 +5324,7 @@ async fn each_form_has_exactly_one_bot_protection() {
     let public = way["public_id"].as_str().unwrap().to_string();
     let code = way["snippet"].as_str().unwrap();
     assert!(
-        code.contains("window.nlProtection") && !code.contains("cloudflare"),
+        code.contains("nl-check") && !code.contains("turnstile"),
         "{code}"
     );
     let entry =
@@ -5203,7 +5350,7 @@ async fn each_form_has_exactly_one_bot_protection() {
     assert_eq!(way["bot_protection"], "turnstile", "{way}");
     let code = way["snippet"].as_str().unwrap();
     assert!(
-        code.contains("challenges.cloudflare.com") && !code.contains("nlProtection"),
+        code.contains("nl-turnstile") && !code.contains("nl-check"),
         "{code}"
     );
     e.weiter(Duration::minutes(16));
@@ -5226,7 +5373,7 @@ async fn each_form_has_exactly_one_bot_protection() {
     assert_eq!(way["bot_protection"], "none", "{way}");
     let code = way["snippet"].as_str().unwrap();
     assert!(
-        !code.contains("cloudflare") && !code.contains("nlProtection"),
+        !code.contains("nl-turnstile") && !code.contains("nl-check"),
         "{code}"
     );
     e.weiter(Duration::minutes(16));
@@ -5930,5 +6077,38 @@ async fn blocked_address_is_not_stored_again() {
         e.zahl("SELECT COUNT(*) FROM contact_entries WHERE email_norm = 'gone@example.test'")
             .await,
         0
+    );
+}
+
+/// Card A4AC80AD: the assistant names a state like the recipient list does.
+#[tokio::test]
+async fn assistant_names_an_unconfirmed_address_like_the_recipient_list() {
+    let e = env().await;
+    e.post(
+        None,
+        "/api/subscribe",
+        json!({"email": "open@example.test", "einwilligung": true, "website": "", "quelle": ""}),
+    )
+    .await
+    .ok();
+    let (err, _, text) = e
+        .mcp(None, "contact", json!({"email": "open@example.test"}))
+        .await;
+    assert!(!err, "{text}");
+    assert!(
+        text.starts_with("open@example.test · unbestätigt\n"),
+        "{text}"
+    );
+    let (err, _, text) = e
+        .mcp(
+            None,
+            "contact_change_address",
+            json!({"email": "open@example.test", "new_email": "new@example.test"}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    assert!(
+        text.contains("open@example.test war unbestätigt und ist ersetzt"),
+        "{text}"
     );
 }

@@ -4,7 +4,7 @@
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage, geheZu, href } from '../api.svelte';
+  import { anfrage, app, geheZu, href } from '../api.svelte';
   import Feld from '../Feld.svelte';
   import Kopf from '../Kopf.svelte';
   import Ladefehler from '../Ladefehler.svelte';
@@ -15,7 +15,7 @@
 
   /**
    * Senders (card CE415332): name and address a newsletter is sent with, the mail server it goes out over and how
-   * it is signed (DKIM). The DNS entries of each sender's domain are on its own page.
+   * it is signed (DKIM). The DNS check of each sender's domain is on its own page.
    */
   type Form = { name: string; address: string; reply_to: string; mail_server: string; dkim_mode: 'own' | 'provider'; dkim_selector: string; standard: boolean };
 
@@ -56,7 +56,15 @@
     servers = r.daten.mail_servers;
     list = r.daten.senders;
   }
-  onMount(load);
+  onMount(async () => {
+    await load();
+    // A domain card links here (`?new=<domain>`): the form opens with an address of that domain.
+    const wanted = new URLSearchParams(app.suche).get('new');
+    if (wanted && list && operator) {
+      create();
+      f.address = `news@${wanted}`;
+    }
+  });
 
   function create() {
     editing = null;
@@ -102,7 +110,7 @@
     const id = editing?.id ?? (r.daten as { id?: number } | null)?.id;
     await load();
     if (!editing && id) {
-      // New sender: straight to its DNS entries, that is the next thing to do.
+      // New sender: straight to its DNS check, that is the next thing to do.
       geheZu(`/senders/${id}`);
       return;
     }
@@ -130,7 +138,7 @@
     if (r.abgebrochen) return;
     const now = (list ?? []).find((s) => s.used_here);
     message = r.status === 200
-      ? { art: 'ok', text: `Dieser Newsletter versendet jetzt als „${now?.name ?? ''}“ <${now?.address ?? ''}>. Offene Entwürfe brauchen vor der Freigabe eine neue Test-Mail.` }
+      ? { art: 'ok', text: `Dieser Newsletter versendet jetzt als „${now?.name ?? ''}“ <${now?.address ?? ''}>. Offene Entwürfe brauchen vor dem Senden eine neue Test-Mail.` }
       : { art: 'fehler', text: r.fehler ?? '' };
   }
 
@@ -199,11 +207,11 @@
         <li class="flex min-w-0 flex-col gap-3 rounded-xl border p-4" data-testid="sender-{s.id}">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
-              <strong class="truncate">{s.name}</strong>
-              {#if s.standard}<span class="rounded-full bg-brand-soft px-2 text-xs font-medium text-brand">Standard</span>{/if}
-              {#if s.used_here && list.length > 1}<span class="rounded-full border px-2 text-xs font-medium text-muted-foreground">Versendet diesen Newsletter</span>{/if}
+              <strong class="min-w-0 [overflow-wrap:anywhere]">{s.name}</strong>
+              {#if s.standard}<span class="rounded-sm bg-brand-soft px-2 text-xs font-medium text-brand">Standard</span>{/if}
+              {#if s.used_here && list.length > 1}<span class="rounded-sm border px-2 text-xs font-medium text-muted-foreground">Versendet diesen Newsletter</span>{/if}
             </div>
-            <div class="truncate text-sm text-muted-foreground">{s.address}</div>
+            <div class="text-sm [overflow-wrap:anywhere] text-muted-foreground">{s.address}</div>
           </div>
           <SenderStatus status={s.status} domain={s.domain} />
           <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
@@ -216,7 +224,7 @@
             {/if}
           </dl>
           <div class="mt-auto flex flex-wrap gap-2">
-            <Button size="sm" href={href(`/senders/${s.id}`)} aria-label="DNS-Einträge von {s.domain} ({s.name})">DNS-Einträge</Button>
+            <Button variant="outline" size="sm" href={href(`/senders/${s.id}`)} aria-label="DNS-Prüfung von {s.domain} ({s.name})">DNS-Prüfung</Button>
             {#if operator}
               <Button variant="outline" size="sm" onclick={() => edit(s)} aria-label="{s.name} bearbeiten">Bearbeiten</Button>
               {#if !s.standard}<Button variant="outline" size="sm" disabled={busy} onclick={() => makeDefault(s)} aria-label="{s.name} zum Standard machen">Zum Standard machen</Button>{/if}
@@ -282,7 +290,7 @@
         </label>
       {/if}
       {#if formError && !errorField}<div use:reveal><Meldung>{formError}</Meldung></div>{/if}
-      <Dialog.Footer class="sticky -bottom-4 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)]">
+      <Dialog.Footer class="sticky -bottom-4 z-10 bg-popover shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)]">
         <Button type="button" variant="outline" onclick={() => (open = false)}>Abbrechen</Button>
         <Button type="submit" disabled={busy}>{editing ? 'Speichern' : 'Anlegen'}</Button>
       </Dialog.Footer>

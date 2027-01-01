@@ -34,6 +34,8 @@ const p = await page();
 const h1 = (s, text) => s.locator('h1').filter({ hasText: text }).first().waitFor();
 const dialog = () => p.getByRole('dialog');
 const button = (name, scope = p) => scope.getByRole('button', { name, exact: true }).filter({ visible: true }).first();
+// Ticks show only after "Auswählen" (card BB05585F).
+const select = () => p.getByRole('button', { name: 'Auswählen', exact: true }).click();
 const tick = (subject) => p.getByRole('checkbox', { name: `Entwurf „${subject}“ auswählen`, exact: true });
 const bar = () => p.getByTestId('selection-bar');
 const row = (subject) => p.getByRole('link', { name: new RegExp(`^${subject}`) });
@@ -133,6 +135,7 @@ const grey = await p.evaluate(() => {
   probe.remove();
   return colour;
 });
+await select();
 for (const [where, target] of [['the text', row(second)], ['the tick area', tick(second)]]) {
   await target.hover();
   await frames();
@@ -141,19 +144,19 @@ for (const [where, target] of [['the text', row(second)], ['the tick area', tick
 }
 await p.mouse.move(2, 2);
 await frames();
-assert.equal(await background(entry), 'rgba(0, 0, 0, 0)', 'grey only while hovering');
+assert.notEqual(await background(entry), grey, 'grey only while hovering');
 
-/** Notes the direction of every page transition the app starts. */
+/** Notes the direction of every page change: the side the new page slides in from. */
 await p.evaluate(() => {
   window.slides = [];
-  const start = document.startViewTransition.bind(document);
-  document.startViewTransition = (update) => {
-    window.slides.push(document.documentElement.dataset.slide);
-    return start(update);
+  const animate = Element.prototype.animate;
+  Element.prototype.animate = function (frames, options) {
+    if (this.id === 'inhalt') window.slides.push(frames[0].transform === 'translateX(28px)' ? 'forward' : 'back');
+    return animate.call(this, frames, options);
   };
 });
 const slides = () => p.evaluate(() => window.slides.splice(0));
-const settledSlide = () => p.waitForFunction(() => !document.documentElement.dataset.slide);
+const settledSlide = () => p.waitForFunction(() => !document.getElementById('inhalt').getAnimations().length);
 await row(second).click();
 await p.getByRole('link', { name: 'Zurück zu den Entwürfen' }).or(p.getByLabel('Betreff')).first().waitFor();
 await settledSlide();
@@ -169,29 +172,14 @@ for (const [area, title, way] of [['Versände', 'Versände', 'forward'], ['Entw�
   await settledSlide();
   assert.deepEqual(await slides(), [way], `menu entry ${area}`);
 }
-// Reduced motion: the page changes without any transition.
+// Reduced motion: the page changes without any movement.
 await p.emulateMedia({ reducedMotion: 'reduce' });
 await row(second).click();
 await p.getByLabel('Betreff').first().waitFor();
 await p.goBack();
 await h1(p, 'Entwürfe');
-assert.deepEqual(await slides(), [], 'no transition with reduced motion');
+assert.deepEqual(await slides(), [], 'no movement with reduced motion');
 await p.emulateMedia({ reducedMotion: null });
-
-// The browser may give up a transition ("aborted because of timeout in DOM update"): the page must still change and
-// nothing may surface as an unhandled error (CI failure on main, card f-4df4eaef).
-await p.evaluate(() => {
-  window.realStart = document.startViewTransition.bind(document);
-  document.startViewTransition = () => {
-    const fail = () => Promise.reject(new DOMException('Transition was aborted because of timeout in DOM update', 'TimeoutError'));
-    return { ready: fail(), updateCallbackDone: fail(), finished: fail(), skipTransition() {} };
-  };
-});
-await p.locator('aside').getByRole('link', { name: 'Versände', exact: true }).click();
-await h1(p, 'Versände');
-await p.locator('aside').getByRole('link', { name: 'Entwürfe', exact: true }).click();
-await h1(p, 'Entwürfe');
-await p.evaluate(() => { document.startViewTransition = window.realStart; });
 
 // Every list looks the same: the entry is grey under the pointer (not only the draft list).
 for (const [path, heading] of [['newsletter', 'Newsletter'], ['mail-servers', 'Mailserver'], ['people', 'Personen & Rechte'], ['audit-log', 'Protokoll']]) {
@@ -206,26 +194,26 @@ for (const [path, heading] of [['newsletter', 'Newsletter'], ['mail-servers', 'M
 
 // ---------------------------------------------------------------- Never two pages on top of each other (card 2B88EEE3)
 const WIDE = { width: 1920, height: 1080 };
-/** Every page transition from now on stops as soon as its animations exist. */
+/** Every page change from now on stops as soon as its animation exists. */
 const freezeTransitions = (s) =>
   s.evaluate(() => {
-    window.realStart ??= document.startViewTransition.bind(document);
-    document.startViewTransition = (update) => {
-      const t = window.realStart(update);
-      void t.ready.then(() => {
-        document.getAnimations().forEach((a) => a.pause());
+    window.realAnimate ??= Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      const animation = window.realAnimate.call(this, frames, options);
+      if (this.id === 'inhalt') {
+        animation.pause();
         window.frozen = true;
-      });
-      return t;
+      }
+      return animation;
     };
   });
 const seek = (s, at) => s.evaluate((time) => document.getAnimations().forEach((a) => { a.currentTime = time; }), at);
 const release = async (s) => {
   await s.evaluate(() => {
     window.frozen = false;
-    document.getAnimations().forEach((a) => { if (a.effect?.pseudoElement) a.finish(); });
+    Element.prototype.animate = window.realAnimate;
+    document.getElementById('inhalt').getAnimations().forEach((a) => a.finish());
   });
-  await s.waitForFunction(() => !document.documentElement.dataset.slide);
 };
 const entryOf = (s) => s.getByRole('link', { name: new RegExp(`^${second}`) }).filter({ visible: true });
 /** A link of the app, followed like a menu entry (on a phone the side menu is closed). */
@@ -304,16 +292,9 @@ for (const [way, go, arrived] of WAYS) {
   await go(p);
   await p.waitForFunction(() => window.frozen);
   await arrived(p);
-  for (const time of [0, 40, 80, 130]) {
-    await seek(p, time);
-    const old = await p.evaluate(() =>
-      ['page', 'root'].filter((name) => {
-        const style = getComputedStyle(document.documentElement, `::view-transition-old(${name})`);
-        return style.display !== 'none' && Number(style.opacity) > 0;
-      }),
-    );
-    assert.deepEqual(old, [], `${way} at ${time} ms: the old page still shows through the new one`);
-  }
+  // Only the live page is there: no picture of the old one that could show through or be stretched.
+  assert.equal(await p.locator('h1').count(), 1, `${way}: two pages on top of each other`);
+  assert.equal(await p.evaluate(() => document.getAnimations().filter((a) => a.effect?.pseudoElement).length), 0, `${way}: a browser snapshot is animated`);
   await release(p);
 }
 
@@ -339,7 +320,8 @@ await p.setViewportSize(DESKTOP);
 // ---------------------------------------------------------------- Nothing ticked: no bar
 await p.goto(`${BASE}/admin/drafts`);
 await h1(p, 'Entwürfe');
-await tick(first).waitFor();
+await row(first).waitFor();
+assert.equal(await tick(first).count(), 0, 'ticks before anybody wants to choose');
 assert.equal(await bar().count(), 0, 'selection bar without a tick');
 await images('drafts');
 
@@ -351,6 +333,7 @@ const scrolledBy = () => p.evaluate(() => [...document.querySelectorAll('.page-s
 for (const viewport of [DESKTOP, PHONE]) {
   await p.setViewportSize(viewport);
   await p.evaluate(() => window.scrollTo(0, 0));
+  await select();
   await settled();
   const before = await top(second);
   await tick(first).click();
@@ -366,6 +349,7 @@ for (const viewport of [DESKTOP, PHONE]) {
 await p.setViewportSize(DESKTOP);
 
 // ---------------------------------------------------------------- Three ticks
+await select();
 for (const s of [first, second, third]) await tick(s).click();
 await chosen(3);
 await button('Löschen', bar()).waitFor();
@@ -379,6 +363,7 @@ await p.getByRole('checkbox', { name: 'Alle auswählen' }).click();
 await chosen(subjects.length);
 await button('Auswahl aufheben', bar()).click();
 await bar().waitFor({ state: 'detached' });
+await select();
 for (const s of [first, second, third]) await tick(s).click();
 
 // ---------------------------------------------------------------- The bar stays in sight while scrolling
@@ -399,6 +384,7 @@ if (IMAGES) {
 }
 await p.reload();
 await h1(p, 'Entwürfe');
+await select();
 for (const s of [first, second, third]) await tick(s).click();
 
 // ---------------------------------------------------------------- Asking first, cancelling keeps everything
@@ -438,6 +424,7 @@ assert.notEqual(await p.evaluate(() => document.activeElement?.tagName), 'BODY',
 await images('deleted-one-released');
 
 // ---------------------------------------------------------------- Assign several to another customer
+await select();
 for (const s of [fourth, fifth]) await tick(s).click();
 // The result of the earlier action does not stay beside the next one.
 await p.getByText('2 Entwürfe gelöscht.', { exact: false }).waitFor({ state: 'detached' });
@@ -459,6 +446,7 @@ assert.equal(await p.evaluate(() => document.activeElement?.id), 'inhalt', 'focu
 const remaining = [...subjects].reverse()[5];
 await row(remaining).click();
 await h1(p, remaining);
+await p.getByRole('button', { name: 'Mehr', exact: true }).click();
 await button('Löschen').click();
 await dialog().getByRole('heading', { name: 'Entwurf löschen?' }).waitFor();
 await dialog().getByText(remaining, { exact: true }).waitFor();
@@ -495,6 +483,7 @@ await m.goto(`${BASE}/admin/drafts`);
 await h1(m, 'Entwürfe');
 await m.getByRole('link', { name: new RegExp(`^${[...subjects].reverse()[6]}`) }).waitFor();
 assert.equal(await m.getByRole('checkbox').count(), 0, 'ticks without the right');
+assert.equal(await m.getByRole('button', { name: 'Auswählen', exact: true }).count(), 0, 'choosing without the right');
 assert.equal(await m.getByRole('button', { name: /Löschen|zuweisen/ }).count(), 0);
 await images('no-right', m);
 await m.getByRole('link', { name: new RegExp(`^${[...subjects].reverse()[6]}`) }).click();

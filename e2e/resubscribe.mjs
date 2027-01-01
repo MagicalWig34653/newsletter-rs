@@ -126,7 +126,7 @@ assert.equal(Number(sql("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.
 await p.goto(`${BASE}/admin/recipients`);
 await p.getByRole('link', { name: new RegExp(`^${bernd.replace(/[.]/g, '\\.')}`) }).filter({ visible: true }).click();
 await h1(p, bernd);
-await p.getByText('· wartet', { exact: false }).first().waitFor();
+await p.getByText('· unbestätigt', { exact: false }).first().waitFor();
 await images('person-unsubscribed');
 await button('Wieder anmelden').click();
 await dialog().getByRole('heading', { name: `Wieder anmelden: ${bernd}` }).waitFor();
@@ -154,7 +154,7 @@ assert.equal(await button('Mails senden', dialog()).isDisabled(), true);
 await images('dialog-nobody');
 await button('Abbrechen', dialog()).click();
 
-// ---------------------------------------------------------------- Without the right for "ohne Bestätigung": only the mail
+// ------------------------------------------------------------- Without the right for "ohne Bestätigung": only the mail
 const m = await page();
 await passkeyEinrichten(m, MEMBER_LINK);
 await m.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();

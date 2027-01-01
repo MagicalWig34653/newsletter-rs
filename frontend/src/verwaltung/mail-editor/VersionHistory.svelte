@@ -11,11 +11,13 @@
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
   import Laden from '../Laden.svelte';
+  import Ladefehler from '../Ladefehler.svelte';
   import Meldung from '../Meldung.svelte';
   import { anfrage } from '../api.svelte';
   import type { ListedMedium } from '../media';
 
   let {
+    versionName = 'Textfassung',
     open = $bindable(false),
     versions,
     failed = null,
@@ -29,6 +31,8 @@
     restoreNote,
     restore,
   }: {
+    /** What this mail calls its text version. */
+    versionName?: string;
     open: boolean;
     versions: VersionItem[] | null;
     failed?: string | null;
@@ -162,7 +166,7 @@
       ...words(c),
       ...clean(named(c.text))
         .filter((l) => !c.html?.trim() || !mine.every((m) => m.some((h) => h.includes(l) || l.includes(h))))
-        .map((l) => (c.html?.trim() ? `Textfassung: ${l}` : l)),
+        .map((l) => (c.html?.trim() ? `${versionName}: ${l}` : l)),
     ];
     const a = lines(now).slice(0, 600);
     const b = lines(then).slice(0, 600);
@@ -206,7 +210,7 @@
     ].filter(Boolean);
     if (what.length) return what.join(', ');
     if ((older.html ?? '') !== (newer.html ?? '')) return 'Farben oder Aufbau';
-    return differs(textLines(older.text), textLines(newer.text)) ? 'Textfassung' : '';
+    return differs(textLines(older.text), textLines(newer.text)) ? versionName : '';
   }
   /** Per entry: it is what is there now, or what was changed after it. */
   const notes = $derived(
@@ -236,20 +240,20 @@
       <Dialog.Description>{intro}</Dialog.Description>
     </Dialog.Header>
     {#if failed}
-      <Meldung>{failed} {#if reload}<button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold underline" onclick={reload}>Erneut versuchen</button>{/if}</Meldung>
+      {#if reload}<Ladefehler message={failed} retry={reload} />{:else}<Meldung>{failed}</Meldung>{/if}
     {:else if !versions}
       <Laden text="Frühere Fassungen werden geladen …" />
     {:else if !versions.length}
       <p class="m-0 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{empty}</p>
     {:else}
-      <div class="grid min-w-0 gap-4 md:grid-cols-[17rem_minmax(0,1fr)] md:items-start">
+      <div class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[17rem_minmax(0,1fr)] md:items-start">
         <ul class="m-0 flex list-none flex-col gap-2 p-0 {picked === null ? '' : 'max-md:hidden'}" aria-label="Fassungen">
           {#each versions as v, n (v.id)}
             <li>
-              <button type="button" class="flex w-full cursor-pointer flex-col gap-0.5 rounded-lg border bg-background p-3 text-left hover:bg-muted aria-pressed:border-primary aria-pressed:bg-muted" aria-pressed={picked === v.id} aria-label="Fassung {v.when}: {v.subject}{notes[v.id] ? `, ${notes[v.id]}` : ''}" onclick={() => void pick(v.id)}>
+              <button type="button" class="flex w-full cursor-pointer flex-col gap-0.5 rounded-lg border bg-background p-3 text-left hover:bg-muted aria-pressed:border-on aria-pressed:bg-muted" aria-pressed={picked === v.id} aria-label="Fassung {v.when}: {v.subject}{notes[v.id] ? `, ${notes[v.id]}` : ''}" onclick={() => void pick(v.id)}>
                 <span class="text-xs text-muted-foreground"><span class="font-semibold text-foreground">Fassung {versions.length - n}</span> · {v.when}</span>
                 <span class="w-full truncate text-sm font-medium">{v.subject}</span>
-                {#if notes[v.id]}<span class="text-xs {notes[v.id] === 'Jetziger Stand' ? 'w-fit rounded bg-primary px-1.5 py-0.5 font-semibold text-primary-foreground' : 'font-medium'}">{notes[v.id]}</span>{/if}
+                {#if notes[v.id]}<span class="text-xs {notes[v.id] === 'Jetziger Stand' ? 'w-fit rounded bg-on px-1.5 py-0.5 font-semibold text-background' : 'font-medium'}">{notes[v.id]}</span>{/if}
                 {#if v.excerpt}<span class="line-clamp-2 text-xs text-muted-foreground">{v.excerpt}</span>{/if}
               </button>
             </li>
@@ -277,7 +281,7 @@
             {/if}
             {#if error}<Meldung>{error}</Meldung>{/if}
             {#if problem}
-              <Meldung>{problem} <button type="button" class="cursor-pointer border-0 bg-transparent p-0 font-semibold underline" onclick={() => picked !== null && void pick(picked)}>Erneut versuchen</button></Meldung>
+              <Ladefehler message={problem} retry={() => picked !== null && void pick(picked)} />
             {:else if !shown}
               <Laden text="Fassung wird geladen …" />
             {:else if view === 'preview'}

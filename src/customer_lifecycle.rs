@@ -4,6 +4,7 @@
 
 use crate::benutzer::protokollieren;
 use crate::mailserver::MANDANT;
+use crate::status_words::status_word;
 use crate::store::{Store, StoreError, millis};
 use crate::verwaltung::csv_feld;
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
@@ -306,6 +307,7 @@ struct Proof {
     signup_ip: Option<String>,
     confirmed_at: Option<NaiveDateTime>,
     confirm_ip: Option<String>,
+    confirm_method: Option<String>,
     version: Option<String>,
     wording: Option<String>,
     unsubscribed_at: Option<NaiveDateTime>,
@@ -317,23 +319,23 @@ pub async fn consent_proofs_csv(st: &Store, id: u64) -> Result<String, StoreErro
     // nl-frei: only who manages all customers (`superadmin_gate`); consent proofs of exactly this customer
     let rows: Vec<Proof> = sqlx::query_as(
         "SELECT c.email, n.name AS list, a.status, a.source, a.signup_at, a.signup_ip, a.confirmed_at, \
-                a.confirm_ip, a.consent_text_version AS version, a.consent_wording AS wording, \
+                a.confirm_ip, a.confirm_method, a.consent_text_version AS version, a.consent_wording AS wording, \
                 a.unsubscribed_at \
          FROM abos a JOIN contacts c ON c.id = a.contact_id JOIN newsletters n ON n.id = a.newsletter_id \
          WHERE c.mandant_id = ? \
          UNION ALL \
          SELECT t.email, t.tag_name, \
                 IF(t.widerrufen_at IS NOT NULL, 'unsubscribed', IF(t.confirmed_at IS NULL, 'pending', 'subscribed')), \
-                t.quelle, t.signup_at, t.signup_ip, t.confirmed_at, t.confirm_ip, t.einwilligung_version, \
+                t.quelle, t.signup_at, t.signup_ip, t.confirmed_at, t.confirm_ip, t.confirm_method, t.einwilligung_version, \
                 t.einwilligung_text, t.widerrufen_at \
          FROM tag_anmeldungen t WHERE t.mandant_id = ? \
          UNION ALL \
-         SELECT c.email, CONCAT('zusammengeführt aus ', m.from_customer), '', '', NULL, NULL, m.merged_at, NULL, \
+         SELECT c.email, CONCAT('zusammengeführt aus ', m.from_customer), '', '', NULL, NULL, m.merged_at, NULL, NULL, \
                 NULL, m.record, NULL \
          FROM merged_consents m JOIN contacts c ON c.id = m.contact_id WHERE c.mandant_id = ? \
          UNION ALL \
          SELECT c.email, n.name, 'earlier', h.source, h.signup_at, h.signup_ip, h.confirmed_at, h.confirm_ip, \
-                h.consent_text_version, h.consent_wording, h.unsubscribed_at \
+                h.confirm_method, h.consent_text_version, h.consent_wording, h.unsubscribed_at \
          FROM consent_history h JOIN contacts c ON c.id = h.contact_id JOIN newsletters n ON n.id = h.newsletter_id \
          WHERE c.mandant_id = ? \
          ORDER BY 1, 2",
@@ -346,7 +348,7 @@ pub async fn consent_proofs_csv(st: &Store, id: u64) -> Result<String, StoreErro
     .await?;
     let mut out = String::from(
         "E-Mail;Liste;Status;Herkunft;Angemeldet am (UTC);IP bei Anmeldung;Bestätigt am (UTC);IP bei Bestätigung;\
-         Fassung der Einwilligung;Wortlaut;Abgemeldet am (UTC)\n",
+         Bestätigt durch;Fassung der Einwilligung;Wortlaut;Abgemeldet am (UTC)\n",
     );
     let time = |t: Option<NaiveDateTime>| {
         t.map(|t| t.format("%d.%m.%Y %H:%M:%S").to_string())
@@ -354,12 +356,8 @@ pub async fn consent_proofs_csv(st: &Store, id: u64) -> Result<String, StoreErro
     };
     for r in rows {
         let status = match r.status.as_str() {
-            "subscribed" => "angemeldet",
-            "unsubscribed" => "abgemeldet",
-            "pending" => "noch nicht bestätigt",
-            "ohne" => "nicht angemeldet",
             "earlier" => "früherer Stand",
-            other => other,
+            other => status_word(other).unwrap_or(other),
         };
         let line = [
             csv_feld(&r.email),
@@ -370,6 +368,11 @@ pub async fn consent_proofs_csv(st: &Store, id: u64) -> Result<String, StoreErro
             csv_feld(&r.signup_ip.unwrap_or_default()),
             time(r.confirmed_at),
             csv_feld(&r.confirm_ip.unwrap_or_default()),
+            csv_feld(match r.confirm_method.as_deref() {
+                Some("check") => "Sicherheitsprüfung",
+                Some("button") => "Knopf",
+                _ => "",
+            }),
             csv_feld(&r.version.unwrap_or_default()),
             csv_feld(&r.wording.unwrap_or_default()),
             time(r.unsubscribed_at),

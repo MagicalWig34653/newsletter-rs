@@ -1,4 +1,4 @@
-// Shared types and helpers of the page „Medien“ (list and one medium).
+// Shared types and helpers of the page „Medien“ (list and one medium). A medium is an image or a PDF.
 
 export type MediaUse = { id: number; subject: string; sent: boolean; status: string; finished_at: string | null };
 
@@ -16,21 +16,20 @@ export type Medium = {
   alt_text: string;
   created_at: string;
   link: string;
+  /** What goes into a draft; sending replaces it with the customer's address. */
+  url: string;
   preview: string;
   previous: { bytes: number; width: number; height: number; replaced_at: string; expires_at: string } | null;
 };
 
-export type ListedMedium = Medium & { uses: number; fetches_total: number };
+/** What the newsletter's appearance uses an image for. */
+export type AppearanceUses = { logo?: boolean; symbol?: boolean; link_preview?: boolean };
 
-export type MediumDetail = Medium & {
+export type ListedMedium = Medium & AppearanceUses & { uses: number; fetches_total: number };
+
+export type MediumDetail = Medium & AppearanceUses & {
   used_in: MediaUse[];
   hidden: number;
-  /** It is the logo in the signup mails and reader pages. */
-  logo?: boolean;
-  /** It is the symbol of the reader pages. */
-  symbol?: boolean;
-  /** It is the image of the link preview. */
-  link_preview?: boolean;
   in_sent: boolean;
   own_address: boolean;
   can_edit: boolean;
@@ -41,6 +40,10 @@ export type MediumDetail = Medium & {
 
 /** Fetches of a link: all in all and the last 30 days, oldest first. Nothing says who fetched. */
 export type Fetches = { total: number; last_at: string | null; per_day: { day: string; count: number }[] };
+
+export const isPdf = (m: { mime: string }) => m.mime === 'application/pdf';
+/** What a person calls the medium. */
+export const noun = (m: { mime: string }) => (isPdf(m) ? 'PDF' : 'Bild');
 
 export const MAX_UPLOAD = 15 * 1024 * 1024;
 export const MAX_DESCRIPTION = 300;
@@ -55,6 +58,7 @@ const FORMATS: Record<string, string> = { 'image/jpeg': 'JPEG', 'image/png': 'PN
 
 /** Before and after of an upload (concept view M.3): the main line and the notes below it. */
 export function reduction(m: Medium): { line: string; notes: string[] } {
+  if (isPdf(m)) return { line: `${size(m.bytes)} · PDF`, notes: ['Unverändert übernommen.'] };
   const format = FORMATS[m.mime] ?? m.mime;
   const o = m.original;
   const after = `${size(m.bytes)} · ${format}, ${m.width} px breit`;
@@ -68,6 +72,17 @@ export function reduction(m: Medium): { line: string; notes: string[] } {
 }
 
 export const newsletters = (n: number) => `${n.toLocaleString('de-DE')} ${n === 1 ? 'Newsletter' : 'Newslettern'}`;
+
+/** What the list says an image is used for. */
+export function usedFor(m: ListedMedium) {
+  const uses = [
+    m.logo && 'Logo',
+    m.symbol && 'Symbol',
+    m.link_preview && 'Vorschaubild für Links',
+    m.uses > 0 && `In ${newsletters(m.uses)}`,
+  ].filter(Boolean);
+  return uses.join(' · ') || 'Noch nicht verwendet';
+}
 
 /** The file as base64, or the message why it cannot be sent. */
 export async function encodeFile(file: File): Promise<{ data: string } | { error: string }> {

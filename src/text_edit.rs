@@ -49,6 +49,7 @@ const HIDDEN: [&str; 7] = [
 ];
 
 /// Reads the editable places. Never fails: broken markup stays as it is and is simply not editable.
+/// An element with `data-text-fixed` holds words of the program (in the signup form): not editable either.
 pub fn read(html: &str) -> Places {
     let mut places = Places::default();
     let bytes = html.as_bytes();
@@ -56,7 +57,9 @@ pub fn read(html: &str) -> Places {
     let mut in_head = false;
     while i < html.len() {
         if !tag_starts(&html[i..]) {
-            let end = html[i + 1..].find('<').map_or(html.len(), |e| e + i + 1);
+            // The first character may take several bytes (Ü, „).
+            let next = i + html[i..].chars().next().map_or(1, char::len_utf8);
+            let end = html[next..].find('<').map_or(html.len(), |e| e + next);
             let end = next_tag(html, i, end);
             if !in_head {
                 let run = &html[i..end];
@@ -93,7 +96,7 @@ pub fn read(html: &str) -> Places {
                     });
                 }
             }
-            name if HIDDEN.contains(&name) && !tag.self_closing => {
+            name if (tag.fixed || HIDDEN.contains(&name)) && !tag.self_closing => {
                 let close = format!("</{name}");
                 i = find_ignore_case(html, i, &close).unwrap_or(html.len());
             }
@@ -132,6 +135,8 @@ struct Tag {
     name_end: usize,
     href: Option<(Range<usize>, Option<char>)>,
     self_closing: bool,
+    /// Has `data-text-fixed`.
+    fixed: bool,
     /// Just after the `>`.
     end: usize,
 }
@@ -148,6 +153,7 @@ fn read_tag(html: &str, start: usize) -> Tag {
         name_end: start + name_len,
         href: None,
         self_closing: false,
+        fixed: false,
         end: html.len(),
     };
     let mut at = start + name_len;
@@ -179,6 +185,7 @@ fn read_tag(html: &str, start: usize) -> Tag {
             .map_or(rest.len(), |e| e + first);
         let key = rest[..key_len].to_ascii_lowercase();
         at += key_len;
+        tag.fixed |= key == "data-text-fixed";
         let rest = &html[at..];
         let ws = rest.len() - rest.trim_start().len();
         if !html[at + ws..].starts_with('=') {
@@ -224,6 +231,11 @@ pub(crate) fn blank(text: &str) -> bool {
 /// The mail with every place marked, for the frame in the administration: texts in a `span` the browser lets
 /// one type into, links with their number. Everything else is the mail as it is.
 pub fn annotate(html: &str) -> String {
+    format!("{MARKER}{}", annotate_from(html, 0, 0))
+}
+
+/// The same for one piece of a mail, numbered after the `texts` and `links` before it.
+pub fn annotate_from(html: &str, texts: usize, links: usize) -> String {
     let places = read(html);
     enum Mark {
         Open(usize),
@@ -232,16 +244,15 @@ pub fn annotate(html: &str) -> String {
     }
     let mut marks: Vec<(usize, Mark)> = vec![];
     for (i, t) in places.texts.iter().enumerate() {
-        marks.push((t.start, Mark::Open(i)));
+        marks.push((t.start, Mark::Open(texts + i)));
         marks.push((t.end, Mark::Close));
     }
     for (i, l) in places.links.iter().enumerate() {
-        marks.push((l.tag, Mark::Link(i)));
+        marks.push((l.tag, Mark::Link(links + i)));
     }
     // A close and an open at the same byte cannot happen (texts never touch), so sorting by position suffices.
     marks.sort_by_key(|(at, _)| *at);
     let mut out = String::with_capacity(html.len() + marks.len() * 48 + 200);
-    out.push_str(MARKER);
     let mut at = 0;
     for (pos, mark) in marks {
         out.push_str(&html[at..pos]);
@@ -635,6 +646,14 @@ mod tests {
 
     fn texts(html: &str) -> Vec<String> {
         read(html).texts.iter().map(|r| text_of(html, r)).collect()
+    }
+
+    #[test]
+    fn text_starting_with_an_umlaut_or_a_quote_is_read() {
+        assert_eq!(
+            texts("<p>Über uns</p><p>„Zitat“</p>ä"),
+            ["Über uns", "„Zitat“", "ä"]
+        );
     }
 
     #[test]

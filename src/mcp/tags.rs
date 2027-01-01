@@ -1,10 +1,12 @@
-//! Werkzeuge zu Tags und Interessentenliste (Konzept Interessentenliste §8). Zusätzlich zum Recht des
-//! Assistenten braucht jedes dasselbe Recht wie in der Verwaltung.
+//! Tools for tags and prospect list (concept Interessentenliste §8). In addition to the assistant's right, each needs
+//! the same right as in the administration.
 
 use super::{Ergebnis, Server, text};
 use crate::assignments::{Actor, Confirmation, Reason, Target};
 use crate::link_address::AddressError;
+use crate::list_filter::List;
 use crate::permissions::{Access, Scope};
+use crate::status_words::{status_word, word};
 use crate::store::StoreError;
 use crate::tags::Tag;
 use crate::verwaltung::{ContactFilter, csv_text, filter_sql};
@@ -17,7 +19,7 @@ const KEIN_RECHT: &str = "Dafür fehlt dir das Recht.";
 const REASON_MISSING: &str = "Der Grund fehlt: Will die Person den Newsletter nicht mehr (reason: unwanted), \
                               oder wurde er falsch zugeordnet (reason: wrong)?";
 
-/// Der Umfang, in dem die Person beides darf: das Recht des Assistenten und das der Verwaltung.
+/// The scope in which the person may do both: the assistant's right and that of the administration.
 pub(super) fn umfang(z: &Access, assistent: &str, recht: &str) -> Result<Scope, String> {
     if z.has(assistent) && z.has(recht) {
         Ok(z.scope(assistent).intersect(&z.scope(recht)))
@@ -114,7 +116,7 @@ impl Server {
         }
     }
 
-    /// Der Tag zum Argument `tag` (Kennung oder Name) mit der Zahl der Personen im Umfang.
+    /// The tag for the argument `tag` (identifier or name) with the number of people in scope.
     pub(super) async fn tag_wahl(&self, a: &Value, u: &Scope) -> Result<Tag, String> {
         let gesucht = self
             .store
@@ -127,9 +129,13 @@ impl Server {
             .ok_or_else(|| fehler(StoreError::NotFound))
     }
 
-    pub(super) async fn tags_liste(&self, z: &Access) -> Ergebnis {
+    pub(super) async fn tags_liste(&self, a: &Value, z: &Access) -> Ergebnis {
         let u = umfang(z, "assistent.lesen", "kontakte.lesen")?;
-        let l = self.store.tags(&u).await.map_err(fehler)?;
+        let data = super::list_filter::load(&self.store, List::Tags, &u).await?;
+        let filter = super::list_filter::filter(List::Tags, &data, a, &[("search", "search")])?;
+        let wanted = filter.ids(&data);
+        let mut l = self.store.tags(&u).await.map_err(fehler)?;
+        l.retain(|t| wanted.contains(&t.id));
         let zeilen: Vec<String> = l
             .iter()
             .map(|t| format!("{} ({}): {}", t.name, t.kennung, personen(t.anzahl)))
@@ -143,7 +149,8 @@ impl Server {
         } else {
             zeilen.join("\n")
         };
-        Ok((meldung, json!({"tags": daten})))
+        let sentence = filter.sentence(List::Tags, &data);
+        Ok((meldung, json!({"tags": daten, "sentence": sentence})))
     }
 
     /// The addresses named by `email` or `addresses` that are visible in the scope, and the ones that are not.
@@ -422,13 +429,7 @@ impl Server {
             .fetch_all(self.store.pool())
             .await
             .map_err(|e| e.to_string())?;
-        let status = |s: &str| match s {
-            "subscribed" => "angemeldet",
-            "pending" => "unbestätigt",
-            "unsubscribed" => "abgemeldet",
-            "cleaned" => "dauerhaft ausgeschlossen",
-            _ => "kein newsletter",
-        };
+        let status = |s: &str| status_word(s).unwrap_or_else(|| word("none"));
         let zeilen: Vec<String> = l
             .iter()
             .map(|(e, s)| format!("{e} ({})", status(s)))
@@ -444,12 +445,21 @@ impl Server {
 
 /// Opt-in ways (card B21060E7): same rights as tags.
 impl Server {
-    pub(super) async fn optin_ways(&self, z: &Access) -> Ergebnis {
-        umfang(z, "assistent.lesen", "kontakte.lesen")?;
-        let l = self.store.ways().await.map_err(|e| e.to_string())?;
-        let url = &self.settings.public_url;
-        let protection =
-            crate::signup_guard::forms_sitekey(&self.store, url, self.store.mandant()).await;
+    pub(super) async fn optin_ways(&self, a: &Value, z: &Access) -> Ergebnis {
+        let u = umfang(z, "assistent.lesen", "kontakte.lesen")?;
+        let data_for_filter = super::list_filter::load(&self.store, List::Forms, &u).await?;
+        let mut args = a.clone();
+        if let Some(mail) = a["confirmation_mail"].as_bool() {
+            args["confirmation_mail"] = json!([if mail { "yes" } else { "no" }]);
+        }
+        let fields = [("search", "search"), ("confirmation_mail", "confirmation")];
+        let filter = super::list_filter::filter(List::Forms, &data_for_filter, &args, &fields)?;
+        let wanted = filter.ids(&data_for_filter);
+        let mut l = self.store.ways().await.map_err(|e| e.to_string())?;
+        l.retain(|w| wanted.contains(&w.id));
+        let context = crate::verwaltung::code_context(&self.store, &self.settings.public_url)
+            .await
+            .map_err(|e| e.to_string())?;
         let lines: Vec<String> = l
             .iter()
             .map(|w| {
@@ -484,14 +494,15 @@ impl Server {
             .collect();
         let data: Vec<Value> = l
             .iter()
-            .map(|w| crate::verwaltung::way_with_snippet(url, w, protection.as_deref()))
+            .map(|w| crate::verwaltung::way_with_snippet(&context, w))
             .collect();
         let msg = if lines.is_empty() {
             "Noch keine Formulare.".into()
         } else {
             lines.join("\n")
         };
-        Ok((msg, json!({"ways": data})))
+        let sentence = filter.sentence(List::Forms, &data_for_filter);
+        Ok((msg, json!({"ways": data, "sentence": sentence})))
     }
 
     pub(super) async fn optin_way_save(
@@ -538,6 +549,15 @@ impl Server {
                 a["turnstile_secret_key"].as_str(),
             ),
             privacy_url: a["privacy_url"].as_str().map(String::from),
+            field_source: match a.get("field_source") {
+                Some(v) => Some(serde_json::from_value(v.clone()).map_err(|_| {
+                    "Bitte wählen Sie für `field_source` `system` oder `website`.".to_string()
+                })?),
+                None => None,
+            },
+            heading: a["heading"].as_str().map(String::from),
+            button_label: a["button_label"].as_str().map(String::from),
+            consent_text: a["consent_text"].as_str().map(String::from),
         };
         crate::ways::check(&e).map_err(|(_, t)| t.to_string())?;
         let (id, action) = match &old {
@@ -567,17 +587,10 @@ impl Server {
             .into_iter()
             .find(|w| w.id == id)
             .ok_or("Formular nicht gefunden")?;
-        let protection = crate::signup_guard::forms_sitekey(
-            &self.store,
-            &self.settings.public_url,
-            self.store.mandant(),
-        )
-        .await;
-        let data = crate::verwaltung::way_with_snippet(
-            &self.settings.public_url,
-            &w,
-            protection.as_deref(),
-        );
+        let context = crate::verwaltung::code_context(&self.store, &self.settings.public_url)
+            .await
+            .map_err(|e| e.to_string())?;
+        let data = crate::verwaltung::way_with_snippet(&context, &w);
         let privacy = if w.privacy_link().is_some() {
             ""
         } else {
@@ -585,14 +598,15 @@ impl Server {
         };
         Ok((
             format!(
-                "Formular „{}“ gespeichert. {}{privacy} {}\n\n{}",
+                "Formular „{}“ gespeichert. {}{privacy} {}\n\n{}\n\n{}",
                 w.name,
                 match &w.tag_name {
-                    Some(tag) => format!("Es setzt den Tag „{tag}“."),
+                    Some(tag) => format!("Es meldet zum Newsletter an und setzt den Tag „{tag}“."),
                     None => "Es meldet zum Newsletter an, ohne Tag.".into(),
                 },
-                crate::ways::install_instructions(&w, protection.is_some()),
-                data["snippet"].as_str().unwrap_or_default()
+                crate::ways::install_instructions(&w),
+                data["snippet"].as_str().unwrap_or_default(),
+                data["install_note"].as_str().unwrap_or_default()
             ),
             data,
         ))
@@ -722,12 +736,15 @@ pub(super) fn werkzeuge() -> Vec<Value> {
     let aendernd = |weg: bool| json!({"readOnlyHint": false, "destructiveHint": weg, "idempotentHint": true, "openWorldHint": false});
     vec![
         json!({"name": "optin_ways", "title": "Formulare auflisten",
-            "description": "Die Anmeldeformulare für Websites (Opt-in-Wege) mit Tag, Turnstile, Datenschutz-Link und dem Code zum Einbauen.",
-            "inputSchema": {"type": "object", "properties": {}},
+            "description": "Die Anmeldeformulare für Websites (Opt-in-Wege) mit Tag, Turnstile, Datenschutz-Link und dem Code zum Einbauen. Filter wie in der Liste „Formulare“; sentence nennt ihn in Worten.",
+            "inputSchema": {"type": "object", "properties": {
+                "search": {"type": "string", "description": "Teil des Namens"},
+                "confirmation_mail": {"type": "boolean", "description": "true: nur mit Bestätigungs-Mail, false: nur ohne"}
+            }},
             "annotations": lesend}),
         json!({"name": "optin_way_save", "title": "Formular anlegen oder ändern",
             "description": "Legt ein Anmeldeformular an (ohne way) oder ändert es. Ohne tag meldet es zum Newsletter an; \
-                            mit tag bekommt, wer sich darüber einträgt und bestätigt, den Tag. Die Bestätigungs-Mail ist je Formular einstellbar. Ihr Text ist fest. \
+                            mit tag meldet es ebenfalls zum Newsletter an, und wer bestätigt, bekommt dazu den Tag. Die Bestätigungs-Mail ist je Formular einstellbar. Ihr Text ist fest. \
                             Neue Formulare starten im Test (nur die Testadresse trägt sich ein); mit publish=true sind sie gleich für alle frei.",
             "inputSchema": {"type": "object", "properties": {
                 "way": {"type": "string", "description": "Name des Formulars, das geändert wird (siehe optin_ways)"},
@@ -739,7 +756,11 @@ pub(super) fn werkzeuge() -> Vec<Value> {
                 "bot_protection": {"type": "string", "enum": ["none", "torwache", "turnstile"], "description": "Genau ein Schutz vor Bots für dieses Formular: keiner, die eingebaute Torwache oder Cloudflare Turnstile. Weggelassen = unverändert. Für torwache braucht es die Adresse der Website (signup_protection_save, form_hosts)"},
                 "turnstile_site_key": {"type": "string", "description": "Site Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Site Key); nötig bei bot_protection turnstile"},
                 "turnstile_secret_key": {"type": "string", "description": "Secret Key des Turnstile-Widgets (Cloudflare: Turnstile → Widget → Secret Key); gehört zu diesem Formular, wird verschlüsselt gespeichert und nie angezeigt. Leer oder weggelassen = unverändert; nötig bei bot_protection turnstile, wenn noch keiner gespeichert ist"},
-                "privacy_url": {"type": "string", "description": "Datenschutz-Adresse dieses Formulars: https://… oder ein Anker auf der Seite des Formulars wie #datenschutz. Leer = Adresse aus den Einstellungen des Newsletters; weggelassen = unverändert. Nach einer Änderung den Code neu auf der Website einsetzen."}
+                "privacy_url": {"type": "string", "description": "Datenschutz-Adresse dieses Formulars: https://… oder ein Anker auf der Seite des Formulars wie #datenschutz. Leer = Adresse aus den Einstellungen des Newsletters; weggelassen = unverändert. Nach einer Änderung den Code neu auf der Website einsetzen (bei field_source system nicht nötig)."},
+                "field_source": {"type": "string", "enum": ["system", "website"], "description": "Nur bei domain. system: Die Website bekommt einmal zwei Zeilen Code; Felder, HTML-Vorlage (form_template) und Texte kommen vom Newslettersystem, Änderungen erscheinen sofort. website (Vorgabe): Der ganze Code steht auf der Website und muss nach jeder Änderung neu eingesetzt werden. Ein Wechsel wirkt erst, wenn der neue Code eingesetzt ist; der alte läuft bis dahin weiter."},
+                "heading": {"type": "string", "description": "Überschrift, ersetzt {{heading}} (höchstens 200 Zeichen; leer = keine)"},
+                "button_label": {"type": "string", "description": "Knopftext, ersetzt {{button_label}} (höchstens 80 Zeichen; leer = „Eintragen“)"},
+                "consent_text": {"type": "string", "description": "Einwilligungstext, ersetzt {{consent_text}} und wird mit jeder Anmeldung gespeichert (höchstens 600 Zeichen; leer = Standardsatz)"}
             }, "required": ["name"]},
             "annotations": aendernd(false)}),
         json!({"name": "optin_way_test", "title": "Testadresse fürs Formular zulassen",
@@ -772,7 +793,7 @@ pub(super) fn werkzeuge() -> Vec<Value> {
             "annotations": aendernd(true)}),
         json!({"name": "tags", "title": "Tags auflisten",
             "description": "Die Tags (Merkmale an Adressen) mit Name, Kennung (für die Website) und Zahl der Personen.",
-            "inputSchema": {"type": "object", "properties": {}},
+            "inputSchema": {"type": "object", "properties": {"search": {"type": "string", "description": "Teil des Namens"}}},
             "annotations": lesend}),
         json!({"name": "tag_setzen", "title": "Tag zuordnen oder entfernen",
             "description": "Ordnet vorhandenen Adressen einen Tag oder den Newsletter zu (aktiv=true) oder entfernt ihn. \

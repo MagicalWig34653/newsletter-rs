@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { statusWords } from '../status-words';
   import { onMount } from 'svelte';
   import { ArrowLeft } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
@@ -20,6 +21,7 @@
 
   let { id }: { id: string } = $props();
 
+  type Waiting = { id: number | null; name: string | null };
   type Kontakt = {
     id: number;
     email: string;
@@ -36,6 +38,14 @@
     abgemeldet_am: string | null;
     angelegt: string;
     unzustellbar: boolean;
+    /** Set when a confirmation mail did not arrive (subscribers are judged by their newsletters). */
+    undeliverable_reason: string | null;
+    undeliverable_since: string | null;
+    new_address_failure: { reason: string; at: string } | null;
+    /** Newsletters this address waits to confirm; `id` null: no subscription row, the default newsletter. */
+    resend_newsletters: Waiting[];
+    /** Mailbox or domain is missing, so the spelling may be wrong. */
+    undeliverable_address_named: boolean | null;
     neue_adresse: string | null;
     neue_adresse_abgelaufen: boolean;
     note: string;
@@ -62,6 +72,7 @@
     newsletter: string;
     status: string;
     signed_up_at: string | null;
+    confirmed_how?: string;
     confirmed_at: string | null;
     unsubscribed_at: string | null;
     consent_wording: string | null;
@@ -73,7 +84,7 @@
   let assigning = $state(false);
   let resubscribing = $state(false);
   let mistake = $state(false);
-  // Nur was die Verwaltung selbst angestoßen hat, lässt sich als Versehen zurücknehmen; sonst gilt „Abmelden“.
+  // Only what the administration started itself can be taken back as a mistake; otherwise „Abmelden“ applies.
   const undoable = $derived(!!newsletterTag && k?.status !== 'unsubscribed' && (newsletterTag.state === 'waiting' || (newsletterTag.state === 'active' && !!newsletterTag.without_confirmation)));
   const darfTags = $derived(app.darf('kontakte.aendern'));
   let verlauf = $state<Eintrag[]>([]);
@@ -117,7 +128,6 @@
     if (r.status === 200) {
       k = r.daten.kontakt;
       note = k.note ?? '';
-      app.detail = k.email;
       verlauf = r.daten.verlauf;
       tags = r.daten.tags ?? [];
       vormerkungen = r.daten.vormerkungen ?? [];
@@ -172,8 +182,10 @@
     if (r.status === 200) {
       const ersetzt = k?.status === 'pending';
       wechsel = false;
-      // Erst neu laden, damit Meldung und Hinweis nie nebeneinander widersprechen.
+      // Reload first, so message and note never contradict each other side by side.
       await laden();
+      // Refused at once: the page says why, right below.
+      if (r.daten.ergebnis === 'unzustellbar') return;
       if (r.daten.ergebnis === 'versand_fehlgeschlagen') {
         // A never confirmed address is already replaced; only adding it again sends a new mail then.
         aktionsfehler = `${ersetzt ? 'Adresse geändert' : 'Neue Adresse gespeichert'}, aber die Bestätigungs-Mail an ${r.daten.email} ließ sich nicht verschicken. Bitte den Mailserver prüfen und ${ersetzt ? 'die Adresse unter „Empfänger hinzufügen“ noch einmal eintragen, frühestens 15 Minuten nach dem letzten Versuch: Vorher geht unter Umständen keine Mail raus' : '„Adresse ändern“ noch einmal wählen'}.`;
@@ -185,6 +197,57 @@
           : `${ersetzt ? 'Adresse geändert. ' : ''}Bestätigungs-Mail an ${r.daten.email} verschickt.`;
     } else if (wechsel) wechselFehler = r.fehler;
     else aktionsfehler = r.fehler;
+  }
+
+  function changeAddress() {
+    wechsel = true;
+    neueEmail = '';
+    wechselFehler = null;
+    blockedAddress = null;
+  }
+
+  let choosing = $state(false);
+  const waiting = $derived(app.darf('kontakte.anlegen') ? (k?.resend_newsletters ?? []) : []);
+
+  /** With several waiting newsletters the person says which one the mail is for. */
+  function askResend() {
+    if (waiting.length > 1) choosing = true;
+    else void resend(waiting[0]);
+  }
+
+  /** The same way as „Empfänger hinzufügen“, which sends a new mail to an address that waits for confirmation. */
+  async function resend(target: Waiting) {
+    choosing = false;
+    laeuft = true;
+    ok = aktionsfehler = null;
+    const email = k!.email;
+    // Only a mail that came back before can come back „again“.
+    const returned = !!k!.undeliverable_reason;
+    // Only with several newsletters does the page list subscriptions; only then the name says something.
+    const which = subscriptions.length && target.name ? ` für „${target.name}“` : '';
+    const r = await anfrage<{ bestaetigung_gesendet: boolean; grund?: string | null }>('POST', 'recipients', { email, ...(target.id ? { newsletter: target.id } : {}) });
+    laeuft = false;
+    if (r.abgebrochen) return;
+    if (r.status !== 200) {
+      aktionsfehler = r.fehler;
+      return;
+    }
+    await laden();
+    if (r.daten.bestaetigung_gesendet) ok = `Die Bestätigungs-Mail an ${email}${which} ist noch einmal raus. ${returned ? 'Kommt sie wieder zurück, steht das nach ein paar Minuten hier.' : 'Angemeldet ist die Adresse erst nach dem Klick auf den Link darin.'}`;
+    else if (r.daten.grund === 'sperrfrist') aktionsfehler = 'Jetzt geht keine Bestätigungs-Mail raus: Zwischen zwei Versuchen liegen mindestens 15 Minuten, und je Adresse sind höchstens 5 Versuche in 24 Stunden möglich.';
+    else if (r.daten.grund === 'versand_fehlgeschlagen') aktionsfehler = 'Die Bestätigungs-Mail ließ sich nicht verschicken. Bitte den Mailserver prüfen.';
+    else if (r.daten.grund === 'unzustellbar') aktionsfehler = `Die Bestätigungs-Mail an ${email} wurde wieder sofort abgelehnt.`;
+    else if (r.daten.grund === 'angemeldet') aktionsfehler = 'Es ging keine Mail raus: Die Adresse ist inzwischen bestätigt.';
+    else aktionsfehler = 'Es ging keine weitere Mail raus.';
+  }
+
+  function undeliverableAdvice(c: NonNullable<typeof k>) {
+    // Nothing can be sent or changed for an unsubscribed address, so the advice names no such step.
+    if (c.status !== 'pending') return 'Die Person ist abgemeldet und bekommt keine Newsletter, Sie müssen nichts tun. Neu anmelden kann sie sich über das Anmeldeformular, auch mit einer anderen Adresse.';
+    const check = c.undeliverable_address_named
+      ? 'Bitte prüfen Sie die Schreibweise der Adresse.'
+      : 'Fragen Sie die Person auf anderem Weg nach der Adresse oder versuchen Sie es später noch einmal.';
+    return `${check} Newsletter gehen erst nach der Bestätigung an die Adresse.`;
   }
 
   async function abmelden() {
@@ -215,6 +278,7 @@
 
 {#if fehler}
   {@render back()}
+  <h1 class="mb-6">Empfänger</h1>
   <Ladefehler text={fehler} erneut={laden} endgueltig={nichtDa} />
 {:else if !k}
   {@render back()}
@@ -226,13 +290,18 @@
     <div class="min-w-0">
       <!-- A long address breaks before the @, not in the middle of the domain. -->
       <h1 class="wrap-anywhere">{k.email.slice(0, k.email.lastIndexOf('@'))}<wbr />{k.email.slice(k.email.lastIndexOf('@'))}</h1>
-      <div class="flex items-center gap-2"><Status status={k.status} unzustellbar={k.unzustellbar} /></div>
+      <div class="flex items-center gap-2" data-testid="status-head"><Status status={k.status} unzustellbar={k.unzustellbar} unsubscribed={k.status === 'unsubscribed'} withWord /></div>
     </div>
     <div class="flex flex-wrap gap-2">
-      <!-- „ohne“: kein Abo, also nichts abzumelden; die Adresse ändert die Person durch eine neue Eintragung. -->
+      <!-- With a returned mail the button sits next to the reason below. -->
+      {#if waiting.length && !k.undeliverable_reason}
+        <Button variant="outline" disabled={laeuft} onclick={askResend}>Bestätigungs-Mail erneut senden</Button>
+      {/if}
+      <!-- „ohne“: no subscription, so nothing to unsubscribe; the person changes the address by signing up again. -->
       {#if k.status !== 'unsubscribed' && k.status !== 'cleaned' && k.status !== 'ohne'}
         {#if app.darf('kontakte.aendern')}
-          <Button variant="outline" onclick={() => { wechsel = true; neueEmail = ''; wechselFehler = null; blockedAddress = null; }}>Adresse ändern</Button>
+          <!-- With a returned mail the button sits next to the reason below. -->
+          {#if !k.undeliverable_reason}<Button variant="outline" onclick={changeAddress}>Adresse ändern</Button>{/if}
         {/if}
         {#if app.darf('kontakte.abmelden')}
           <Button variant="outline" onclick={() => (frage = true)}>Empfänger abmelden</Button>
@@ -251,11 +320,29 @@
   {/if}
   {#if ok}<div class="mb-4"><Meldung art="ok">{ok}</Meldung></div>{/if}
   {#if aktionsfehler}<div class="mb-4"><Meldung>{aktionsfehler}</Meldung></div>{/if}
+  {#if k.undeliverable_reason}
+    <div class="mb-4" data-testid="undeliverable">
+      <Meldung art="warnung">
+        <p class="m-0 font-semibold">{k.undeliverable_reason}.</p>
+        <p class="m-0 mt-1">Die Bestätigungs-Mail kam nicht an ({zeit(k.undeliverable_since)}). {undeliverableAdvice(k)}</p>
+        <div class="mt-2 flex flex-wrap gap-2">
+          {#if app.darf('kontakte.aendern') && (k.status === 'pending')}
+            <Button size="sm" disabled={laeuft} onclick={changeAddress}>Adresse ändern</Button>
+          {/if}
+          {#if waiting.length}
+            <Button variant="outline" size="sm" disabled={laeuft} onclick={askResend}>Bestätigungs-Mail erneut senden</Button>
+          {/if}
+        </div>
+      </Meldung>
+    </div>
+  {/if}
   {#if k.neue_adresse}
     <div class="mb-4">
       <Meldung art="warnung">
         <p class="m-0 break-words">
-          {#if k.neue_adresse_abgelaufen}
+          {#if k.new_address_failure}
+            Neue Adresse {k.neue_adresse}: {k.new_address_failure.reason}. Die Bestätigungs-Mail kam nicht an ({zeit(k.new_address_failure.at)}). Der Newsletter geht weiter an die bisherige Adresse. Für einen neuen Versuch „Adresse ändern“ wählen.
+          {:else if k.neue_adresse_abgelaufen}
             Der Bestätigungs-Link für {k.neue_adresse} ist abgelaufen. Der Newsletter geht weiter an die bisherige Adresse. Für einen neuen Versuch „Adresse ändern“ wählen.
           {:else}
             Neue Adresse {k.neue_adresse} wartet auf Bestätigung. Bis dahin geht der Newsletter an die bisherige Adresse.
@@ -345,8 +432,8 @@
         <ul class="m-0 flex list-none flex-col gap-4 p-0 text-sm" data-testid="subscriptions">
           {#each subscriptions as x (x.newsletter)}
             <li class="[overflow-wrap:anywhere]">
-              <p class="m-0 flex flex-wrap items-center gap-2"><strong>{x.newsletter}</strong> <Status status={x.status} /></p>
-              <p class="m-0 mt-1 text-muted-foreground">Eingetragen {zeit(x.signed_up_at)}{x.confirmed_at ? ` · bestätigt ${zeit(x.confirmed_at)}` : ''}{x.unsubscribed_at ? ` · abgemeldet ${zeit(x.unsubscribed_at)}` : ''}</p>
+              <p class="m-0 flex flex-wrap items-center gap-2"><strong>{x.newsletter}</strong> <Status status={x.status} withWord /></p>
+              <p class="m-0 mt-1 text-muted-foreground">Eingetragen {zeit(x.signed_up_at)}{x.confirmed_at ? ` · bestätigt ${zeit(x.confirmed_at)}${x.confirmed_how ?? ''}` : ''}{x.unsubscribed_at ? ` · abgemeldet ${zeit(x.unsubscribed_at)}` : ''}</p>
               {#if x.consent_wording}<p class="m-0 text-muted-foreground">Zugestimmt zu: „{x.consent_wording}“</p>{/if}
             </li>
           {/each}
@@ -411,6 +498,23 @@
   </Dialog.Content>
 </Dialog.Root>
 
+<Dialog.Root bind:open={choosing}>
+  <Dialog.Content class="sm:max-w-md">
+    <Dialog.Header>
+      <Dialog.Title>Für welchen Newsletter?</Dialog.Title>
+      <Dialog.Description class="break-words">{k?.email} hat mehrere {statusWords.pending}e Anmeldungen. Jede Bestätigungs-Mail gilt für einen Newsletter.</Dialog.Description>
+    </Dialog.Header>
+    <div class="grid gap-2">
+      {#each waiting as w (w.id)}
+        <Button variant="outline" class="h-auto min-h-11 whitespace-normal" onclick={() => resend(w)}>{w.name}</Button>
+      {/each}
+    </div>
+    <Dialog.Footer>
+      <Button variant="ghost" onclick={() => (choosing = false)}>Abbrechen</Button>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
+
 <Dialog.Root bind:open={wechsel}>
   <Dialog.Content class="sm:max-w-md">
     <form onsubmit={(e) => { e.preventDefault(); adresse(neueEmail.trim()); }} novalidate class="grid gap-4">
@@ -418,7 +522,7 @@
         <Dialog.Title>Adresse ändern</Dialog.Title>
         <Dialog.Description class="break-words">
           {#if k?.status === 'pending'}
-            {k.email} ist noch nicht bestätigt und wird sofort ersetzt. Die neue Adresse bekommt eine Bestätigungs-Mail.
+            {k.email} ist noch {statusWords.pending} und wird sofort ersetzt. Die neue Adresse bekommt eine Bestätigungs-Mail.
           {:else}
             Die neue Adresse bekommt eine Bestätigungs-Mail. Bis zur Bestätigung geht der Newsletter weiter an {k?.email}.
           {/if}

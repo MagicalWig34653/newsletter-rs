@@ -1,87 +1,87 @@
-# Konzept: Übersicht aus frei anordenbaren Kacheln (Widgets)
+# Concept: overview made of freely arrangeable tiles (widgets)
 
-Karte 6333E12A (HITL 20.12., Punkt 10). Stand 20.12.2026. **Nur Konzept, gebaut wird nach deinem Ja.** Zusammen gedacht
-mit Konzept 9 (Diagramme, Karte 94A74FE8). Bilder sind Skizzen mit erfundenen Beispieldaten.
+Card 6333E12A (HITL 20.12., item 10). As of 20.12.2026. **Concept only, it is built after your yes.** Thought together
+with concept 9 (charts, card 94A74FE8). The images are sketches with invented example data.
 
-## Kurz
+## In short
 
-- Die Übersicht besteht aus **Kacheln** in einem Raster mit vier Spalten (Handy: zwei bzw. eine).
-- Knopf **„Anpassen“**: Kacheln ziehen (mit Tastatur: „nach vorn/nach hinten“), Größe **S / M / L** (1, 2 oder 4 Spalten),
-  entfernen mit ×, **„Kachel hinzufügen“** aus einem Katalog, „Auf Standard zurücksetzen“.
-- **Warnungen bleiben immer oben**, zusammengefasst in **einer Zeile** („2 Hinweise: 1 DNS-Eintrag fehlt · 9 Adressen
-  unzustellbar · Ansehen“), und lassen sich nicht ausblenden (sonst übersieht man z. B. einen fehlenden Mailserver).
-  „Ansehen“ klappt die Liste auf.
-- **Überblick ohne Scrollen:** Der Standard passt am Rechner (1280 × 800) ganz auf den Bildschirm (Bild 9.1). Weil die
-  Warnungen nur eine Zeile brauchen, bleibt das auch so, wenn welche da sind. Wer mehr Kacheln hinzufügt, als passen,
-  sieht beim Anpassen den Satz „Passt nicht mehr ohne Scrollen auf den Bildschirm“ und kann Kacheln verkleinern.
-- Gespeichert **je Person und Kunde** auf dem Server, also auf allen Geräten gleich.
+- The overview consists of **tiles** in a grid with four columns (phone: two or one).
+- Button **„Anpassen“**: drag tiles (with keyboard: „nach vorn/nach hinten“), size **S / M / L** (1, 2 or 4 columns),
+  remove with ×, **„Kachel hinzufügen“** from a catalogue, „Auf Standard zurücksetzen“.
+- **Warnings always stay at the top**, summarised in **one line** („2 Hinweise: 1 DNS-Eintrag fehlt · 9 Adressen
+  unzustellbar · Ansehen“), and cannot be hidden (otherwise one overlooks e.g. a missing mail server).
+  „Ansehen“ expands the list.
+- **Overview without scrolling:** the default fits entirely on the screen on a desktop (1280 × 800) (figure 9.1). Because the
+  warnings need only one line, this stays so when there are some. Whoever adds more tiles than fit
+  sees, while adjusting, the sentence „Passt nicht mehr ohne Scrollen auf den Bildschirm“ and can make tiles smaller.
+- Saved **per person and customer** on the server, so the same on all devices.
 
-## Fragen an dich
+## Questions for you
 
-1. **Je Person** speichern (jede Person ordnet für sich)? Empfehlung: ja. Ein Standard für alle gilt, bis jemand anpasst.
-2. **Warnungen fest oben**, nicht entfernbar? Empfehlung: ja.
-3. **Katalog zum Start** wie unten? Empfehlung: ja; weitere Kacheln kommen mit späteren Funktionen dazu.
+1. Save **per person** (everyone arranges for themselves)? Recommendation: yes. A default for all applies until someone adjusts.
+2. **Warnings fixed at the top**, not removable? Recommendation: yes.
+3. **Catalogue to start with** as below? Recommendation: yes; further tiles come with later features.
 
-## Katalog zum Start
+## Catalogue to start with
 
-| Kachel | Größe | Quelle |
+| Tile | Size | Source |
 |---|---|---|
-| Zahlen: angemeldet, unbestätigt, abgemeldet, unzustellbar (je eine Kachel) | S | heute schon da |
-| Letzter Versand mit Zustell- und Abmeldequote | M | heute schon da |
-| Laufender Versand mit Fortschritt und „Anhalten“ | S | Stopp-Funktion (257A678E) |
-| Entwürfe in Arbeit (Zahl, „bereit zur Freigabe“) | S | Konzept 5 |
-| Angemeldete Empfänger, Anmeldungen/Abmeldungen, letzte Versände | M/L | Konzept 9 |
-| Neueste Einträge im Protokoll | M | Konzept 11 |
-| Stand der Domains (DNS vollständig?) | S | Konzept 12 |
-| Heute versendet / Grenzen des Mailservers | S | heute schon da (Zeile unter den Zahlen) |
+| Figures: subscribed, unconfirmed, unsubscribed, undeliverable (one tile each) | S | already there today |
+| Last send with delivery and unsubscribe rate | M | already there today |
+| Running send with progress and „Anhalten“ | S | stop function (257A678E) |
+| Drafts in progress (number, „bereit zur Freigabe“) | S | concept 5 |
+| Subscribed recipients, signups/unsubscriptions, latest sends | M/L | concept 9 |
+| Newest entries in the audit log | M | concept 11 |
+| State of the domains (DNS complete?) | S | concept 12 |
+| Sent today / limits of the mail server | S | already there today (line below the figures) |
 
-Jede Kachel erscheint nur, wenn die Person das Recht dazu hat; ohne Recht bleibt kein leerer Platz.
+Each tile only appears if the person has the right for it; without the right no empty space remains.
 
-## So sieht es aus
+## What it looks like
 
-![Bild 10.1](../../target/concept-images/10-1-anpassen-desktop-hell.png)
+![Figure 10.1](../../target/concept-images/10-1-anpassen-desktop-hell.png)
 
-*Bild 10.1 · „Anpassen“: jede Kachel, auch jede Zahl, hat oben eine eigene Leiste mit Griff, Größe und ×, über dem Titel
-statt darauf. Auf dem Handy ersetzen ↑ ↓ den Griff (Ziehen ist dort fummelig). Hier prüfen: Ist klar, wie man verschiebt,
-die Größe ändert und zurücksetzt?*
+*Figure 10.1 · „Anpassen“: every tile, also every figure, has its own bar at the top with handle, size and ×, above the title
+instead of on it. On the phone ↑ ↓ replace the handle (dragging is fiddly there). Check here: is it clear how to move,
+change the size and reset?*
 
-| 10.1 Rechner dunkel | 10.1 Handy hell | 10.1 Handy dunkel |
+| 10.1 desktop dark | 10.1 phone light | 10.1 phone dark |
 |---|---|---|
 | ![](../../target/concept-images/10-1-anpassen-desktop-dunkel.png) | ![](../../target/concept-images/10-1-anpassen-phone-hell.png) | ![](../../target/concept-images/10-1-anpassen-phone-dunkel.png) |
 
-Die normale Ansicht ist Bild 9.1 (Konzept 9).
+The normal view is figure 9.1 (concept 9).
 
-![Bild 10.2](../../target/concept-images/10-2-katalog-desktop-hell.png)
+![Figure 10.2](../../target/concept-images/10-2-katalog-desktop-hell.png)
 
-*Bild 10.2 · „Kachel hinzufügen“: der Katalog von oben, vorhandene Kacheln sind markiert. Hier prüfen: Sind die Namen ohne
-Erklärung verständlich?*
+*Figure 10.2 · „Kachel hinzufügen“: the catalogue from the top, existing tiles are marked. Check here: are the names understandable
+without explanation?*
 
-| 10.2 Rechner dunkel | 10.2 Handy hell | 10.2 Handy dunkel |
+| 10.2 desktop dark | 10.2 phone light | 10.2 phone dark |
 |---|---|---|
 | ![](../../target/concept-images/10-2-katalog-desktop-dunkel.png) | ![](../../target/concept-images/10-2-katalog-phone-hell.png) | ![](../../target/concept-images/10-2-katalog-phone-dunkel.png) |
 
-## Verworfene Variante und Zustände
+## Rejected variant and states
 
-Verworfen: freies Raster mit beliebigen Pixelgrößen wie in Grafana. Für eine Übersicht mit gut zehn Kacheln zu fummelig,
-auf dem Handy nicht bedienbar. S/M/L in einem festen Raster reicht.
+Rejected: a free grid with arbitrary pixel sizes as in Grafana. Too fiddly for an overview with a good ten tiles,
+not operable on the phone. S/M/L in a fixed grid is enough.
 
-| Zustand | Verhalten |
+| State | Behaviour |
 |---|---|
-| Alle Kacheln entfernt | Satz „Ihre Übersicht ist leer“ mit „Kachel hinzufügen“ und „Auf Standard zurücksetzen“; Warnungen stehen trotzdem oben |
-| Speichern der Anordnung scheitert | Hinweis „Anordnung nicht gespeichert“, „Erneut versuchen“; die Ansicht bleibt wie gezogen |
-| Kachel ohne Recht (nach Rechteänderung) | fällt still weg, kommt mit dem Recht an derselben Stelle zurück |
-| Handy | eine bzw. zwei Spalten, Reihenfolge wie am Rechner; „Anpassen“ mit Knöpfen ↑ ↓ statt Ziehen (Bild 10.1 Handy) |
+| All tiles removed | sentence „Ihre Übersicht ist leer“ with „Kachel hinzufügen“ and „Auf Standard zurücksetzen“; warnings are still at the top |
+| Saving the arrangement fails | notice „Anordnung nicht gespeichert“, „Erneut versuchen“; the view stays as dragged |
+| Tile without the right (after a change of rights) | drops out silently, comes back with the right in the same place |
+| Phone | one or two columns, order as on the desktop; „Anpassen“ with buttons ↑ ↓ instead of dragging (figure 10.1 phone) |
 
-## Technik
+## Technology
 
-- Tabelle `overview_layouts` (Person, Kunde, JSON mit Kachel-Kennung, Größe, Reihenfolge), Migration nur hinzufügend.
-  Unbekannte Kennungen werden übersprungen, neue Kacheln landen nicht ungefragt in einer angepassten Übersicht.
-- Jede Kachel ist eine Svelte-Komponente mit Kennung und Recht; die Übersicht liest nur das Layout und die vorhandenen
-  Endpunkte (`uebersicht`, `overview/series`). Keine zweite Zahlenquelle.
-- MCP: `overview` (Konzept 9) liest Zahlen; `overview_layout` liest und setzt die eigene Anordnung (Kennung, Größe,
-  Reihenfolge), damit der Assistent z. B. „zeig mir die Versände oben“ umsetzen kann.
-- Tests: E2E anpassen → neu laden → gleiche Anordnung; ohne `versand.lesen` keine Versand-Kacheln; Zurücksetzen.
+- Table `overview_layouts` (person, customer, JSON with tile identifier, size, order), migration only additive.
+  Unknown identifiers are skipped, new tiles do not land unasked in an adjusted overview.
+- Every tile is a Svelte component with identifier and right; the overview only reads the layout and the existing
+  endpoints (`uebersicht`, `overview/series`). No second source of figures.
+- MCP: `overview` (concept 9) reads figures; `overview_layout` reads and sets one's own arrangement (identifier, size,
+  order), so that the assistant can carry out e.g. „zeig mir die Versände oben“.
+- Tests: E2E adjust → reload → same arrangement; without `versand.lesen` no send tiles; reset.
 
-## Baureihenfolge
+## Build order
 
-Mit Konzept 9 zusammen: erst die Kacheln mit festem Standard (die heutigen Inhalte plus Diagramme), dann „Anpassen“.
+Together with concept 9: first the tiles with a fixed default (today's contents plus charts), then „Anpassen“.

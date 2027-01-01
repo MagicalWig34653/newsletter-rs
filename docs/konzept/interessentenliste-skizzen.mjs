@@ -1,6 +1,7 @@
-// Mockups zu docs/konzept-interessentenliste.md (Entwurf, kein Produktcode): je Ansicht ein Bild Rechner und eines
-// Handy, jeweils hell und dunkel, nach docs/bilder/tags-konzept/. Nur erfundene Beispielwerte.
-// Aufruf (nach einmal `scripts/konzept-pdf.sh …`, das Playwright installiert): node docs/konzept/interessentenliste-skizzen.mjs
+// Mockups for docs/konzept-interessentenliste.md (draft, no product code): per view one picture for desktop and one
+// for phone, each light and dark, written to docs/bilder/tags-konzept/. Invented example values only.
+// Run (after one `scripts/konzept-pdf.sh …`, which installs Playwright):
+// node docs/konzept/interessentenliste-skizzen.mjs
 import { chromium } from '../../scripts/node_modules/playwright/index.mjs';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const ziel = fileURLToPath(new URL('../bilder/tags-konzept/', import.meta.url));
 mkdirSync(ziel, { recursive: true });
 
-// Farben wie frontend/src/verwaltung/verwaltung.css
+// Colours as in frontend/src/verwaltung/verwaltung.css
 const css = `
 :root{--bg:oklch(1 0 0);--fg:oklch(.141 .005 285.823);--pri:oklch(.21 .006 285.885);--prifg:#fafafa;--mut:oklch(.5 .016 285.938);--line:oklch(.92 .004 286.32);--soft:oklch(.967 .001 286);--side:oklch(.985 0 0);--card:#fff;--bad:#b42318}
 .dunkel{--bg:oklch(.141 .005 285.823);--fg:oklch(.985 0 0);--pri:oklch(.92 .004 286.32);--prifg:#18181b;--mut:oklch(.75 .015 286.067);--line:oklch(1 0 0/12%);--soft:oklch(.274 .006 286);--side:oklch(.21 .006 285.885);--card:oklch(.18 .005 286);--bad:#ff8a80}
@@ -62,7 +63,7 @@ const ico = {
 const sym = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ico[n]}</svg>`;
 const bs = (n) => `<svg class="bs" viewBox="0 0 24 24" aria-hidden="true">${ico[n]}</svg>`;
 const eintrag = (n, an) => `<span class="l ${n === an ? 'an' : ''}">${sym(n)}${n}</span>`;
-// Leiste wie Shell.svelte/navigation.ts; „Tags“ steht in der Gruppe Newsletter direkt unter „Empfänger“.
+// Sidebar as in Shell.svelte/navigation.ts; „Tags“ sits in the Newsletter group right below „Empfänger“.
 const nav = (an) => `<aside><div class="logo"><span class="kachel">B</span><span style="line-height:1.2;display:block"><b style="margin:0;display:block">Beispielpraxis</b><span class="m klein" style="display:block;padding:0">Newsletter</span></span></div><small>Newsletter</small>${
   ['Übersicht', 'Empfänger', 'Tags', 'Entwürfe', 'Versände', 'Import'].map((n) => eintrag(n, an)).join('')
 }<small>Verwaltung</small>${['Personen & Rechte', 'Mailserver', 'Kunden', 'Server', 'Einstellungen'].map((n) => eintrag(n, an)).join('')
@@ -85,8 +86,9 @@ const daten = [
   ['bert@example.test', '<span class="chip">kein newsletter</span>', 'Website', [marke, sommer], '17.12.2026'],
   ['clara@example.test', '<span class="chip">abgemeldet</span>', 'Anmeldeseite', [marke, sommer], '10.01.2025'],
 ];
-// Rechner: Tabelle wie Empfaenger.svelte (Herkunft und Datum grau), neu nur die Spalte „Tags“.
-// Handy: Karte wie Empfaenger.svelte:171–181 (Adresse; darunter Status und „Herkunft · Datum“ klein und grau); neu nur eine Zeile mit den Tags.
+// Desktop: table as in Empfaenger.svelte (origin and date grey), only the column „Tags“ is new.
+// Phone: card as in Empfaenger.svelte:171–181 (address; below it status and „origin · date“ small and grey);
+// only one line with the tags is new.
 const liste = (handy) => handy
   ? daten.map(([a, st, h, t, d]) => `<div class="karte" style="padding:12px;margin-bottom:8px"><b style="display:block">${a}</b><div class="zeile" style="gap:8px;margin-top:4px;flex-wrap:nowrap">${st}<span class="m" style="font-size:12px">${h} · ${d}</span></div><div class="zeile" style="gap:6px;margin-top:8px">${t.join(' ')}</div></div>`).join('')
   : tab('1.4fr 120px 110px 1fr 90px', ['Adresse', 'Status', 'Herkunft', 'Tags', 'Eingetragen am'], daten.map(([a, st, h, t, d]) => [`<b>${a}</b>`, st, `<span class="m">${h}</span>`, t.join(' '), `<span class="m">${d}</span>`]));
@@ -99,7 +101,7 @@ const einzeln = (darf) => `<p class="m">‹ Empfänger</p><h1 style="font-size:2
 const dialog = (h) => tagsKopf() + tagTab() + `<div class="schleier"><div class="dlg">${h}</div></div>`;
 const seite = (h) => `<div class="mitte"><p class="m">Beispielpraxis</p><div class="karte">${h}</div></div>`;
 
-// [Datei, Überschrift, Inhalt(handy)]
+// [file, heading, content(phone)]
 const ansichten = [
   ['01-tags', 'Tags: Liste (Empfehlung: eigene Seite)', (h) => app('Tags', tagsKopf() + tagTab(), h)],
   ['02-tags-leer', 'Tags: noch keine', (h) => app('Tags', tagsKopf('') + '<div class="karte leer"><p><b>Noch keine Tags.</b></p><p class="m">Legen Sie einen an, zum Beispiel „Kartenverkauf“.</p><span class="btn p">+ Neuer Tag</span></div>', h)],
@@ -137,12 +139,12 @@ for (const [datei, titel, inhalt] of ansichten) {
       const s = await browser.newPage({ viewport: { width: breite, height: hoehe }, deviceScaleFactor: 2 });
       await s.setContent(`<meta charset="utf-8"><style>${css}</style><body class="${geraet} ${farbe === 'dunkel' ? 'dunkel' : ''}">${inhalt(geraet === 'handy')}</body>`);
       if (await s.evaluate(() => document.documentElement.scrollWidth > innerWidth)) zu_breit.push(`${datei} ${geraet} ${farbe}`);
-      // Dialoge sind fest im Fenster; alles andere darf länger als das Fenster sein.
+      // Dialogs are fixed in the window; everything else may be longer than the window.
       const fest = await s.$('.schleier');
       bilder.push([farbe, await s.screenshot({ fullPage: !fest })]);
       await s.close();
     }
-    // Hell und dunkel auf einem beschrifteten Blatt: Rechner untereinander, Handy nebeneinander.
+    // Light and dark on one labelled sheet: desktop stacked, phone side by side.
     const handy = geraet === 'handy';
     const blatt = await browser.newPage({ viewport: { width: handy ? 830 : 1030, height: 100 }, deviceScaleFactor: 1.5 });
     await blatt.setContent(`<meta charset="utf-8"><body style="margin:0;padding:15px;background:#d9d9de;color:#111;font:bold 17px -apple-system,Arial">

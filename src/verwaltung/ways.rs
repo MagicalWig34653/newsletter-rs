@@ -3,7 +3,7 @@
 
 use super::{koerper, log, ok, store_fehler, tor};
 use crate::store::StoreError;
-use crate::ways::{Integration, Way, WayInput};
+use crate::ways::{FieldSource, Integration, Way, WayInput};
 use crate::web::{St, api};
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -26,6 +26,12 @@ struct Body {
     confirmation_mail: Option<bool>,
     /// Missing keeps the saved address, empty removes it.
     privacy_url: Option<String>,
+    /// "system": the website asks for the fields; "website": they stand in the page.
+    field_source: Option<crate::ways::FieldSource>,
+    /// Texts of the form. Missing keeps the saved one, empty goes back to the program's.
+    heading: Option<String>,
+    button_label: Option<String>,
+    consent_text: Option<String>,
     /// Free the new form for everyone right away, without the test.
     publish: bool,
 }
@@ -44,6 +50,10 @@ fn input(a: &crate::web::App, b: Body) -> Result<WayInput, Response> {
         integration: b.integration,
         confirmation_mail: b.confirmation_mail,
         privacy_url: b.privacy_url,
+        field_source: b.field_source,
+        heading: b.heading,
+        button_label: b.button_label,
+        consent_text: b.consent_text,
     };
     crate::ways::check(&e).map_err(field_error)?;
     Ok(e)
@@ -62,6 +72,8 @@ fn way_error(what: &str, e: StoreError) -> Response {
             let choice = t == crate::ways::MISSING_WEBSITE || t == crate::ways::NEEDS_CHECK;
             let field = if choice {
                 "bot_protection"
+            } else if t.contains("PHP-Bibliothek") {
+                "field_source"
             } else if t.contains("Tag") {
                 "tag_id"
             } else if t.contains("Secret Key") {
@@ -84,12 +96,58 @@ async fn forms_changed(a: &crate::web::App) {
     crate::signup_guard::forms_changed(&a.o.store, &a.o.public_url).await;
 }
 
+/// What the embed code of a newsletter's forms needs besides the form.
+pub(crate) struct CodeContext {
+    public_url: String,
+    /// The sitekey of the signup protection for forms, if the customer switched it on.
+    pub protection: Option<String>,
+    /// The signup page, if it is on.
+    signup: Option<String>,
+    /// Height of the published fields, for the forms that get them from here.
+    heights: std::collections::HashMap<u64, (f64, f64)>,
+}
+
+pub(crate) async fn code_context(
+    store: &crate::store::Store,
+    public_url: &str,
+) -> Result<CodeContext, StoreError> {
+    let customer = store.customer().await?;
+    let mut heights = std::collections::HashMap::new();
+    for w in store.ways().await? {
+        if w.field_source == FieldSource::System {
+            heights.insert(w.id, crate::form_templates::height(store, &w).await?);
+        }
+    }
+    Ok(CodeContext {
+        heights,
+        public_url: public_url.to_string(),
+        protection: crate::signup_guard::forms_sitekey(store, public_url, store.mandant()).await,
+        signup: customer
+            .signup_page
+            .then(|| customer.signup_url(public_url)),
+    })
+}
+
 /// A way with its embed code, as the UI and MCP show it.
-/// `protection`: the sitekey of the signup protection for forms, if the customer switched it on.
-pub(crate) fn way_with_snippet(public_url: &str, w: &Way, protection: Option<&str>) -> Value {
+pub(crate) fn way_with_snippet(context: &CodeContext, w: &Way) -> Value {
+    let (public_url, protection) = (&context.public_url, context.protection.as_deref());
     let mut v = json!(w);
-    v["snippet"] = json!(crate::ways::snippet(public_url, w, protection));
-    v["install_instructions"] = json!(crate::ways::install_instructions(w, protection.is_some()));
+    v["snippet"] = json!(match w.field_source {
+        FieldSource::System => {
+            let height = context.heights.get(&w.id).copied().unwrap_or((22.0, 22.0));
+            crate::ways::system_snippet(public_url, w, context.signup.as_deref(), height)
+        }
+        FieldSource::Website => crate::ways::snippet(public_url, w, protection),
+    });
+    // As they stand now, also where nothing is entered.
+    v["button_label"] = json!(w.button_text());
+    v["consent_text"] = json!(w.consent_sentence());
+    v["install_instructions"] = json!(crate::ways::install_instructions(w));
+    v["install_note"] = json!(crate::ways::install_note(
+        public_url,
+        w,
+        protection.is_some()
+    ));
     v["status"] = json!(w.status());
     v["privacy_link"] = json!(w.privacy_link());
     v
@@ -97,15 +155,17 @@ pub(crate) fn way_with_snippet(public_url: &str, w: &Way, protection: Option<&st
 
 pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, Some("kontakte.lesen"));
-    let protection =
-        crate::signup_guard::forms_sitekey(&a.o.store, &a.o.public_url, s.mandant).await;
-    match a.o.store.fuer(s.mandant).ways().await {
-        Ok(l) => ok(json!(
+    let store = a.o.store.fuer(s.mandant);
+    match (
+        code_context(&store, &a.o.public_url).await,
+        store.ways().await,
+    ) {
+        (Ok(context), Ok(l)) => ok(json!(
             l.iter()
-                .map(|w| way_with_snippet(&a.o.public_url, w, protection.as_deref()))
+                .map(|w| way_with_snippet(&context, w))
                 .collect::<Vec<_>>()
         )),
-        Err(e) => store_fehler("List opt-in forms", e),
+        (Err(e), _) | (_, Err(e)) => store_fehler("List opt-in forms", e),
     }
 }
 

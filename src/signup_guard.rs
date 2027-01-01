@@ -5,7 +5,8 @@
 //! one integration of the core (`c<id>-<way>`); the core decides, counts and sums, this module only keeps its rows
 //! in the database and builds the settings from the customer's switches. Numbers only, never an address.
 
-use crate::signup_lists;
+use crate::benutzer::StatisticsLevel;
+use crate::{signup_lists, signup_rejections};
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -18,7 +19,8 @@ use sha2::Sha256;
 use verification::settings::{self, ConfigFile};
 use verification::settings::{IpList, Mode, Network};
 use verification::{
-    BrowserAnswer, Count, Guard, Reason, Resolution, Settings, SigningKey, StatisticsQuery,
+    BrowserAnswer, Count, Guard, Reason, RejectedCount, RejectionQuery, RejectionStep, Resolution,
+    Settings, SigningKey, StatisticsQuery, Submission,
 };
 
 use crate::store::{Store, StoreError};
@@ -44,6 +46,9 @@ pub enum Way {
     Domain,
     /// Forms on the customer's website (embed code).
     Forms,
+    /// The pages behind a confirmation link (card 8C22F95F): always on, independent of the switches, and not one of
+    /// the ways a customer sets up or sees in the statistics.
+    Confirm,
 }
 
 impl Way {
@@ -54,6 +59,7 @@ impl Way {
             Way::System => "system",
             Way::Domain => "domain",
             Way::Forms => "forms",
+            Way::Confirm => "confirm",
         }
     }
 
@@ -66,8 +72,22 @@ impl Way {
 /// Customer and way of a sitekey ([`Way::integration`]).
 fn of_sitekey(sitekey: &str) -> Option<(u64, Way)> {
     let (customer, key) = sitekey.strip_prefix('c')?.split_once('-')?;
-    let way = Way::ALL.into_iter().find(|w| w.key() == key)?;
+    let way = Way::ALL
+        .into_iter()
+        .chain([Way::Confirm])
+        .find(|w| w.key() == key)?;
     Some((customer.parse().ok()?, way))
+}
+
+/// A task asked for on a confirmation page by a browser that says it is driven by a program (`navigator.webdriver`,
+/// headless Chromium): mail scanners run such browsers, and nobody is locked out, the page keeps its button. The core
+/// alone would only make the task harder.
+fn automated_confirmation(body: &[u8]) -> Option<(u64, Way)> {
+    let request = serde_json::from_slice::<Value>(body).ok()?;
+    if request["automation"] != true {
+        return None;
+    }
+    of_sitekey(request["sitekey"].as_str()?).filter(|(_, way)| *way == Way::Confirm)
 }
 
 /// How strict the check of one way is.
@@ -245,6 +265,7 @@ impl Switches {
             Way::System => self.system,
             Way::Domain => self.domain,
             Way::Forms => self.forms,
+            Way::Confirm => true,
         }
     }
 }
@@ -552,6 +573,24 @@ impl verification::Store for Rows {
             .map(drop)
             .map_err(|e| e.to_string())
     }
+
+    fn add_rejections(&self, rows: &[RejectedCount]) -> Result<(), String> {
+        self.handle
+            .block_on(signup_rejections::add(&self.st, rows))
+            .map_err(|e| e.to_string())
+    }
+
+    fn rejections(&self, from_ms: u64, to_ms: u64) -> Result<Vec<RejectedCount>, String> {
+        self.handle
+            .block_on(signup_rejections::read(&self.st, from_ms, to_ms))
+            .map_err(|e| e.to_string())
+    }
+
+    fn forget_rejections(&self, before_ms: u64) -> Result<(), String> {
+        self.handle
+            .block_on(signup_rejections::forget(&self.st, before_ms))
+            .map_err(|e| e.to_string())
+    }
 }
 
 /// The result of the check when a signup arrives.
@@ -564,6 +603,10 @@ pub enum Verdict {
     /// The database did not answer: no verdict.
     Unavailable,
 }
+
+/// Said to who has the simple statistics and asks where rejections happened.
+pub const DETAILED_ONLY: &str = "Für Ihren Zugang ist die einfache Statistik eingestellt. Welche Websites und Formulare \
+     es waren, sieht, wer auch die ausführliche hat.";
 
 /// One per installation, shared by the pages and MCP (it hangs on the [`Store`]).
 pub struct Module {
@@ -776,6 +819,7 @@ impl Module {
                     Way::System => vec![self.system_host.clone()],
                     Way::Domain => crate::link_address::hosts(&self.st, customer).await?,
                     Way::Forms => s.form_hosts.clone(),
+                    Way::Confirm => continue,
                 };
                 if hosts.is_empty() {
                     continue;
@@ -805,6 +849,7 @@ impl Module {
                 integrations.insert(name, integration);
             }
         }
+        self.add_confirm_pages(&mut integrations).await?;
         let file: ConfigFile = serde_json::from_value(json!({ "integration": integrations }))
             .map_err(|e| StoreError::State(e.to_string()))?;
         let resolved = settings::resolve_all(&file, &signup_lists::ALL)
@@ -813,6 +858,52 @@ impl Module {
             .map_err(StoreError::State)?;
         self.guard.replace(settings);
         Ok(())
+    }
+
+    /// The confirmation pages of every customer: on the system address, on the customer's own domains and on the
+    /// pages of the customer's website that take reader links.
+    async fn add_confirm_pages(
+        &self,
+        integrations: &mut serde_json::Map<String, Value>,
+    ) -> Result<(), StoreError> {
+        // nl-frei: the whole installation; each integration carries its customer
+        let rows: Vec<(u64, Option<String>)> = sqlx::query_as(
+            "SELECT m.id, h.host FROM mandanten m LEFT JOIN customer_hosts h ON h.mandant_id = m.id \
+             UNION SELECT id, link_url FROM mandanten WHERE link_mode = 'website' \
+             UNION SELECT mandant_id, link_page FROM optin_ways WHERE link_page IS NOT NULL",
+        )
+        .fetch_all(self.st.pool())
+        .await?;
+        let mut hosts: BTreeMap<u64, BTreeSet<String>> = BTreeMap::new();
+        for (customer, address) in rows {
+            let own = hosts
+                .entry(customer)
+                .or_insert_with(|| BTreeSet::from([self.system_host.clone()]));
+            let Some(address) = address else { continue };
+            // A host name as it is, or the host of a page address.
+            match url::Url::parse(&address) {
+                Ok(u) => own.extend(u.host_str().map(String::from)),
+                Err(_) => {
+                    own.insert(address);
+                }
+            }
+        }
+        for (customer, hosts) in hosts {
+            let name = Way::Confirm.integration(customer);
+            integrations.insert(
+                name.clone(),
+                json!({"sitekey": name, "hosts": hosts, "active": "on"}),
+            );
+        }
+        Ok(())
+    }
+
+    /// The sitekey of the confirmation pages; a customer added a moment ago is read in at once.
+    pub async fn confirm_sitekey(&self, customer: u64) -> Result<Option<String>, StoreError> {
+        if self.sitekey(customer, Way::Confirm).is_none() {
+            self.reload().await?;
+        }
+        Ok(self.sitekey(customer, Way::Confirm))
     }
 
     /// Changes a customer's switches and puts them in force at once.
@@ -866,9 +957,41 @@ impl Module {
     }
 
     /// Counts the answer of one Turnstile check of a form, next to the core's numbers (`c<id>-turnstile`).
-    pub async fn count_turnstile(&self, customer: u64, passed: bool, now: DateTime<Utc>) {
+    pub async fn count_turnstile(
+        &self,
+        customer: u64,
+        passed: bool,
+        from: Submission<'_>,
+        now: DateTime<Utc>,
+    ) {
         let name = if passed { "passed" } else { "turnstile" };
         self.count_own(customer, "turnstile", name, now).await;
+        if !passed {
+            self.place_own(customer, "turnstile", name, from, now).await;
+        }
+    }
+
+    /// Where one of this program's own rejections happened (the core only knows its own).
+    async fn place_own(
+        &self,
+        customer: u64,
+        way: &str,
+        reason: &str,
+        from: Submission<'_>,
+        now: DateTime<Utc>,
+    ) {
+        let row = RejectedCount {
+            integration: format!("c{customer}-{way}"),
+            day: Resolution::Day.slot(ms(now)),
+            hostname: signup_rejections::host_of_origin(from.origin),
+            form: from.form.unwrap_or_default().to_string(),
+            step: RejectionStep::Submit,
+            reason: reason.to_string(),
+            count: 1,
+        };
+        if let Err(e) = signup_rejections::add(&self.st, &[row]).await {
+            tracing::error!("Signup protection: count {reason} by website: {e}");
+        }
     }
 
     /// Counts an entry that nothing checked (`c<id>-unprotected`).
@@ -943,6 +1066,7 @@ impl Module {
         way: Way,
         token: &str,
         ip: &str,
+        from: Submission<'_>,
         now: DateTime<Utc>,
     ) -> Verdict {
         let name = way.integration(customer);
@@ -954,6 +1078,8 @@ impl Module {
             Ok(true) => {
                 if self.state(customer, way) == Some(true) {
                     self.count_own(customer, way.key(), "blocked", now).await;
+                    self.place_own(customer, way.key(), "blocked", from, now)
+                        .await;
                     return Verdict::Rejected;
                 }
             }
@@ -965,8 +1091,16 @@ impl Module {
         let secret = self.secret(&name);
         let token = token.trim().to_string();
         let now = ms(now);
+        let origin = from.origin.map(String::from);
+        let form = from.form.map(String::from);
         match self
-            .blocking(move |g| g.verify(&secret, &token, ACTION, now))
+            .blocking(move |g| {
+                let from = Submission {
+                    origin: origin.as_deref(),
+                    form: form.as_deref(),
+                };
+                g.verify_from(&secret, &token, ACTION, from, now)
+            })
             .await
         {
             Ok(confirmation) if confirmation.checked => Verdict::Passed,
@@ -995,6 +1129,13 @@ impl Module {
         ip: IpAddr,
         now: DateTime<Utc>,
     ) -> BrowserAnswer {
+        if let Some((customer, way)) = automated_confirmation(body) {
+            self.count_own(customer, way.key(), "automation", now).await;
+            return BrowserAnswer {
+                status: 403,
+                body: json!({"reason": "automation"}).to_string(),
+            };
+        }
         let answer = self.guard.browser_challenge(body, origin, ip, ms(now));
         if let Some((customer, way)) = self.harder(body, &answer) {
             self.count_own(customer, way.key(), "harder", now).await;
@@ -1030,11 +1171,45 @@ impl Module {
         self.guard.allowed_origin(origin)
     }
 
+    /// Where visitors were turned away in the last [`DAYS`] days, per reason ([`signup_rejections::view`]); only one
+    /// way (`system`, `domain`, `forms`, `turnstile`) if `way` names it.
+    pub async fn rejections(
+        self: &Arc<Self>,
+        customer: u64,
+        way: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> Result<BTreeMap<String, Value>, StoreError> {
+        let now_ms = ms(now);
+        let query = RejectionQuery {
+            from: Some(Resolution::Day.slot(now_ms) - (DAYS - 1) * verification::DAY_MS),
+            ..RejectionQuery::default()
+        };
+        let mut rows = self
+            .blocking(move |g| g.rejections(&query, now_ms))
+            .await
+            .map_err(|e| StoreError::State(e.to_string()))?
+            .rows;
+        let prefix = format!("c{customer}-");
+        // The confirmation pages are no signup way; their refusals do not appear in the statistics.
+        rows.retain(|r| !r.integration.ends_with("-confirm"));
+        rows.retain(|r| {
+            r.integration
+                .strip_prefix(&prefix)
+                .is_some_and(|own| way.is_none_or(|w| w == own))
+        });
+        let names = signup_rejections::form_names(&self.st, customer).await?;
+        let hosts = switches(&self.st, customer).await?.form_hosts;
+        Ok(signup_rejections::view(&rows, &names, &hosts))
+    }
+
     /// Switches, the state of each way and its numbers of the last [`DAYS`] days, for the settings page and MCP.
+    /// Both levels get `totals`, whether anything protects (`protected`) and whether a form runs without protection
+    /// (`unprotected_forms`); with [`StatisticsLevel::Simple`] there is no split by way or form (`ways` is empty).
     pub async fn overview(
         self: &Arc<Self>,
         customer: u64,
         now: DateTime<Utc>,
+        level: StatisticsLevel,
     ) -> Result<Value, StoreError> {
         let switches = switches(&self.st, customer).await?;
         let now_ms = ms(now);
@@ -1124,7 +1299,7 @@ impl Module {
                 (w.key(), level.unwrap_or_default())
             })
             .collect();
-        Ok(json!({
+        let mut answer = json!({
             "enabled": switches.enabled,
             "system": switches.system,
             "domain": switches.domain,
@@ -1151,8 +1326,32 @@ impl Module {
             "own_turnstile_key": own_key.is_some_and(|k| !k.is_empty()),
             "ways": ways,
             "status_line": crate::status_line::overview(&self.st.fuer(customer)).await?,
-        }))
+        });
+        // The few facts the simple view says in sentences, for both levels.
+        let total = |key: &str| -> u64 { ways.iter().filter_map(|way| way[key].as_u64()).sum() };
+        // Attempts from websites that are not on the list: they did not arrive.
+        let foreign: u64 = ways
+            .iter()
+            .filter_map(|way| way["reasons"].as_array())
+            .flatten()
+            .filter(|r| r["reason"] == "bad_origin")
+            .filter_map(|r| r["count"].as_u64())
+            .sum();
+        answer["level"] = json!(level.key());
+        answer["totals"] = json!({"passed": total("passed"), "rejected": total("rejected"),
+                                  "foreign_website": foreign});
+        answer["protected"] = json!(ways.iter().any(|way| way["state"] == "on"));
+        answer["unprotected_forms"] = json!(uses("none"));
+        if level == StatisticsLevel::Simple {
+            answer["ways"] = json!([]);
+        }
+        Ok(answer)
     }
+}
+
+/// Whether `reason` is one a rejection can have, `turnstile` included.
+pub fn is_reason(reason: &str) -> bool {
+    reason == "turnstile" || REASONS.contains(&reason)
 }
 
 /// Count names of the core that say why something was turned away.

@@ -463,7 +463,12 @@ async fn an_address_change_is_not_confirmed_when_the_new_address_was_blocked_mea
         .expect("confirmation token")
         .0;
     let id = st
-        .confirm_abo(&token, Utc::now(), "198.51.100.7")
+        .confirm_abo(
+            &token,
+            Utc::now(),
+            "198.51.100.7",
+            newsletter::abos::ConfirmedBy::Button,
+        )
         .await
         .unwrap()
         .0
@@ -481,9 +486,14 @@ async fn an_address_change_is_not_confirmed_when_the_new_address_was_blocked_mea
     );
     // The link no longer brings the blocked address in.
     assert!(
-        st.confirm_abo(&change, Utc::now(), "198.51.100.7")
-            .await
-            .is_err()
+        st.confirm_abo(
+            &change,
+            Utc::now(),
+            "198.51.100.7",
+            newsletter::abos::ConfirmedBy::Button
+        )
+        .await
+        .is_err()
     );
     assert_eq!(
         st.contact_by_email("emil@example.test").await.unwrap().id,

@@ -1,6 +1,6 @@
-// Skizzen des Konzepts „Mehrere Newsletter“ als PNG: node scripts/konzept-skizzen.mjs
-// Liest docs/konzept/mehrfach-skizzen.html, schreibt docs/bilder/konzept-mehrfach/<id>-<hell|dunkel>.png.
-// Braucht Playwright wie scripts/konzept-pdf.sh (npm install --prefix scripts).
+// Sketches of the concept "Mehrere Newsletter" as PNG: node scripts/konzept-skizzen.mjs
+// Reads docs/konzept/mehrfach-skizzen.html, writes docs/bilder/konzept-mehrfach/<id>-<hell|dunkel>.png.
+// Needs Playwright like scripts/konzept-pdf.sh (npm install --prefix scripts).
 import { chromium } from './node_modules/playwright/index.mjs';
 import { mkdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';

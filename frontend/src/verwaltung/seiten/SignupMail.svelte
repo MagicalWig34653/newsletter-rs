@@ -2,6 +2,7 @@
   // One mail or page to readers (cards DD603CB1, 336C5489) in the one mail editor of the program: change, then test
   // mail (pages: the preview next to it) and "Übernehmen"; back to default; the welcome mail can be switched off.
   // Readers get a change only after "Übernehmen". Pages have no HTML: they run on the newsletter's address.
+  import { askBeforeLeaving } from '../leave-guard';
   import { onMount } from 'svelte';
   import { Switch } from 'bits-ui';
   import { ArrowLeft, Copy, Send } from '@lucide/svelte';
@@ -16,11 +17,11 @@
   import Alert from '../Meldung.svelte';
   import Preview from '../Vorschau.svelte';
   import PagePreview from '../PagePreview.svelte';
-  import MailEditor, { type EditorSave } from '../mail-editor/MailEditor.svelte';
+  import MailEditor, { startWidth, type EditorSave } from '../mail-editor/MailEditor.svelte';
   import VersionHistory, { type VersionContent } from '../mail-editor/VersionHistory.svelte';
   import TextVersion from '../mail-editor/TextVersion.svelte';
   import TextEdit from '../mail-editor/TextEdit.svelte';
-  import type { Block } from '../mail-editor/blocks';
+  import { isWhole, type Block } from '../mail-editor/blocks';
   import type { MailDetail, Template, Version } from '../signupMails';
 
   let { mailKey }: { mailKey: string } = $props();
@@ -57,9 +58,12 @@
         (!isPage && text !== base.text) ||
         (!isPage && !blocks && html.trim() !== (base.html ?? '').trim())),
   );
+  askBeforeLeaving(() => dirty || !!unstored);
+  /** The footer of welcome and "already subscribed" brings the unsubscribe link, unless its line was rewritten. */
+  const footerCarries = (code: string) => code === mail?.footer_link && (!isWhole(blocks) || !!blocks?.some((b) => b.type === 'small' && b.part === 'reason' && !b.text?.trim()));
   /** Required placeholders that are missing (the confirmation or unsubscribe link): they block test and publish. */
   const missingRequired = $derived(
-    (mail?.placeholders ?? []).filter((p) => p.required && (!text.includes(p.code) || (!!html.trim() && !html.includes(p.code)))),
+    (mail?.placeholders ?? []).filter((p) => p.required && !footerCarries(p.code) && (!text.includes(p.code) || (!!html.trim() && !html.includes(p.code)) || (isWhole(blocks) && !JSON.stringify(blocks).includes(p.code)))),
   );
   const locked = $derived(missingRequired.length > 0);
   const canPublish = $derived(
@@ -160,10 +164,10 @@
   // A refused save is explained beside the editor, so it must leave fullscreen.
   const refused = $derived(notice?.kind === 'fehler' || !!conflict || Object.keys(fieldErrors).length > 0);
   const editorSave = $derived<EditorSave>({
-    label: dirty ? 'Speichern' : 'Gespeichert',
-    status: refused ? 'Nicht gespeichert, Hinweis siehe unten' : dirty ? 'Noch nicht gespeichert' : '',
+    label: dirty || unstored ? 'Speichern' : 'Gespeichert',
+    status: refused ? 'Nicht gespeichert, Hinweis siehe unten' : dirty || unstored ? 'Noch nicht gespeichert' : '',
     disabled: busy || !dirty,
-    done: !dirty,
+    done: !dirty && !unstored,
     problem: refused,
     onsave: () => void save(),
   });
@@ -225,7 +229,7 @@
       case 'unsubscribe_link':
         return 'Geht raus, wenn jemand auf der Abmeldeseite einen neuen Abmelde-Link anfordert.';
       case 'already_subscribed':
-        return 'Geht raus, wenn sich jemand über ein Formular einträgt, der den Newsletter schon abonniert hat. Bei einem neuen Tag steht der Name des Tags im Platzhalter „Thema“. Höchstens eine solche Mail pro Adresse und Tag.';
+        return 'Geht raus, wenn sich jemand erneut einträgt, der den Newsletter schon abonniert hat: über ein Formular mit Tag immer, sonst je nach „Einstellungen“ → „Anmeldung“. Bei einem neuen Tag steht der Name des Tags im Platzhalter „Thema“. Höchstens eine solche Mail je Adresse in 24 Stunden.';
       case 'page_pending':
         return 'Sehen Leser direkt nach dem Eintragen: Sie sollen den Link in der Mail klicken.';
       case 'page_confirmed':
@@ -238,13 +242,11 @@
         return 'Geht gleich nach dem Eintragen raus; erst der Klick darin meldet an.';
     }
   });
-  const footerNote = $derived.by(() => {
-    if (isPage) return 'Rahmen mit Logo, Absender und Farben, die Kontaktdaten und die Links zu Impressum und Datenschutz setzt das Programm selbst.';
-    if (mail?.kind === 'welcome' || mail?.kind === 'already_subscribed') return 'Unten kommen immer dazu: warum die Mail kommt, der Abmeldelink, die Kontaktdaten, Impressum und Datenschutz.';
-    return 'Unten kommen immer dazu: warum die Mail kommt, die Kontaktdaten, Impressum und Datenschutz.';
-  });
+  /** The confirmation mail made of blocks only: nothing is added around it. */
+  const whole = $derived(isWhole(blocks));
   /** What the program adds to one's own text version: differs per mail (only the welcome mail has an unsubscribe link). */
   const textNote = $derived.by(() => {
+    if (whole) return `Für Mailprogramme ohne HTML. Der ${mail?.kind === 'confirm' ? 'Bestätigungslink' : 'Abmeldelink'} muss darin stehen; die Zeilen unten in der Mail kommen dazu.`;
     switch (mail?.kind) {
       case 'welcome':
         return 'Für Mailprogramme ohne HTML. Abmeldelink, Kontaktdaten, Impressum und Datenschutz kommen unten dazu.';
@@ -257,11 +259,11 @@
     }
   });
   /** Phone or desktop width: one switch in the editor's toolbar for the canvas and the page preview. */
-  let width = $state<'phone' | 'desktop'>('desktop');
+  let width = $state<'phone' | 'desktop'>(startWidth());
   const audience = $derived(isPage ? 'Leser sehen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : mail?.kind === 'already_subscribed' ? 'Neue Eintragungen bekommen' : 'Neue Anmeldungen bekommen');
 </script>
 
-<a class="mb-3 inline-flex items-center gap-1 text-sm" href={href('/reader-mails')}><ArrowLeft size={16} aria-hidden="true" />Alle Mails und Seiten</a>
+<a class="mb-3 inline-flex items-center gap-1 text-sm max-lg:min-h-11" href={href('/reader-mails')}><ArrowLeft size={16} aria-hidden="true" />Alle Mails und Seiten</a>
 
 {#if missing}
   <PageHeader title="Mails an Leser" description="" />
@@ -299,18 +301,24 @@
         {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/settings/signup')}>Zu den Einstellungen</a>{/if}
       </Alert>
     {/if}
+    {#if mail.several_newsletters}
+      <Alert art="info">Diese Mail gilt für alle Newsletter. Wer mehrere abonniert hat, bekommt den Abmelde-Knopf und seine Hilfszeile je Newsletter. „{'{{newsletter}}'}“ in der Beschriftung steht für dessen Namen. Vorschau und Test-Mail zeigen das mit allen Newslettern.</Alert>
+    {/if}
     {#if mail.missing_legal.length > 0}
       <Alert art="warnung">
         Im Fuß der {isPage ? 'Seite' : 'Mail'} fehlt der Link zu{mail.missing_legal.length > 1 ? ' Impressum und Datenschutzerklärung' : mail.missing_legal[0] === 'Impressum' ? 'm Impressum' : 'r Datenschutzerklärung'}, weil in den Einstellungen keiner eingetragen ist.
         {#if app.darf('einstellungen.lesen')}<a class="underline underline-offset-2" href={href('/settings/contact')}>Zu den Einstellungen</a>{/if}
       </Alert>
     {/if}
+    {#if mail.legal_removed && mail.missing_legal.length === 0}
+      <Alert art="warnung">Diese Mail zeigt Impressum oder Datenschutz nicht mehr. Das ist möglich, aber meist nicht gewollt: Der Baustein „Impressum und Datenschutz“ bringt beides zurück.</Alert>
+    {/if}
     {#if notice}<Alert art={notice.kind}>{notice.text}</Alert>{/if}
   </div>
 
   <!-- "Text ändern" for pasted HTML, as in a draft; the mail editor brings its own for a mail from blocks. -->
   {#snippet textEdit(width: 'phone' | 'desktop')}
-    <TextEdit {html} {text} syncText={textManual} readerMail marks={mail!.placeholders} {width} onchange={(h, t) => ((html = h), (text = t))} />
+    <TextEdit {html} {text} syncText={textManual} mail={mailKey} marks={mail!.placeholders} {width} onchange={(h, t) => ((html = h), (text = t))} />
   {/snippet}
   {#snippet editorPreview()}
     {#if isPage}
@@ -319,8 +327,8 @@
       <Preview pfad="signup-mails/{mailKey}/preview" betreff={subject} {text} {html} {blocks} {textManual} ohneHtml="Zu dieser Mail gibt es keine HTML-Fassung." fussnote="Mailprogramme stellen manches anders dar. Die Links führen in Vorschau und Test-Mail auf eine Hinweisseite; angemeldet wird dabei niemand." />
     {/if}
   {/snippet}
-  <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start">
-    <div class="flex min-w-0 flex-col gap-6">
+  <div class="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_20rem] 2xl:items-start">
+    <div class="flex min-w-0 flex-col gap-6 2xl:col-start-1">
       {#if mail!.kind === 'welcome'}
         <section class="flex flex-col gap-1.5 rounded-xl border p-5">
           <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1">
@@ -333,7 +341,7 @@
                 onCheckedChange={(on) => void setEnabled(on)}
                 aria-labelledby="welcome-switch-title"
                 aria-describedby="welcome-switch-hint"
-                class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-primary"
+                class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-muted-foreground transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=checked]:bg-on"
               >
                 <Switch.Thumb class="pointer-events-none block size-5 translate-x-1 rounded-full bg-background transition-transform data-[state=checked]:translate-x-6" />
               </Switch.Root>
@@ -348,7 +356,7 @@
         </section>
       {/if}
 
-      <form class="flex flex-col gap-4 rounded-xl border p-5" onsubmit={onSubmit} novalidate>
+      <form class="flex flex-col gap-4 rounded-xl border p-5 [--mail-bar-surface:var(--background)]" onsubmit={onSubmit} novalidate>
         <h2 class="m-0 text-base">Inhalt</h2>
         {#if !isPage}
           <Field id="signup-subject" titel="Betreff" fehler={fieldErrors.subject}>
@@ -375,12 +383,12 @@
           </div>
         {/snippet}
         {#key version}
-          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored textEdit={!isPage && !blocks && html.trim() ? textEdit : undefined} {footerNote} allowHtml={!isPage} target={isPage ? 'page' : 'mail'} marks={mail.placeholders}
+          <MailEditor bind:blocks bind:html bind:text bind:textManual bind:width head={isPage ? pageTitle : undefined} headChange={isPage && base && subject !== base.subject ? { label: 'Titel', from: base.subject, to: subject, revert: () => (subject = base.subject) } : null} preview={editorPreview} save={editorSave} onhistory={() => (historyOpen = true)} bind:full bind:unstored textEdit={!isPage && !blocks && html.trim() ? textEdit : undefined} frame={whole ? null : mail.frame} footerNote="" allowHtml={!isPage} target={isPage ? 'page' : 'mail'} mailKey={isPage ? undefined : mailKey} textMail={mailKey} partDefaults={mail.footer_defaults} marks={mail.placeholders}
             htmlError={fieldErrors.html ?? null} emptyNote={!isPage && !blocks && !html.trim() && text.trim() ? 'Diese Mail geht bisher als reiner Text hinaus (unter „Textfassung“). Mit Bausteinen oder HTML bekommt sie eine Gestaltung.' : null} />
         {/key}
         {#if fieldErrors.blocks}<Alert>{fieldErrors.blocks}</Alert>{/if}
         {#if !isPage}
-          <TextVersion bind:text bind:textManual auto={!!blocks} error={fieldErrors.text ?? null} note={textNote} />
+          <TextVersion bind:text bind:textManual auto={!!blocks} marks={mail!.placeholders} error={fieldErrors.text ?? null} note={textNote} />
         {/if}
         <div class="flex flex-col gap-2">
           <span id="placeholders-title" class="text-sm font-medium">Platzhalter</span>
@@ -388,9 +396,8 @@
           <ul class="m-0 flex list-none flex-wrap gap-2 p-0" aria-labelledby="placeholders-title">
             {#each mail!.placeholders as ph (ph.code)}
               <li>
-                <button type="button" class="inline-flex min-h-9 flex-wrap items-center gap-x-2 rounded-md border px-2.5 py-1 text-left text-sm hover:bg-muted" onclick={() => void copy(ph.code)}>
+                <button type="button" class="inline-flex min-h-9 flex-wrap items-center gap-x-2 rounded-md border px-2.5 py-1 text-left text-sm hover:bg-muted" title="{ph.label} kopieren" onclick={() => void copy(ph.code)}>
                   <span>{ph.label}</span>
-                  <code class="text-xs text-muted-foreground">{ph.code}</code>
                   {#if ph.required}<span class="text-xs font-medium">Pflicht</span>{/if}
                   <Copy size={14} aria-hidden="true" class="text-muted-foreground" />
                 </button>
@@ -399,10 +406,8 @@
           </ul>
         </div>
       </form>
-
-      {#if wide}{@render editorPreview()}{/if}
     </div>
-    <div class="flex min-w-0 flex-col gap-6 xl:sticky xl:top-[76px]">
+    <div class="flex min-w-0 flex-col gap-6 2xl:sticky 2xl:top-[76px] 2xl:col-start-2 2xl:row-span-2 2xl:row-start-1">
       <section class="flex flex-col gap-3 rounded-xl border p-5" aria-labelledby="steps-title">
         <h2 id="steps-title" class="m-0 text-base">Prüfen und übernehmen</h2>
         {#if isPage}
@@ -428,6 +433,8 @@
         {/if}
       </section>
     </div>
+    <!-- Under the editor: from 1536 px the actions stand beside both, below that between editor and preview. -->
+    {#if wide}<div class="min-w-0 2xl:col-start-1">{@render editorPreview()}</div>{/if}
   </div>
 
   <Dialog.Root bind:open={resetOpen}>

@@ -405,6 +405,9 @@ async fn recipients_move_merge_and_keep_their_links() {
     let mut r = request("recipient", &[moved, dissolved], e.south);
     let p = e.preview(&w, &r).await;
     assert_eq!(p["needs_consent"], true, "{p}");
+    // The preview names the chosen newsletter, never the list inside it.
+    assert!(lines(&p, "moves").contains("„Beispielladen Süd“"), "{p}");
+    assert!(!p.to_string().contains("Newsletter 1"), "{p}");
     assert!(lines(&p, "existing").contains("both@example.test"), "{p}");
     assert!(lines(&p, "warnings").contains("trennen"), "{p}");
     // Without the confirmed consent nothing happens.

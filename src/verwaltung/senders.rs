@@ -4,13 +4,24 @@
 //! newsletters.
 
 use super::*;
-use crate::senders::Input;
+use crate::senders::{Input, Sender};
 
 fn sender_error(what: &str, e: StoreError) -> Response {
     match e {
         StoreError::State(t) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
         e => store_fehler(what, e),
     }
+}
+
+fn sender_json(
+    sender: &Sender,
+    used_here: bool,
+    in_use: u64,
+    assigned_to: Option<Vec<String>>,
+) -> Value {
+    let mut entry = sender.json(used_here, in_use, assigned_to);
+    entry["status"]["warnings"] = json!(sender.dns_warnings);
+    entry
 }
 
 pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
@@ -25,7 +36,8 @@ pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
             } else {
                 None
             };
-            list.push(x.json(
+            list.push(sender_json(
+                &x,
                 Some(x.id) == mine,
                 a.o.store.sender_in_use(x.id).await?,
                 assigned,
@@ -60,7 +72,8 @@ pub(super) async fn detail(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> R
             .flatten()
             .map(|x| x.id);
     match a.o.store.sender(id).await {
-        Ok(x) => ok(x.json(
+        Ok(x) => ok(sender_json(
+            &x,
             Some(x.id) == mine,
             a.o.store.sender_in_use(id).await.unwrap_or(0),
             None,
@@ -220,9 +233,9 @@ pub(super) async fn check(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Re
     {
         Ok((domain, now)) => {
             log(&a, &s, "sender.check", ("sender", Some(id)), "").await;
-            ok(
-                json!({"domain": domain.domain, "records": domain.records, "status": now.status_json()}),
-            )
+            let mut status = now.status_json();
+            status["warnings"] = json!(now.dns_warnings);
+            ok(json!({"domain": domain.domain, "records": domain.records, "status": status}))
         }
         Err(e) => store_fehler("Check DNS", e),
     }

@@ -1,4 +1,4 @@
-//! Preflight before access moves to roles (docs/konzept/newsletter-list.md, „Umstellung des Bestands“): every
+//! Preflight before access moves to roles (docs/konzept/newsletter-list.md, "Converting existing data"): every
 //! newsletter has at most one inner list and nobody is only preregistered. It reads the old tables only, so it runs
 //! against the database of the previous version, and it changes nothing. The report holds numbers, no addresses.
 
