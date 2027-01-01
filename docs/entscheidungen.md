@@ -5160,3 +5160,10 @@ of both.
   address is corrected. A mail server change does not check the old sender columns it keeps.
 - **No new field:** the mail server form has no address field (card CE415332); a mail server gets one only through the
   assistant (`mail_server_save`) or the administration API when it is created.
+
+## 2027-01-01 – Two unused leftovers removed (card BDF648E7)
+
+- **Decision:** the unused shadcn `alert` component (hints use `Meldung.svelte`) and `scripts/update-probe-1.0.py` are
+  deleted. **Reason:** nothing imports or calls them; updates are checked by `scripts/update-probe.sh`.
+- **Old reports stay unchanged:** `docs/abnahme/update-0.*-auf-1.0.0.md` still name the script; it is in the git history
+  (last in commit `95350064`).
