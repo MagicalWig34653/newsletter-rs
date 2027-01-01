@@ -216,7 +216,10 @@ async fn sf_refused_server_creation_and_spf_value_with_plus_all() {
         )
         .await;
     assert_ne!(status, 200, "{refused}");
-    assert!(refused.to_string().contains("Antworten gehen an"), "{refused}");
+    assert!(
+        refused.to_string().contains("Antworten gehen an"),
+        "{refused}"
+    );
     let (s, created) = app
         .v_post(
             &chef,
