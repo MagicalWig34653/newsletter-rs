@@ -819,7 +819,7 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
         (
             "spaeter@example.test",
             "SMTP: transient error (451): 4.7.1 Try again later",
-            "vorübergehend",
+            "mehrmals abgelehnt",
         ),
         (
             "aus@example.test",
