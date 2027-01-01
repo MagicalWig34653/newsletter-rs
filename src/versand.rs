@@ -2,6 +2,7 @@
 
 use crate::mailer::{Mailer, SendError};
 use crate::permissions::Scope;
+use crate::status_words::{capitalized, word};
 use crate::store::{Contact, Store, StoreError, contact_by_id, millis};
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 
@@ -168,7 +169,7 @@ pub struct Excluded {
     /// Stable key: `undeliverable`, `unsubscribed`, `pending` or `not_subscribed`.
     pub reason: &'static str,
     /// The reason in words for the person.
-    pub label: &'static str,
+    pub label: String,
     pub count: u64,
 }
 
@@ -1247,10 +1248,11 @@ impl Store {
             "Newsletter nicht abonniert"
         };
         let excluded: Vec<Excluded> = [
-            ("unsubscribed", "Abgemeldet"),
-            ("pending", "Anmeldung noch nicht bestätigt"),
-            ("undeliverable", "Adresse dauerhaft unzustellbar"),
-            ("not_subscribed", not_subscribed),
+            ("unsubscribed", capitalized(word("unsubscribed"))),
+            ("pending", capitalized(word("pending"))),
+            // This part counts the cleaned addresses.
+            ("undeliverable", capitalized(word("cleaned"))),
+            ("not_subscribed", not_subscribed.to_string()),
         ]
         .into_iter()
         .map(|(reason, label)| Excluded {

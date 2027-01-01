@@ -5163,3 +5163,29 @@ of both.
   Arbeitsfläche bleibt in der dunklen Verwaltung hell“).
 - **In fullscreen on a phone the long help of „Text ändern“ is not shown** (screen readers keep it). **Reason:** scrolled,
   pieces of it peeked out between toolbar and mail; it is read before going fullscreen.
+
+## 2027-01-01 – One word per state of a person (card A4AC80AD)
+
+- **Decision:** the words live in `frontend/src/verwaltung/status-words.json`, read by the interface (`status-words.ts`)
+  and the server (`src/status_words.rs`). The words are those of the recipient list (card 30C890BF): „angemeldet“,
+  „unbestätigt“, „abgemeldet“, „dauerhaft ausgeschlossen“, „unzustellbar“, „kein Newsletter“. **Reason:** Lino approved
+  the list and its symbols; every other place follows it.
+- **Decision:** full sentences, tile headings („Noch offen“ in the simple statistics) and the file kinds of the CLI
+  stay as they are. **Reason:** they describe a page or a file, not the state shown next to a person.
+
+## 2027-01-01 – One address check for senders and mail servers (card DE47F28B)
+
+- **Decision:** `mailserver::address_ok` (e-mail syntax and a domain with a dot) is the only check for sender and
+  reply-to addresses, of senders and of mail servers, with the same two messages. It also applies to „Antworten gehen
+  an“ of a sender, which accepted `info@praxisde` until now. **Reason:** sending fails or replies are lost.
+- **Stored values stay:** nothing is rewritten; a sender with a dotless reply-to is refused at its next save until the
+  address is corrected. A mail server change does not check the old sender columns it keeps.
+- **No new field:** the mail server form has no address field (card CE415332); a mail server gets one only through the
+  assistant (`mail_server_save`) or the administration API when it is created.
+
+## 2027-01-01 – Two unused leftovers removed (card BDF648E7)
+
+- **Decision:** the unused shadcn `alert` component (hints use `Meldung.svelte`) and `scripts/update-probe-1.0.py` are
+  deleted. **Reason:** nothing imports or calls them; updates are checked by `scripts/update-probe.sh`.
+- **Old reports stay unchanged:** `docs/abnahme/update-0.*-auf-1.0.0.md` still name the script; it is in the git history
+  (last in commit `95350064`).

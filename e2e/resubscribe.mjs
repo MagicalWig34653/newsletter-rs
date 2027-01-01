@@ -126,7 +126,7 @@ assert.equal(Number(sql("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.
 await p.goto(`${BASE}/admin/recipients`);
 await p.getByRole('link', { name: new RegExp(`^${bernd.replace(/[.]/g, '\\.')}`) }).filter({ visible: true }).click();
 await h1(p, bernd);
-await p.getByText('· wartet', { exact: false }).first().waitFor();
+await p.getByText('· unbestätigt', { exact: false }).first().waitFor();
 await images('person-unsubscribed');
 await button('Wieder anmelden').click();
 await dialog().getByRole('heading', { name: `Wieder anmelden: ${bernd}` }).waitFor();

@@ -4,6 +4,7 @@
   import { anfrage, zahl } from '../api.svelte';
   import Kopf from '../Kopf.svelte';
   import Meldung from '../Meldung.svelte';
+  import { capitalized, statusWord, statusWords } from '../status-words';
 
   type Art = 'zip' | 'angemeldet' | 'abgemeldet' | 'bereinigt';
   // Mailchimp names the files in English; the hint says which file belongs where.
@@ -11,7 +12,7 @@
     { id: 'zip', titel: 'ZIP-Datei aus Mailchimp', hinweis: 'So wählen, wie sie heruntergeladen wurde (nicht entpacken). Enthält alle Kontakte.' },
     { id: 'angemeldet', titel: 'Angemeldete', hinweis: 'Im Mailchimp-Export die Datei, deren Name mit „subscribed“ beginnt.' },
     { id: 'abgemeldet', titel: 'Abgemeldete', hinweis: 'Die Datei, deren Name mit „unsubscribed“ beginnt.' },
-    { id: 'bereinigt', titel: 'Nicht mehr erreichbare', hinweis: 'Die Datei, deren Name mit „cleaned“ beginnt (Mailchimp hat diese Adressen aussortiert).' },
+    { id: 'bereinigt', titel: 'Dauerhaft ausgeschlossene', hinweis: 'Die Datei, deren Name mit „cleaned“ beginnt (Mailchimp hat diese Adressen aussortiert).' },
   ];
   const ZONEN = [
     { id: 'Europe/Berlin', titel: 'Deutschland' },
@@ -88,8 +89,7 @@
   }
 
   const summe = (m: Record<string, number>) => Object.values(m).reduce((a, b) => a + b, 0);
-  const STATUS: Record<string, string> = { pending: 'wartend', subscribed: 'angemeldet', unsubscribed: 'abgemeldet', cleaned: 'dauerhaft ausgeschlossen' };
-  const wechsel = (k: string) => k.split(' -> ').map((s) => STATUS[s] ?? s).join(' → ');
+  const wechsel = (k: string) => k.split(' -> ').map(statusWord).join(' → ');
   const gelesen = $derived(bericht ? bericht.dateien.reduce((a, d) => a + d.zeilen, 0) : 0);
   // Every line read ends up in exactly one item; the sum gives „gelesen“.
   const posten = $derived<[string, number, string][]>(
@@ -105,9 +105,9 @@
   );
   const etwas = $derived(Object.values(dateien).some(Boolean));
   const JE_STATUS = [
-    { art: 'angemeldet', status: 'subscribed', titel: 'Angemeldet' },
-    { art: 'abgemeldet', status: 'unsubscribed', titel: 'Abgemeldet' },
-    { art: 'bereinigt', status: 'cleaned', titel: 'Nicht mehr erreichbar' },
+    { art: 'angemeldet', status: 'subscribed', titel: capitalized(statusWords.subscribed) },
+    { art: 'abgemeldet', status: 'unsubscribed', titel: capitalized(statusWords.unsubscribed) },
+    { art: 'bereinigt', status: 'cleaned', titel: capitalized(statusWords.cleaned) },
   ];
   // Column names from Mailchimp in everyday language.
   const ANGABEN: Record<string, string> = {
@@ -116,7 +116,7 @@
     CONFIRM_TIME: 'Zeitpunkt der Bestätigung',
     CONFIRM_IP: 'IP-Adresse bei der Bestätigung',
     UNSUB_TIME: 'Zeitpunkt der Abmeldung',
-    CLEAN_TIME: 'Seit wann nicht mehr erreichbar',
+    CLEAN_TIME: 'Seit wann dauerhaft ausgeschlossen',
   };
   const jeStatus = $derived(
     bericht
@@ -246,7 +246,7 @@
             {/each}
           </tbody>
         </table>
-        <p class="mt-2 mb-0 text-xs text-muted-foreground">Importierte Tags zählen beim Versand: Ein Versand an einen Tag erreicht alle angemeldeten Personen mit diesem Tag. Abgemeldete und nicht mehr Erreichbare bekommen keine Tags.</p>
+        <p class="mt-2 mb-0 text-xs text-muted-foreground">Importierte Tags zählen beim Versand: Ein Versand an einen Tag erreicht alle angemeldeten Personen mit diesem Tag. Abgemeldete und dauerhaft Ausgeschlossene bekommen keine Tags.</p>
       {/if}
       {#if bericht.fields.length}
         <h3 class="mt-5 text-sm">Übernommene Angaben</h3>
@@ -280,7 +280,7 @@
           {/each}
         </tbody>
       </table>
-      <p class="mt-2 text-xs text-muted-foreground">Newsletter bekommen nur Angemeldete. Abgemeldete und nicht mehr Erreichbare werden gespeichert, damit sie nicht wieder angeschrieben werden.</p>
+      <p class="mt-2 text-xs text-muted-foreground">Newsletter bekommen nur Angemeldete. Abgemeldete und dauerhaft Ausgeschlossene werden gespeichert, damit sie nicht wieder angeschrieben werden.</p>
       {#if bericht.ohne_bestaetigungszeit}
         <p class="mt-4 mb-0 text-sm" data-testid="import-ohne-bestaetigung">
           {zahl(bericht.ohne_bestaetigungszeit)}
