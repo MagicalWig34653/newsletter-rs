@@ -339,6 +339,7 @@ pub(crate) fn routes() -> Router<Arc<App>> {
         .route("/admin/api/campaigns/{id}/cancel", post(campaign_cancel))
         .route("/admin/api/campaigns/{id}/pause", post(versand_anhalten))
         .route("/admin/api/campaigns/{id}/resume", post(versand_fortsetzen))
+        .route("/admin/api/campaigns/{id}/resend", post(campaign_resend))
         .route(
             "/admin/api/import",
             post(import_lauf).layer(DefaultBodyLimit::max(MAX_IMPORT)),
@@ -3586,15 +3587,33 @@ async fn versand_einzeln(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
     let fehl: Vec<Value> = listed
         .iter()
         .map(|f| {
-            let mut row = json!({"email": f.email, "grund": versand::grund_einfach(&f.error)});
+            let mut row = json!({"email": f.email, "grund": versand::grund_einfach(&f.error), "group": f.group});
             if openable.contains(&f.contact_id) {
                 row["recipient_id"] = json!(f.contact_id);
             }
             row
         })
         .collect();
+    // Sending again to the unreached (card 8F648176): offered for a finished send only. The unclear addresses are named
+    // to whoever may send, also in the simple view: the question before sending lists them.
+    let not_delivered = bericht.failed_in(versand::FailureGroup::NotDelivered);
+    let unclear = bericht.failed_in(versand::FailureGroup::Unclear);
+    let resend = if c.status == "done" && (!not_delivered.is_empty() || !unclear.is_empty()) {
+        let allowed = s.zugriff.has("versand.freigeben")
+            && versand_gate(&a, &s, id, &s.zugriff.scope("versand.freigeben"))
+                .await
+                .is_ok()
+            && tag_draft_gate(st, &s, id, "versand.freigeben")
+                .await
+                .is_ok();
+        json!({"allowed": allowed, "not_delivered": not_delivered.len(), "unclear_count": unclear.len(),
+               "unclear": if allowed { unclear } else { vec![] }})
+    } else {
+        Value::Null
+    };
     ok(json!({
         "versand": v,
+        "resend": resend,
         "bericht": {"total": bericht.total, "sent": bericht.sent, "pending": bericht.pending, "skipped": bericht.skipped, "failed_deleted": bericht.failed_deleted, "failed": fehl, "failed_count": bericht.failed_count(), "unsubscribed": unsubscribed, "wartet": bericht.wartet, "outage": bericht.outage, "changed_at": bericht.changed_at, "sent_before_change": bericht.sent_before_change, "release_pending": bericht.release_pending},
         "hinweis": versand::hinweis_adressen(listed),
         "empfaenger_bei_freigabe": audience.recipients,
@@ -4752,6 +4771,37 @@ async fn versand_fortsetzen(
             ok(json!({"ergebnis": "fortgesetzt"}))
         }
         Err(e) => store_fehler("Resume", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Resend {
+    include_unclear: bool,
+}
+
+async fn campaign_resend(State(a): St, h: HeaderMap, Path(id): Path<u64>, body: Bytes) -> Response {
+    let s = tor!(a, h, true, Some("versand.freigeben"));
+    if let Err(r) = versand_gate(&a, &s, id, &s.zugriff.scope("versand.freigeben")).await {
+        return r;
+    }
+    let st = a.o.store.fuer(s.mandant);
+    if let Err(r) = tag_draft_gate(&st, &s, id, "versand.freigeben").await {
+        return r;
+    }
+    let b: Resend = koerper!(body);
+    let sent = versand::resend_unreached(&st, &*a.o.mailer, id, b.include_unclear, (a.o.clock)());
+    match sent.await {
+        Ok(recipients) => {
+            let details = if b.include_unclear {
+                format!("{recipients} Empfänger, Unklare mitgeschickt")
+            } else {
+                format!("{recipients} Empfänger")
+            };
+            log(&a, &s, "campaign.resend", ("campaign", Some(id)), &details).await;
+            ok(json!({"recipients": recipients}))
+        }
+        Err(e) => store_fehler("Send again", e),
     }
 }
 

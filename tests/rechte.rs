@@ -809,6 +809,158 @@ async fn werkzeug(e: &Env, user: &Wer, name: &str, args: Value) -> (bool, String
     )
 }
 
+/// Card 8F648176: the report offers the same over the administration interface and over MCP, both only with the right to
+/// release, and MCP sends nothing before the number was confirmed.
+#[tokio::test]
+async fn resend_unreached_is_the_same_in_the_ui_and_over_mcp() {
+    let e = Env::neu().await;
+    for address in [
+        "full@example.test",
+        "drop@example.test",
+        "gone@example.test",
+    ] {
+        e.kontakt(address, &[e.n1]).await;
+    }
+    e.role(
+        "Sender",
+        &[
+            "versand.lesen",
+            "versand.freigeben",
+            "assistent.lesen",
+            "assistent.versenden",
+        ],
+    )
+    .await;
+    e.role(
+        "Reader",
+        &["versand.lesen", "assistent.lesen", "assistent.versenden"],
+    )
+    .await;
+    let sender = e.person("sender@example.test", &["Sender"]).await;
+    let reader = e.person("reader@example.test", &["Reader"]).await;
+    let id =
+        e.st.create_campaign("Neuigkeiten", "Hallo", None, Utc::now())
+            .await
+            .unwrap();
+    e.st.approve_campaign(id, Utc::now()).await.unwrap();
+    for (address, group) in [
+        ("full", "not_delivered"),
+        ("drop", "unclear"),
+        ("gone", "dead"),
+    ] {
+        sqlx::query(
+            "UPDATE deliveries d JOIN contacts c ON c.id = d.contact_id SET d.status = 'failed', \
+             d.failure_group = ?, d.last_error = 'x' WHERE c.email = ?",
+        )
+        .bind(group)
+        .bind(format!("{address}@example.test"))
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    }
+    sqlx::query("UPDATE campaigns SET status = 'done' WHERE id = ?")
+        .bind(id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    let json_of = |body: &str| serde_json::from_str::<Value>(body).unwrap();
+
+    let page = json_of(
+        &e.get(&sender, &format!("/admin/api/campaigns/{id}"))
+            .await
+            .body,
+    );
+    assert_eq!(
+        page["resend"],
+        json!({"allowed": true, "not_delivered": 1, "unclear_count": 1, "unclear": ["drop@example.test"]})
+    );
+    let page = json_of(
+        &e.get(&reader, &format!("/admin/api/campaigns/{id}"))
+            .await
+            .body,
+    );
+    assert_eq!(page["resend"]["allowed"], false);
+    assert_eq!(page["resend"]["unclear"], json!([]));
+    let uri = format!("/admin/api/campaigns/{id}/resend");
+    assert_eq!(
+        e.post(&reader, &uri, json!({})).await.status,
+        StatusCode::FORBIDDEN
+    );
+    let (refused, _) = werkzeug(&e, &reader, "send_unreached", json!({"id": id})).await;
+    assert!(refused);
+
+    // The question first: nothing is sent, the unclear address is named with the warning.
+    let (failed, text) = werkzeug(&e, &sender, "send_unreached", json!({"id": id})).await;
+    assert!(!failed, "{text}");
+    assert!(
+        text.contains("Noch nichts gesendet") && text.contains("confirm=1"),
+        "{text}"
+    );
+    assert!(
+        text.contains("drop@example.test") && text.contains("zweites Mal"),
+        "{text}"
+    );
+    let (failed, text) = werkzeug(
+        &e,
+        &sender,
+        "send_unreached",
+        json!({"id": id, "include_unclear": true, "confirm": 1}),
+    )
+    .await;
+    assert!(failed && text.contains("Nichts gesendet"), "{text}");
+    assert_eq!(e.st.report(id).await.unwrap().pending, 0);
+
+    let (failed, text) = werkzeug(
+        &e,
+        &sender,
+        "send_unreached",
+        json!({"id": id, "confirm": 1}),
+    )
+    .await;
+    assert!(!failed, "{text}");
+    let report = e.st.report(id).await.unwrap();
+    assert_eq!(
+        (report.status.as_str(), report.pending, report.failed.len()),
+        ("sending", 1, 2)
+    );
+    // A second request, here over the administration interface, finds a running send.
+    assert_eq!(
+        e.post(&sender, &uri, json!({})).await.status,
+        StatusCode::CONFLICT
+    );
+
+    sqlx::query(
+        "UPDATE deliveries SET status = 'sent' WHERE campaign_id = ? AND status = 'pending'",
+    )
+    .bind(id)
+    .execute(e.st.pool())
+    .await
+    .unwrap();
+    sqlx::query("UPDATE campaigns SET status = 'done' WHERE id = ?")
+        .bind(id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    // Only unclear ones left: without the tick there is nobody, with it one.
+    assert_eq!(
+        e.post(&sender, &uri, json!({})).await.status,
+        StatusCode::CONFLICT
+    );
+    let r = e
+        .post(&sender, &uri, json!({"include_unclear": true}))
+        .await;
+    assert_eq!(
+        (r.status, json_of(&r.body)),
+        (StatusCode::OK, json!({"recipients": 1}))
+    );
+    let logged: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM audit_log WHERE action = 'campaign.resend'")
+            .fetch_one(e.st.pool())
+            .await
+            .unwrap();
+    assert_eq!(logged, 1, "the accepted request over the interface");
+}
+
 fn nicht_da(id: u64) -> String {
     format!("Newsletter {id} gibt es nicht. Die vorhandenen zeigt das Werkzeug campaign_list.")
 }
@@ -1970,6 +2122,11 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("versand.freigeben"),
     ),
     ("anhalten", "assistent.versenden", Some("versand.freigeben")),
+    (
+        "send_unreached",
+        "assistent.versenden",
+        Some("versand.freigeben"),
+    ),
     (
         "fortsetzen",
         "assistent.versenden",

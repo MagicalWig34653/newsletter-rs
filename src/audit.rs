@@ -226,6 +226,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ("campaign.cancel", Area::Drafts, "Planung abgebrochen"),
     ("versand.fortsetzen", Area::Drafts, "Versand fortgesetzt"),
     (
+        "campaign.resend",
+        Area::Drafts,
+        "Nicht Erreichte noch einmal angeschrieben",
+    ),
+    (
         "mailserver.anlegen",
         Area::MailServers,
         "Mailserver angelegt",

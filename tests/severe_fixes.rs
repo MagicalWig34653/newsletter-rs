@@ -361,7 +361,8 @@ async fn fake_smtp(mode: u8) -> (u16, Arc<AtomicU8>, Arc<Mutex<Vec<String>>>) {
                             std::future::pending::<()>().await;
                         }
                         let mode = behaviour.load(SeqCst);
-                        if mode == DROPS_AFTER_DATA || (mode == BY_RECIPIENT && to.starts_with("drop"))
+                        if mode == DROPS_AFTER_DATA
+                            || (mode == BY_RECIPIENT && to.starts_with("drop"))
                         {
                             return;
                         }
@@ -525,7 +526,11 @@ async fn only_the_unreached_get_a_finished_send_again() {
     );
     let received = |name: &str| {
         let address = format!("{name}@example.test");
-        got.lock().unwrap().iter().filter(|a| **a == address).count()
+        got.lock()
+            .unwrap()
+            .iter()
+            .filter(|a| **a == address)
+            .count()
     };
 
     // The server still does not answer: nothing is queued.
@@ -533,54 +538,91 @@ async fn only_the_unreached_get_a_finished_send_again() {
     let nobody = closed.local_addr().unwrap().port();
     drop(closed);
     let set_port = |p: u16| {
-        sqlx::query("UPDATE mailserver SET port = ?, updated_at = CURRENT_TIMESTAMP(6) WHERE id = ?")
-            .bind(p)
-            .bind(m)
-            .execute(st.pool())
+        sqlx::query(
+            "UPDATE mailserver SET port = ?, updated_at = CURRENT_TIMESTAMP(6) WHERE id = ?",
+        )
+        .bind(p)
+        .bind(m)
+        .execute(st.pool())
     };
     set_port(nobody).await.unwrap();
-    let refused = resend_unreached(&st, &mailer, id, false, t0() + chrono::Duration::minutes(110))
-        .await
-        .unwrap_err()
-        .to_string();
+    let refused = resend_unreached(
+        &st,
+        &mailer,
+        id,
+        false,
+        t0() + chrono::Duration::minutes(110),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
     assert!(refused.contains("Es wurde nichts gesendet"), "{refused}");
     assert_eq!(st.report(id).await.unwrap().status, "done");
     set_port(port).await.unwrap();
 
     // Recovered: without the tick only the certainly not delivered one.
     mode.store(WORKS, SeqCst);
-    let n = resend_unreached(&st, &mailer, id, false, t0() + chrono::Duration::minutes(120))
-        .await
-        .unwrap();
+    let n = resend_unreached(
+        &st,
+        &mailer,
+        id,
+        false,
+        t0() + chrono::Duration::minutes(120),
+    )
+    .await
+    .unwrap();
     assert_eq!(n, 1);
     // A second click finds a running send.
     assert!(
-        resend_unreached(&st, &mailer, id, false, t0() + chrono::Duration::minutes(120))
-            .await
-            .is_err()
+        resend_unreached(
+            &st,
+            &mailer,
+            id,
+            false,
+            t0() + chrono::Duration::minutes(120)
+        )
+        .await
+        .is_err()
     );
     run_at(&st, &mailer, 121).await;
     assert_eq!(
-        (received("ok"), received("full"), received("drop"), received("gone")),
+        (
+            received("ok"),
+            received("full"),
+            received("drop"),
+            received("gone")
+        ),
         (1, 1, 1, 0)
     );
     let report = st.report(id).await.unwrap();
     assert_eq!((report.status.as_str(), report.sent), ("done", 2));
 
     // With the tick the unclear one too; the dead address never.
-    let n = resend_unreached(&st, &mailer, id, true, t0() + chrono::Duration::minutes(130))
-        .await
-        .unwrap();
+    let n = resend_unreached(
+        &st,
+        &mailer,
+        id,
+        true,
+        t0() + chrono::Duration::minutes(130),
+    )
+    .await
+    .unwrap();
     assert_eq!(n, 1);
     run_at(&st, &mailer, 131).await;
     assert_eq!(
         (received("ok"), received("drop"), received("gone")),
         (1, 2, 0)
     );
-    let left = resend_unreached(&st, &mailer, id, true, t0() + chrono::Duration::minutes(140))
-        .await
-        .unwrap_err()
-        .to_string();
+    let left = resend_unreached(
+        &st,
+        &mailer,
+        id,
+        true,
+        t0() + chrono::Duration::minutes(140),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
     assert!(left.contains("niemanden"), "{left}");
 }
 

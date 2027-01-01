@@ -220,6 +220,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "send_cancel"
         | "anhalten"
         | "fortsetzen"
+        | "send_unreached"
         | "import_mailchimp"
         | "foto_uebernehmen"
         | "media_upload"
@@ -345,9 +346,8 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         | "link_address_set"
         | "signup_protection_save"
         | "status_line_save" => Some("kunde.verwalten"),
-        "freigeben" | "send_reschedule" | "send_cancel" | "anhalten" | "fortsetzen" => {
-            Some("versand.freigeben")
-        }
+        "freigeben" | "send_reschedule" | "send_cancel" | "anhalten" | "fortsetzen"
+        | "send_unreached" => Some("versand.freigeben"),
         "import_mailchimp" => Some("import.ausfuehren"),
         "tag_setzen"
         | "contact_resubscribe"
@@ -952,6 +952,7 @@ impl Server {
             "send_cancel" => s.cancel_planned(args, &u).await,
             "anhalten" => s.steuern(args, true, &u).await,
             "fortsetzen" => s.steuern(args, false, &u).await,
+            "send_unreached" => s.send_unreached(args, &u).await,
             "bericht" => s.bericht(args, &u, user).await,
             "check_draft" => s.check_draft(args, &u, &z).await,
             "draft_versions" => s.draft_versions(args, &u).await,
@@ -1672,6 +1673,66 @@ impl Server {
         Ok((text, json!({"id": id, "angehalten": anhalten})))
     }
 
+    /// Like the button in the report of a finished send: without `confirm` it only says whom it would reach.
+    async fn send_unreached(&self, a: &Value, umfang: &Scope) -> Ergebnis {
+        use crate::versand::FailureGroup::{Dead, NotDelivered, Unclear};
+        let id = nummer(a, "id")?;
+        self.versand_pruefen(id, a, umfang).await?;
+        let r = self.store.report(id).await.map_err(|e| meldung(e, id))?;
+        let include_unclear = a["include_unclear"].as_bool().unwrap_or(false);
+        let (not_delivered, unclear, dead) = (
+            r.failed_in(NotDelivered),
+            r.failed_in(Unclear),
+            r.failed_in(Dead),
+        );
+        let recipients = not_delivered.len() + if include_unclear { unclear.len() } else { 0 };
+        let Some(confirm) = a["confirm"].as_u64() else {
+            if r.status != "done" {
+                return Err(format!("Newsletter {id} ist noch nicht fertig gesendet."));
+            }
+            let mut t = format!(
+                "Noch nichts gesendet. Newsletter {id}: sicher nicht angekommen {}, unklar {}, Adresse \
+                 funktioniert nicht {} (wird nie noch einmal angeschrieben).",
+                not_delivered.len(),
+                unclear.len(),
+                dead.len()
+            );
+            if !unclear.is_empty() {
+                t.push_str(&format!(
+                    "\nUnklar: {}. Diese Personen haben die Mail vielleicht schon; mit include_unclear=true \
+                     bekommen sie sie dann ein zweites Mal.",
+                    unclear.join(", ")
+                ));
+            }
+            t.push_str(&format!(
+                "\nDie Person fragen, ob an {recipients} gesendet werden soll, erst nach ihrem Ja mit \
+                 confirm={recipients} erneut aufrufen. Wer sich inzwischen abgemeldet hat, wird übersprungen."
+            ));
+            let data = json!({"id": id, "not_delivered": not_delivered, "unclear": unclear, "dead": dead,
+                              "recipients": recipients, "sent": false});
+            return Ok((t, data));
+        };
+        if r.status == "done" && confirm != recipients as u64 {
+            return Err(format!(
+                "Es wären jetzt {recipients} Empfänger, bestätigt sind {confirm}. Nichts gesendet; bitte noch \
+                 einmal fragen."
+            ));
+        }
+        let n = crate::versand::resend_unreached(
+            &self.store,
+            &*self.mailer,
+            id,
+            include_unclear,
+            chrono::Utc::now(),
+        )
+        .await
+        .map_err(|e| meldung(e, id))?;
+        Ok((
+            format!("Newsletter {id} geht noch einmal an {n} Empfänger."),
+            json!({"id": id, "recipients": n, "sent": true}),
+        ))
+    }
+
     async fn bericht(&self, a: &Value, umfang: &Scope, user: Option<u64>) -> Ergebnis {
         let id = nummer(a, "id")?;
         self.versand_pruefen(id, a, umfang).await?;
@@ -1721,6 +1782,13 @@ impl Server {
                 crate::versand::deleted_note(r.failed_deleted, r.failed.len())
             ));
         }
+        if r.status == "done"
+            && r.failed
+                .iter()
+                .any(|f| f.group != crate::versand::FailureGroup::Dead)
+        {
+            t.push_str("\nEinige wurden nicht erreicht: send_unreached kann ihnen die Mail noch einmal schicken.");
+        }
         // What the person can do with addresses: the same hint as in the report mail.
         if let Some(h) = crate::versand::hinweis_adressen(&r.failed) {
             t.push_str(&format!("\n{h}"));
@@ -1733,7 +1801,7 @@ impl Server {
         v["failed"] = r
             .failed
             .iter()
-            .map(|f| json!({"email": f.email, "grund": crate::versand::grund_einfach(&f.error)}))
+            .map(|f| json!({"email": f.email, "grund": crate::versand::grund_einfach(&f.error), "group": f.group}))
             .collect();
         Ok((t, v))
     }
@@ -2292,6 +2360,20 @@ fn werkzeuge() -> Value {
                 "release_code": {"type": "string", "description": "Code aus der Test-Mail, nur nach einer Textänderung während der Pause"}
             }, "required": ["id"]},
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true}
+        },
+        {
+            "name": "send_unreached",
+            "title": "An die nicht Erreichten noch einmal senden",
+            "description": "Sendet einen fertig gesendeten Newsletter noch einmal, nur an die nicht Erreichten (nach \
+                            einem Ausfall des Mailservers). Ohne confirm wird nichts gesendet, sondern gezeigt, wen es \
+                            träfe. Die Person fragen und erst nach ihrem Ja mit confirm aufrufen. Unklare (Mail \
+                            vielleicht schon angekommen) nur mit include_unclear, wenn die Person das ausdrücklich \
+                            will. Nicht funktionierende Adressen nie.",
+            "inputSchema": {"type": "object", "properties": {"id": id,
+                "include_unclear": {"type": "boolean", "description": "Auch die Unklaren anschreiben (mögliche Doppelmail)"},
+                "confirm": {"type": "integer", "description": "Zahl der Empfänger aus dem Aufruf ohne confirm, nach dem Ja der Person"}
+            }, "required": ["id"]},
+            "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true}
         },
         {
             "name": "campaign_list",

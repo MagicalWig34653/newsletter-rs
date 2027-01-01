@@ -673,6 +673,7 @@ async fn jede_route_genau_ein_recht() {
         ("POST", "/admin/api/campaigns/{id}/cancel", c, "versand.freigeben", leer.clone(), ZUSTAND),
         ("POST", "/admin/api/campaigns/{id}/pause", c, "versand.freigeben", leer.clone(), ZUSTAND),
         ("POST", "/admin/api/campaigns/{id}/resume", c, "versand.freigeben", leer.clone(), ZUSTAND),
+        ("POST", "/admin/api/campaigns/{id}/resend", c, "versand.freigeben", leer.clone(), ZUSTAND),
         ("GET", "/admin/api/templates", 0, "versand.lesen", leer.clone(), OK),
         ("GET", "/admin/api/templates/{id}/preview", tpl, "versand.lesen", leer.clone(), OK),
         ("POST", "/admin/api/templates", 0, "versand.bearbeiten", json!({"campaign": c, "name": "Vorlage drei"}), OK),
@@ -1143,6 +1144,10 @@ const NICHTS_GEAENDERT: &[&str] = &[
 /// Routes whose action the state of this test does not allow (wrong code, not released, nothing to remove); the named
 /// test runs them with a real change and counts the row.
 const OHNE_AENDERUNG_HIER: &[(&str, &str)] = &[
+    (
+        "/admin/api/campaigns/{id}/resend",
+        "resend_unreached_is_the_same_in_the_ui_and_over_mcp",
+    ),
     (
         "/admin/api/form-templates/{target}/restore",
         "form_template_versions_come_back_as_a_draft_and_drafts_can_be_dropped",

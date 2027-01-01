@@ -548,6 +548,9 @@ pub struct Settings {
     pub public_url: String,
 }
 
+/// Contact, address, error text, noted group, bounced.
+type FailedRow = (u64, String, Option<String>, Option<String>, bool);
+
 /// Whether a failed delivery may be sent again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -600,6 +603,17 @@ pub struct FailedDelivery {
     pub email: String,
     pub error: String,
     pub group: FailureGroup,
+}
+
+impl Report {
+    /// The failed addresses of one group.
+    pub fn failed_in(&self, group: FailureGroup) -> Vec<&str> {
+        self.failed
+            .iter()
+            .filter(|f| f.group == group)
+            .map(|f| f.email.as_str())
+            .collect()
+    }
 }
 
 /// Report of a newsletter.
@@ -1522,8 +1536,8 @@ impl Store {
                     .into(),
             ));
         }
-        // nl-frei: send level: the ids were just read from this send
         sqlx::query(sqlx::AssertSqlSafe(format!(
+            // nl-frei: send level: the caller checked the send against the scope (`versand_gate`, `versand_pruefen`)
             "UPDATE deliveries SET status = 'pending', attempts = 0, next_attempt_at = ?, last_error = NULL, \
              failure_group = NULL WHERE id IN ({})",
             ids.join(",")
@@ -1631,7 +1645,7 @@ impl Store {
             }
         }
         // nl-frei: send level: the caller checked the send against the scope (`versand_gate`, `versand_pruefen`)
-        let failed: Vec<(u64, String, Option<String>, Option<String>, bool)> = sqlx::query_as(
+        let failed: Vec<FailedRow> = sqlx::query_as(
             "SELECT c.id, c.email, IF(d.bounced_at IS NULL, d.last_error, d.bounce_detail), d.failure_group, \
              d.bounced_at IS NOT NULL \
              FROM deliveries d JOIN contacts c ON c.id = d.contact_id \
