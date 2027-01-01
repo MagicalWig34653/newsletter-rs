@@ -960,6 +960,15 @@
     .editor-fullscreen {
       padding-bottom: 4.5rem;
     }
+    /* The long help of "Text ändern" was read before going fullscreen; here it would take a third of the screen and
+       peek out in pieces below the toolbar once scrolled. Screen readers keep it. */
+    .editor-fullscreen :global(.text-edit-help) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
   }
   .editor-fullscreen .mail-toolbar {
     top: 0;

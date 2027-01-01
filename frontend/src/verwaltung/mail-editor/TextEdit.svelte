@@ -429,7 +429,7 @@
 <!-- A mail to readers on a phone: no second box around it, the width goes to the mail. -->
 <section class="text-edit flex flex-col gap-3 rounded-xl border p-5 {mail ? 'max-sm:border-0 max-sm:p-0' : ''}" aria-labelledby="text-edit-title">
   <h2 id="text-edit-title" class="sr-only">Text ändern</h2>
-  <p class="m-0 text-sm text-muted-foreground">
+  <p class="text-edit-help m-0 text-sm text-muted-foreground">
     Klicken Sie in einen Text und tippen Sie; ein Klick auf einen {page ? 'verlinkten Knopf oder Link' : 'Link'} zeigt seine Adresse.
     {#if blocks}
       Fett, Kursiv, Links und Listen bleiben erhalten. Neue Absätze und neue Formatierung gehen unter „Gestalten“.
