@@ -5257,3 +5257,24 @@ of both.
   reached. Imprint and privacy policy are not asked for there. **Reason:** these mails go to colleagues.
 - **Not editable, on purpose:** mails for resetting a sign-in and the notice to people who already have an account
   (security mails of the program), and pages that only carry a function or an error.
+
+## 2027-01-01 – Resend to the unreached only, built (cards ECA27C32, 043186DB)
+
+- **Decided by Lino (1.1., review BF9A48FE):** variant with the tick: unclear ones are left out at first; with the tick
+  they go along, with a warning.
+- **Group noted at the failure** (`deliveries.failure_group`), not guessed from the text. 4xx, connection and TLS errors
+  after all attempts: not delivered. 5xx and bounces: dead. Broken connection, silence, unintelligible answer, crash:
+  unclear. Older failures count as not delivered only with an unmistakable text. **Reason:** the concept table; in doubt
+  unclear.
+- **Every network error is unclear** and pauses the server like silence, also one before the mail data. **Reason:**
+  lettre does not tell the phase, and a second mail is worse than a tick. A connection that never comes up is still
+  retried.
+- **A 5xx that is not about the address** (for example the own server refusing as spam) also counts as dead and is not
+  offered again. **Reason:** the concept (“refused for good”); the report names the reason, „Als neuen Entwurf
+  übernehmen“ remains.
+- **Server check before queueing** (`Mailer::check`, connect and sign in). **Reason:** concept: still down means a
+  message in the window and nothing sent.
+- **Refused after a changed, untested text:** a send finished while paused with a text that had no test mail offers no
+  resend (answer names „Als neuen Entwurf übernehmen“).
+- **MCP** `send_unreached` asks the same question: without `confirm` nothing is sent; `confirm` is the number of
+  recipients shown.

@@ -1,6 +1,7 @@
 # Nach einer Störung nur an die nicht Erreichten noch einmal senden
 
-Entwurf, Karte 8F648176 (1.1.2027). Nichts davon ist gebaut.
+Karte 8F648176 (1.1.2027), angenommen in der Variante „mit Haken“ und mit Karte ECA27C32 gebaut. Die Abschnitte „Was es
+heute gibt“ und „Funde beim Prüfen“ beschreiben den Stand davor.
 
 ## Was es heute gibt
 

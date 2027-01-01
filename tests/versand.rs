@@ -819,7 +819,7 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
         (
             "spaeter@example.test",
             "SMTP: transient error (451): 4.7.1 Try again later",
-            "vorübergehend",
+            "mehrmals abgelehnt",
         ),
         (
             "aus@example.test",
@@ -871,6 +871,7 @@ async fn rueckmeldung_nennt_gruende_in_einfacher_sprache_ohne_servercodes() {
                 contact_id: 1,
                 email: e.to_string(),
                 error: f.to_string(),
+                group: versand::FailureGroup::Unclear,
             })
             .collect(),
         ..versand::Report::default()
@@ -1003,6 +1004,7 @@ fn hinweis_zu_adressen_nur_wenn_er_passt() {
         contact_id: 1,
         email: "x@example.test".into(),
         error: e.into(),
+        group: versand::FailureGroup::Dead,
     };
     for roh in [
         "SMTP: permanent error (550): 5.1.1 User unknown",
@@ -1028,12 +1030,22 @@ fn hinweis_zu_adressen_nur_wenn_er_passt() {
     ] {
         assert!(versand::hinweis_adressen(&[f(roh)]).is_none(), "{roh}");
     }
-    // No duplication in the temporary reason; the rejection names a next step.
-    let g = versand::grund_einfach("SMTP: transient error (451): 4.7.1 Try again later");
-    assert!(!g.contains("weitere Versuche"), "{g}");
-    assert!(g.contains("nächsten Newsletter"), "{g}");
-    let g = versand::grund_einfach("SMTP: permanent error (554): 5.7.1 Message rejected as spam");
-    assert!(g.contains("technische Betreuung"), "{g}");
+    // Refused while handing over: that was the own outgoing server, not the recipient's. A bounce (no „SMTP:“) is the
+    // answer of the recipient's server.
+    for roh in [
+        "SMTP: transient error (451): 4.7.1 Try again later",
+        "SMTP: permanent error (554): 5.7.1 Message rejected as spam",
+    ] {
+        let g = versand::grund_einfach(roh);
+        assert!(g.starts_with("Der Mailserver für den Versand"), "{g}");
+        assert!(
+            !g.contains("Empfänger") && !g.contains("weitere Versuche"),
+            "{g}"
+        );
+        assert!(g.contains("technische Betreuung"), "{g}");
+    }
+    let g = versand::grund_einfach("permanent error (550): 5.7.1 Message rejected as spam");
+    assert!(g.starts_with("Der Mailserver des Empfängers"), "{g}");
 }
 
 /// The sender created along with a mail server (card CE415332).

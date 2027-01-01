@@ -259,5 +259,6 @@ async fn unverstaendliche_antwort_ist_endgueltig() {
     .await
     .expect("Zeitlimit")
     .unwrap_err();
-    assert!(matches!(e, SendError::Permanent(_)), "{e:?}");
+    // Unclear is final too: no caller sends such a mail again by itself.
+    assert!(matches!(e, SendError::Unclear(_)), "{e:?}");
 }

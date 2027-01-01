@@ -20,10 +20,19 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
   Newsletters ansehen, anlegen, sperren, entsperren, einladen, abmelden, Rollen ändern und entfernen. Es gelten
   dieselben Grenzen wie in der Verwaltung; Personen anderer Newsletter gibt es dort nicht.
 
+### Neu: nach einem Ausfall nur an die nicht Erreichten noch einmal senden
+- Im Bericht eines fertigen Versands stehen die Gescheiterten in drei Gruppen: „Sicher nicht angekommen“, „Unklar“ und
+  „Adresse funktioniert nicht“. Ein Knopf schickt dieselbe Mail nur an die sicher nicht Erreichten; die Unklaren erst
+  mit gesetztem Haken und Warnung vor einer doppelten Mail. Nicht funktionierende Adressen nie.
+- Antwortet der Mailserver noch nicht, wird nichts gesendet. Assistenten haben dafür das Werkzeug `send_unreached`.
+
 ### Behoben
 - „Empfänger“: Wird der letzte Eintrag der letzten Seite gelöscht oder fällt er durch einen neuen Tag aus dem Filter,
   erscheint die vorherige Seite statt „Noch keine Empfänger“. Auch ein alter Link auf eine Seite, die es nicht mehr
   gibt, führt zur letzten vorhandenen.
+- Bricht die Verbindung ab, nachdem die Mail schon übergeben war, wird sie nicht mehr von selbst noch einmal geschickt
+  (bisher bis zu dreimal). Die Person gilt als „unklar“.
+- Lehnt der eigene Versandserver ab, steht im Bericht nicht mehr, der Mailserver des Empfängers habe abgelehnt.
 - Für denselben Stand einer Person steht überall dasselbe Wort: „unbestätigt“ und „dauerhaft ausgeschlossen“ auch in
   der Import-Vorschau, am Tag in der Empfängerliste, beim Versand unter „nicht dabei“ und in den Antworten des
   Assistenten (vorher unter anderem „wartend“, „wartet“, „noch nicht bestätigt“, „nicht mehr erreichbar“). Auch die Hinweise zu einer Person und der Dialog
