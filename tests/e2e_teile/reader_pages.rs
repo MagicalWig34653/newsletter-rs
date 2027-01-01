@@ -539,7 +539,7 @@ async fn every_line_of_a_page_is_changed_and_untouched_pages_stay() {
         html.find("tel:0301234567").expect("own contact line"),
     );
     assert!(legal < contact, "{html}");
-    assert!(html.contains("<p class=\"page-small\">"), "{html}");
+    assert!(html.contains("<address class=\"page-small\">"), "{html}");
     assert!(
         !html.contains("style="),
         "no inline styles on a page: {html}"

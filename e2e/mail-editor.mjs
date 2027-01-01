@@ -916,7 +916,8 @@ await p.getByTestId('footer-offer').waitFor({ state: 'detached' });
 await saved();
 await image('footer-html-written', editor);
 const written = await footerMail('Eigenes HTML mit Fuß');
-assert.equal(written.HTML.match(/\/test-mail|unsubscribe\?token/g)?.length >= 1, true, written.HTML);
+// The footer stands in the mail once; the personal link exists only in the real newsletter.
+assert.equal(written.HTML.match(/Vom Newsletter abmelden/g)?.length, 1, written.HTML);
 assert.doesNotMatch(written.HTML, /\{\{/);
 await mailImage(written, 'footer-html-mail');
 
