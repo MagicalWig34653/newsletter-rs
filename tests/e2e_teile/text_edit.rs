@@ -593,6 +593,11 @@ async fn text_edit_shows_reader_mails_with_their_logo_and_footer() {
         "{doc}"
     );
     assert!(doc.contains("data-edit-text=\"0\""), "{doc}");
+    // Footer and button come as the reader page draws them, not as a mail does (card E52C9CD7).
+    assert!(doc.contains("class=\"reader-button\""), "{doc}");
+    let footer = detail["frame"]["footer"].as_str().unwrap();
+    assert!(footer.starts_with("<address "), "{footer}");
+    assert!(footer.contains("<nav "), "{footer}");
 
     // Another newsletter's mail is not shown.
     let (status, _) = app
