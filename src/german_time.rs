@@ -45,9 +45,30 @@ pub fn parse_send_time(text: &str) -> Option<DateTime<Utc>> {
         .map(|t| t.with_timezone(&Utc))
 }
 
+/// What to tell a person whose time the change to summer time skips; none for every other text.
+pub fn skipped_send_time(_text: &str) -> Option<String> {
+    None
+}
+
 /// Midnight of a calendar day in Germany, as stored (UTC).
 pub fn midnight_utc(day: NaiveDate) -> Option<NaiveDateTime> {
     ZONE.from_local_datetime(&day.and_time(NaiveTime::MIN))
         .earliest()
         .map(|t| t.naive_utc())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_time_skipped_by_summer_time_is_explained() {
+        assert_eq!(
+            skipped_send_time("2027-03-28T02:30").as_deref(),
+            Some("Diese Uhrzeit gibt es nicht: Am 28.03.2027 springt die Uhr von 2 auf 3 Uhr. Bitte eine andere Uhrzeit wählen.")
+        );
+        for other in ["2027-03-28T01:59", "2027-03-28T03:00", "2027-10-31T02:30", "2027-03-28", ""] {
+            assert_eq!(skipped_send_time(other), None, "{other}");
+        }
+    }
 }
