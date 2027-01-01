@@ -210,6 +210,13 @@ recognised reports appear in the report of the send under “Nicht zustellbar”
 sender address on a foreign domain, the reports only end up in this mailbox once the program's DKIM key is
 published at the domain (`docs/konzept/send-as-domain.md`).
 
+**Sending again after an outage.** The report of a finished send groups the failed addresses: certainly not delivered
+(refused for now, or the server could not be reached), unclear (the connection broke or the answer was unintelligible,
+so the mail may have arrived) and address does not work (refused for good, or returned). „An die N nicht Erreichten
+senden“ sends the same mail to the first group, and to the unclear ones only with the tick. It needs the right to
+release, no new test mail, and nothing is queued while the mail server still does not answer. Who has unsubscribed
+since is skipped. A broken connection after the hand-over is never retried by itself.
+
 ## Reader IP behind proxies
 
 Rate limiting and proof of consent need the reader's IP address. If the program is behind your own
@@ -443,6 +450,7 @@ Tools:
 | `test_mail_senden` | Test mail to a test address (without one to the first one entered, so the assistant does not have to ask); names the number of recipients on approval. The assistant does **not** get the approval code, it is only in the test mail |
 | `freigeben` | Send to all subscribed; only with the approval code that the person reads out from the test mail |
 | `anhalten` / `fortsetzen` | Pause and resume sending; mails already sent stay sent |
+| `send_unreached` | Send a finished newsletter again to those an outage kept it from; without `confirm` it only says whom, unclear ones only with `include_unclear`, dead addresses never |
 | `bericht` | State, sent, waiting, skipped, unreachable addresses with reason; for a draft the number of recipients on approval |
 | `check_draft` | Spam assessment of the saved draft (own rules on links, subject, images, sender); `test_mail_senden` includes the hints. The same appears on the draft under “Test und Freigabe”. Only a warning, nothing goes to third-party services |
 | `overview` | the numbers of the overview (subscribed, unconfirmed, unsubscribed, undeliverable) and the series of the three charts for `30d`, `12m` or `all`; the series of the sends only with the right to read sends |

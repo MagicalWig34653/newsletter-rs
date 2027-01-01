@@ -41,6 +41,8 @@ pub enum SendError {
     /// The server stopped answering: whether it took the mail is unknown, so it is not sent again, and nothing
     /// else should be handed to this server for a while.
     NoAnswer(String),
+    /// The server answered unintelligibly: whether it took the mail is unknown, so it is not sent again.
+    Unclear(String),
 }
 
 impl std::fmt::Display for SendError {
@@ -49,7 +51,8 @@ impl std::fmt::Display for SendError {
             SendError::Temporary(e)
             | SendError::Permanent(e)
             | SendError::Wartet(e)
-            | SendError::NoAnswer(e) => f.write_str(e),
+            | SendError::NoAnswer(e)
+            | SendError::Unclear(e) => f.write_str(e),
         }
     }
 }
@@ -60,6 +63,11 @@ impl std::error::Error for SendError {}
 #[async_trait::async_trait]
 pub trait Mailer: Send + Sync {
     async fn send(&self, ms: &Mailserver, mail: Mail) -> Result<(), SendError>;
+
+    /// Whether the mail server can be reached and accepts the sign-in right now; nothing is sent.
+    async fn check(&self, _ms: &Mailserver) -> Result<(), SendError> {
+        Ok(())
+    }
 }
 
 /// Text of the unsubscribe link; with several newsletters it names the one concerned.
@@ -404,6 +412,41 @@ impl SmtpMailer {
         Some(account)
     }
 
+    /// The connection to this mail server: address checked, password present.
+    async fn connect_target(
+        &self,
+        ms: &Mailserver,
+    ) -> Result<lettre::AsyncSmtpTransport<lettre::Tokio1Executor>, SendError> {
+        // Blocked targets and missing passwords make the send wait (no failed attempt), so that it continues by itself
+        // after the approval or once the password is entered.
+        if !ms.benutzer.is_empty() && ms.passwort.is_none() {
+            return Err(SendError::Wartet(format!(
+                "Das Passwort für den Mailserver „{}“ fehlt. Bitte unter „Mailserver“ eintragen.",
+                ms.bezeichnung
+            )));
+        }
+        let ip = match crate::mailserver::ziel_aufloesen(
+            &ms.host,
+            ms.port,
+            self.installation.interne_ziele(),
+            self.aufloeser.as_deref(),
+        )
+        .await
+        {
+            Ok(adressen) => adressen[0],
+            Err(crate::mailserver::ZielFehler::Intern) => {
+                return Err(SendError::Wartet(format!(
+                    "Der Mailserver „{}“ liegt im eigenen oder in einem privaten Netz. Der Betreiber muss ihn unter \
+                     „Server“ freigeben.",
+                    ms.bezeichnung
+                )));
+            }
+            Err(e) => return Err(SendError::Temporary(format!("SMTP: {e}"))),
+        };
+        self.transport(ms, ip)
+            .map_err(|e| SendError::Temporary(format!("SMTP: {e}")))
+    }
+
     fn transport(
         &self,
         ms: &Mailserver,
@@ -462,39 +505,17 @@ impl SmtpMailer {
 impl Mailer for SmtpMailer {
     async fn send(&self, ms: &Mailserver, mail: Mail) -> Result<(), SendError> {
         use lettre::AsyncTransport;
-        let (from, antwort) = absender(ms).map_err(SendError::Permanent)?;
-        let mut msg = build(&from, antwort.as_ref(), &mail).map_err(SendError::Permanent)?;
+        // A mail that cannot be built says something about the address only if the address is the reason.
+        let unbuilt: fn(String) -> SendError = if mail.to.parse::<lettre::Address>().is_ok() {
+            SendError::Temporary
+        } else {
+            SendError::Permanent
+        };
+        let (from, antwort) = absender(ms).map_err(unbuilt)?;
+        let mut msg = build(&from, antwort.as_ref(), &mail).map_err(unbuilt)?;
         // A sender that signs itself: a key that cannot be read stops the mail rather than sending it unsigned.
         crate::senders::sign(&mut msg, ms, &self.schluessel).map_err(SendError::Wartet)?;
-        // Blocked targets and missing passwords make the send wait (no failed attempt), so that it continues by itself
-        // after the approval or once the password is entered.
-        if !ms.benutzer.is_empty() && ms.passwort.is_none() {
-            return Err(SendError::Wartet(format!(
-                "Das Passwort für den Mailserver „{}“ fehlt. Bitte unter „Mailserver“ eintragen.",
-                ms.bezeichnung
-            )));
-        }
-        let ip = match crate::mailserver::ziel_aufloesen(
-            &ms.host,
-            ms.port,
-            self.installation.interne_ziele(),
-            self.aufloeser.as_deref(),
-        )
-        .await
-        {
-            Ok(adressen) => adressen[0],
-            Err(crate::mailserver::ZielFehler::Intern) => {
-                return Err(SendError::Wartet(format!(
-                    "Der Mailserver „{}“ liegt im eigenen oder in einem privaten Netz. Der Betreiber muss ihn unter \
-                     „Server“ freigeben.",
-                    ms.bezeichnung
-                )));
-            }
-            Err(e) => return Err(SendError::Temporary(format!("SMTP: {e}"))),
-        };
-        let transport = self
-            .transport(ms, ip)
-            .map_err(|e| SendError::Temporary(format!("SMTP: {e}")))?;
+        let transport = self.connect_target(ms).await?;
         // Another envelope sender than „From“ (card A4F0A6C5): bounces go to the mail server's mailbox.
         let return_path = self.return_path(ms).await;
         let hand_over = async {
@@ -516,24 +537,43 @@ impl Mailer for SmtpMailer {
                     .into(),
             ));
         };
-        answer.map(|_| ()).map_err(|e| {
-            // A refused login says nothing about the recipient: the send waits for the password.
-            let code = e.status().map(|c| c.to_string());
-            if matches!(code.as_deref(), Some("530" | "534" | "535" | "538")) {
-                return SendError::Wartet(format!(
-                    "Der Mailserver „{}“ hat die Anmeldung abgelehnt. Bitte unter „Mailserver“ Benutzername und \
-                     Passwort prüfen.",
-                    ms.bezeichnung
-                ));
-            }
-            // 5xx and unintelligible answers: permanent (whether the mail went out is unclear, do not repeat); 4xx,
-            // connection and other errors: temporary.
-            if e.is_permanent() || e.is_response() {
-                SendError::Permanent(format!("SMTP: {e}"))
-            } else {
-                SendError::Temporary(format!("SMTP: {e}"))
-            }
-        })
+        answer.map(|_| ()).map_err(|e| send_error(ms, &e))
+    }
+
+    async fn check(&self, ms: &Mailserver) -> Result<(), SendError> {
+        let transport = self.connect_target(ms).await?;
+        match tokio::time::timeout(self.send_timeout, transport.test_connection()).await {
+            Ok(Ok(true)) => Ok(()),
+            Ok(Ok(false)) => Err(SendError::Temporary("SMTP: connection test failed".into())),
+            Ok(Err(e)) => Err(send_error(ms, &e)),
+            Err(_) => Err(SendError::Temporary("SMTP: no answer".into())),
+        }
+    }
+}
+
+/// What a failed hand-over means for the mail: certainly not taken (temporary or permanent), unknown, or waiting.
+fn send_error(ms: &Mailserver, e: &lettre::transport::smtp::Error) -> SendError {
+    // A refused login says nothing about the recipient: the send waits for the password.
+    let code = e.status().map(|c| c.to_string());
+    if matches!(code.as_deref(), Some("530" | "534" | "535" | "538")) {
+        return SendError::Wartet(format!(
+            "Der Mailserver „{}“ hat die Anmeldung abgelehnt. Bitte unter „Mailserver“ Benutzername und \
+             Passwort prüfen.",
+            ms.bezeichnung
+        ));
+    }
+    if e.is_permanent() {
+        SendError::Permanent(format!("SMTP: {e}"))
+    } else if e.is_response() {
+        SendError::Unclear(format!("SMTP: {e}"))
+    } else if e.status().is_none() && e.to_string().starts_with("network error") {
+        // The connection broke while talking: the mail may already have been taken (card 043186DB). lettre offers no
+        // other way to tell this from a connection that never came up.
+        SendError::NoAnswer(format!(
+            "SMTP: Versand unterbrochen, Verbindung abgebrochen; Zustellung unklar, nicht erneut gesendet ({e})"
+        ))
+    } else {
+        SendError::Temporary(format!("SMTP: {e}"))
     }
 }
 

@@ -75,6 +75,11 @@ phone-menu-images: frontend
 undeliverable-images: frontend
 	E2E_ONLY_UNDELIVERABLE=1 UNDELIVERABLE_IMAGES=$(CURDIR)/target/undeliverable-images scripts/e2e.sh
 
+# Send again after an outage of the mail server: report, question, warning, still down, result; 390 px and desktop,
+# light and dark (target/resend-images/), also a browser test.
+resend-images: frontend
+	E2E_ONLY_RESEND=1 RESEND_IMAGES=$(CURDIR)/target/resend-images scripts/e2e.sh
+
 # Statistics "Einfach" and "Einfach und ausführlich": overview, send report, bot protection and the page of a person,
 # all states (390 px and desktop, light and dark) to target/statistics-images/, also a browser test.
 statistics-images: frontend
