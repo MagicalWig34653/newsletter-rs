@@ -2,7 +2,8 @@
 // report.md for reading, and contact sheets for the reviewer (ImageMagick `montage`, when installed).
 // Usage: node e2e/ui-check/report.mjs <output-dir> <part-dir> [<part-dir> …]
 import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { planSheets } from './sheets.mjs';
@@ -67,11 +68,20 @@ if (montage) {
     }
   }
   const sheets = planSheets(pictures);
-  for (const { name, columns, geometry, tiles } of sheets) {
-    const inputs = tiles.flatMap((t) => ['-label', `${t.browser} ${t.width}px`, `${out}/images/${t.browser}/${t.width}/${t.file}`]);
-    const r = spawnSync(montage, [...(montage === 'magick' ? ['montage'] : []), ...inputs, '-tile', `${columns}x`, '-geometry', geometry, '-pointsize', '24', `${out}/sheets/${name}.jpg`]);
-    if (r.status !== 0) report.notChecked.push(`sheet ${name}: ${String(r.stderr).slice(0, 100)}`);
-  }
+  // One sheet per core; each takes a fraction of a second, but there are thousands.
+  const problems = new Map(), queue = [...sheets];
+  await Promise.all(Array.from({ length: availableParallelism() }, async () => {
+    for (let sheet; (sheet = queue.shift());) {
+      const { name, columns, geometry, tiles } = sheet;
+      const inputs = tiles.flatMap((t) => ['-label', `${t.browser} ${t.width}px`, `${out}/images/${t.browser}/${t.width}/${t.file}`]);
+      const args = [...(montage === 'magick' ? ['montage'] : []), ...inputs, '-tile', `${columns}x`, '-geometry', geometry, '-pointsize', '24', `${out}/sheets/${name}.jpg`];
+      await new Promise((done) => execFile(montage, args, { env: { ...process.env, MAGICK_THREAD_LIMIT: '1' } }, (error, _, stderr) => {
+        if (error) problems.set(name, `sheet ${name}: ${(stderr || error.message).slice(0, 100)}`);
+        done();
+      }));
+    }
+  }));
+  for (const { name } of sheets) if (problems.has(name)) report.notChecked.push(problems.get(name));
   report.counts.sheets = sheets.length;
   console.log(`${sheets.length} contact sheets in ${out}/sheets`);
 }

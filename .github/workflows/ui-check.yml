@@ -45,7 +45,8 @@ jobs:
             [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version: $version"; exit 1; }
             echo "image=ghcr.io/magicalwig34653/newsletter-rs:$version" >> "$GITHUB_OUTPUT"
           fi
-          if [[ "$EVENT" == pull_request ]]; then echo 'widths=[390,1440]'; else echo 'widths=[390,768,1024,1440,1920]'; fi >> "$GITHUB_OUTPUT"
+          # Widths in one entry run side by side on one machine: a click-through mostly waits for the page.
+          if [[ "$EVENT" == pull_request ]]; then echo 'widths=["390 1440"]'; else echo 'widths=["390 1920","768 1440","1024"]'; fi >> "$GITHUB_OUTPUT"
 
   build:
     needs: prepare
@@ -83,7 +84,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
-        width: ${{ fromJSON(needs.prepare.outputs.widths) }}
+        widths: ${{ fromJSON(needs.prepare.outputs.widths) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -96,11 +97,11 @@ jobs:
         with:
           name: ui-check-program
           path: .
-      - name: Click through ${{ matrix.browser }} at ${{ matrix.width }}px
-        timeout-minutes: 60
+      - name: Click through ${{ matrix.browser }} at ${{ matrix.widths }}px
+        timeout-minutes: 75
         env:
           BROWSERS: ${{ matrix.browser }}
-          WIDTHS: ${{ matrix.width }}
+          SIDE_BY_SIDE: ${{ matrix.widths }}
           UI_CHECK_IMAGE: ${{ needs.prepare.outputs.image }}
           OUT: ${{ github.workspace }}/ui-check-out
         run: |
@@ -112,7 +113,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ui-check-part-${{ matrix.browser }}-${{ matrix.width }}
+          name: ui-check-part-${{ matrix.browser }}-${{ matrix.widths }}
           path: ui-check-out
           retention-days: 3
 

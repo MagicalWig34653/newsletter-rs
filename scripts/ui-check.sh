@@ -4,6 +4,8 @@
 #   UI_CHECK_BINARY=<path>           test this program instead; build it with --features e2e, otherwise it refuses the
 #                                    local test mail server and lists, sends and mails stay empty
 #   OUT=<dir> BROWSERS=… WIDTHS=… SCHEMES=… ONLY=<page names>
+#   SIDE_BY_SIDE="390 1920"          these widths at the same time instead of WIDTHS, each in a run of its own with its
+#                                    own database, mail server and program; all write to OUT, every line names its width
 # Browsers have to be installed (`npx playwright install chromium firefox webkit`). All of them run headless.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -11,6 +13,21 @@ ROOT=$(pwd)
 source scripts/dienste.sh
 PREFIX=${CONTAINER_PRAEFIX:-newsletter-rs-uicheck}
 OUT=${OUT:-$ROOT/target/ui-check}
+if [[ -n "${SIDE_BY_SIDE:-}" ]]; then
+  playwright_bereit # once for all
+  [[ -n "${UI_CHECK_IMAGE:-}${UI_CHECK_BINARY:-}" ]] || cargo build --features e2e
+  pids=() failed=()
+  read -ra widths <<<"$SIDE_BY_SIDE"
+  for i in "${!widths[@]}"; do
+    SIDE_BY_SIDE="" WIDTHS=${widths[i]} CONTAINER_PRAEFIX=$PREFIX-${widths[i]} SUBNET=$i E2E_PLAYWRIGHT_READY=1 OUT=$OUT \
+      scripts/ui-check.sh 2>&1 | sed -u "s/^/${widths[i]}px | /" &
+    pids+=($!)
+  done
+  # pipefail holds in the background too, so this is the result of the run, not of sed.
+  for i in "${!widths[@]}"; do wait "${pids[i]}" || failed+=("${widths[i]}px"); done
+  [[ ${#failed[@]} -eq 0 ]] || { echo "FAIL ${failed[*]}" >&2; exit 1; }
+  exit 0
+fi
 NET=$PREFIX-net
 APP=$PREFIX-app
 run_tmp
@@ -31,7 +48,7 @@ docker exec "$PREFIX-mariadb" mariadb -uroot -p"$DB_ROOT_PW" -e "CREATE DATABASE
 
 if [[ -n "${UI_CHECK_IMAGE:-}" ]]; then
   # A release image refuses mail servers in private networks. 198.18.0.0/15 is reserved for tests and counts as public.
-  docker network create --subnet "198.18.$((RANDOM % 250)).0/24" "$NET" >/dev/null
+  docker network create --subnet "198.18.${SUBNET:-$((RANDOM % 250))}.0/24" "$NET" >/dev/null
   docker network connect "$NET" "$PREFIX-mariadb"
   docker network connect "$NET" "$PREFIX-mailpit"
   port=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')

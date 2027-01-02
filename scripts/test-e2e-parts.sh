@@ -9,7 +9,7 @@ ROOT=$(pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/repo/scripts" "$WORK/bin"
-cp "$ROOT/scripts/e2e.sh" "$ROOT/scripts/e2e-side-by-side.sh" "$WORK/repo/scripts/"
+cp "$ROOT/scripts/e2e.sh" "$ROOT/scripts/e2e-side-by-side.sh" "$ROOT/scripts/ui-check.sh" "$WORK/repo/scripts/"
 # The confirmation suite copies the PHP page of the SDK into the stand-in website.
 mkdir -p "$WORK/repo/sdk/php/examples"
 : >"$WORK/repo/sdk/php/examples/newsletter.php"
@@ -23,7 +23,8 @@ app_befehl() { echo link; }
 app_stopp() { :; }
 servers_stop() { :; }
 playwright_bereit() { :; }
-mailpit_start() { E2E_MAILPIT_API=$1; }
+mailpit_start() { E2E_MAILPIT_API=$1 E2E_SMTP_ADDR=host:25; }
+mariadb_start() { TEST_DATABASE_URL=mysql://$1; }
 container_weg() { echo "removed $*"; }
 EOF
 for tool in cargo node; do
@@ -32,6 +33,7 @@ for tool in cargo node; do
 case "$tool \$*" in
   "node -e"*) echo 1 ;;
   "cargo build"*) ;;
+  "node "*/ui-check/run.mjs) echo "$tool \$WIDTHS \$MAILPIT_API" >>"\$CALLS"; [[ "\$WIDTHS" != "\${FAILING_WIDTH:-}" ]] ;;
   "node "*claude-mock.mjs*) echo 1 >"\$2" ;;
   "node "*"/\${FAILING_SUITE:-none}") exit 1 ;;
   *) args="\$*"; echo "$tool \${args//$WORK\/repo\//}" >>"\$CALLS" ;;
@@ -78,6 +80,23 @@ for part in $pair; do
   grep -q "^FAIL $part\$" "$WORK/out" || fail "a failure in $suite must name the part $part"
 done
 echo "ok    parts side by side: each failure counts, the extra Mailpit goes away"
+# The click-through (ui-check.yml): every browser sees all five widths, two at a time on one machine, each with its own mail server.
+ui_check() { # WIDTHS [VARIABLE=VALUE]
+  : >"$WORK/calls"
+  env -i PATH="$WORK/bin:/usr/bin:/bin" HOME="$HOME" TMPDIR="$WORK" CALLS="$WORK/calls" UI_CHECK_BINARY=x OUT="$WORK/ui" \
+    SIDE_BY_SIDE="$1" ${2:+"$2"} "$BASH" "$WORK/repo/scripts/ui-check.sh" >"$WORK/out" 2>&1
+}
+widths=$(grep -o "widths=\[[^]]*\]" "$ROOT/.github/workflows/ui-check.yml" | tail -1 | grep -o '"[^"]*"' | tr -d '"')
+[[ "$(tr ' ' '\n' <<<"$widths" | sort -n | xargs)" == "390 768 1024 1440 1920" ]] || fail "ui-check.yml leaves out a width: $widths"
+while read -r pair; do
+  ui_check "$pair" || { cat "$WORK/out" >&2; fail "click-through at $pair"; }
+  diff <(for w in $pair; do echo "node $w newsletter-rs-uicheck-$w-mailpit"; done | sort) <(sort "$WORK/calls") || fail "click-through at $pair"
+  for w in $pair; do
+    if ui_check "$pair" "FAILING_WIDTH=$w"; then fail "the click-through fails at $w, but '$pair' is green"; fi
+    [[ $(grep -c . "$WORK/calls") == $(wc -w <<<"$pair") ]] || fail "a failure at $w must not stop the other width"
+  done
+done <<<"$widths"
+echo "ok    click-through side by side: every width runs, each failure counts"
 # A small run sets one switch of one area (scripts/test_level.py): its own browser suites run, no other one.
 switches=$(PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$ROOT/scripts" python3 -c '
 import test_level

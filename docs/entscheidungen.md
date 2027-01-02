@@ -5372,3 +5372,7 @@ influenced; no exception was decided.
   `ui-fixes` moves to `browser-admin`, so that each of the four parts takes about a quarter of an hour.
   **Reason:** the suites mostly wait for the browser; one after the other they took an hour of machine time per full run.
   Every part keeps its own databases, ports and Mailpit, because some suites read the newest mail. No retries.
+- **The click-through shows two widths side by side on one machine** (`SIDE_BY_SIDE` in `scripts/ui-check.sh`), and its
+  contact sheets are made on all cores. **Reason:** 15 machines took about 540 minutes per full run, mostly waiting for
+  pages to settle. Pages, widths, browsers, clicks and rules stay the same; the gate still names a missing combination.
+  **Open:** compare findings and pictures with a run of the old form, above all `stutter`, which a busy machine can cause.
