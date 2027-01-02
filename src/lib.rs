@@ -59,6 +59,7 @@ pub mod permissions;
 pub mod proxy;
 pub mod reader_symbol;
 pub mod removal;
+pub mod retention;
 pub mod saved_views;
 pub mod senders;
 pub mod signature_check;

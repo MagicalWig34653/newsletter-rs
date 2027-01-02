@@ -3,6 +3,7 @@
   // its own right, at once. The dialog says first what happens and how many are affected.
   import { Mail } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
+  import { Checkbox } from '$lib/components/ui/checkbox';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, zahl } from './api.svelte';
   import Ladefehler from './Ladefehler.svelte';
@@ -13,15 +14,12 @@
   let {
     open = $bindable(false),
     contacts,
-    filter = undefined,
     count,
     email = undefined,
     done,
   }: {
     open?: boolean;
     contacts: number[];
-    /** All hits of this filter instead of single addresses. */
-    filter?: Record<string, unknown>;
     count: number;
     email?: string;
     done: (o: Outcome, confirmation: Confirmation) => void;
@@ -31,14 +29,17 @@
   let preview = $state<Outcome | null>(null);
   let error = $state<string | null>(null);
   let running = $state(false);
+  // Coming back needs the person's own request; the log keeps who confirmed that.
+  let requested = $state(false);
 
   const withoutAllowed = $derived(app.darf('contacts.resubscribe_unconfirmed'));
-  const body = $derived({ confirmation, contacts, ...(filter ? { filter } : {}) });
+  const body = $derived({ confirmation, contacts });
   const addresses = (n: number) => `${zahl(n)} ${n === 1 ? 'Adresse' : 'Adressen'}`;
 
   $effect(() => {
     if (!open) return;
     confirmation = 'email';
+    requested = false;
     error = null;
     preview = null;
   });
@@ -63,11 +64,11 @@
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
-    if (!preview?.eligible) return;
+    if (!preview?.eligible || !requested) return;
     running = true;
     error = null;
     // The number of mails is in the dialog, the button is the confirmation.
-    const r = await anfrage<Outcome>('POST', 'resubscribe', body, false, confirmation === 'email');
+    const r = await anfrage<Outcome>('POST', 'resubscribe', { ...body, requested }, false, confirmation === 'email');
     running = false;
     if (r.abgebrochen) return;
     if (r.status !== 200) {
@@ -92,7 +93,7 @@
         <label class="flex cursor-pointer items-start gap-3 rounded-lg border px-3.5 py-3 has-checked:border-foreground has-checked:ring-1 has-checked:ring-foreground">
           <input type="radio" name="resubscribe-confirmation" value="email" bind:group={confirmation} class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" />
           <span class="min-w-0">
-            <span class="block text-sm font-medium">Mit Bestätigungs-Mail (empfohlen)</span>
+            <span class="block text-sm font-medium">Mit Bestätigungs-Mail</span>
             <span class="block text-sm text-muted-foreground">Jede Person bekommt eine Mail und ist erst wieder angemeldet, wenn sie auf den Link klickt. Bis dahin bekommt sie keinen Newsletter.</span>
           </span>
         </label>
@@ -101,7 +102,7 @@
             <input type="radio" name="resubscribe-confirmation" value="none" bind:group={confirmation} class="mt-0.5 size-4 shrink-0 accent-[var(--color-brand)]" />
             <span class="min-w-0">
               <span class="block text-sm font-medium">Ohne Bestätigung</span>
-              <span class="block text-sm text-muted-foreground">Gilt sofort, keine Mail. Nur wählen, wenn die Person ausdrücklich zugestimmt hat, wieder Newsletter zu bekommen.</span>
+              <span class="block text-sm text-muted-foreground">Gilt sofort, keine Mail. Nur wählen, wenn die Person ausdrücklich wieder Newsletter bekommen will.</span>
             </span>
           </label>
         {/if}
@@ -123,7 +124,7 @@
           </div>
         {:else}
           <Meldung art="warnung">
-            <strong>Es wird protokolliert:</strong> „Ohne Bestätigung wieder angemeldet von {app.sitzung?.benutzer.name || app.sitzung?.benutzer.email}“, mit Datum und Adresse.
+            <strong>Es wird protokolliert:</strong> „Ohne Bestätigung wieder angemeldet von {app.sitzung?.benutzer.name || app.sitzung?.benutzer.email}“, mit Datum.
             {addresses(preview.eligible)} {preview.eligible === 1 ? 'bekommt' : 'bekommen'} sofort wieder den Newsletter. Bitte nur, wenn die Zustimmung vorliegt. Eine frühere Bestätigung bleibt gespeichert, das Abmeldedatum steht danach nur im Protokoll.
           </Meldung>
         {/if}
@@ -132,9 +133,19 @@
         {/if}
       </div>
 
+      {#if preview?.eligible}
+        <label class="flex cursor-pointer items-start gap-2 rounded-xl border p-3 text-sm">
+          <Checkbox bind:checked={requested} class="mt-0.5" />
+          <span>
+            <span class="block font-medium">{count === 1 ? 'Diese Person hat mich gebeten, sie wieder anzumelden.' : 'Diese Personen haben mich gebeten, sie wieder anzumelden.'}</span>
+            <span class="mt-1 block text-muted-foreground">Ohne diese Bitte kann schon die Mail unerlaubte Werbung sein. Ihr Häkchen steht mit Name und Datum im Protokoll.</span>
+          </span>
+        </label>
+      {/if}
+
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (open = false)}>Abbrechen</Button>
-        <Button type="submit" disabled={running || !preview?.eligible}>
+        <Button type="submit" disabled={running || !preview?.eligible || !requested}>
           {confirmation === 'none' ? 'Ohne Mail wieder anmelden' : preview?.eligible === 1 ? '1 Mail senden' : preview?.eligible ? `${zahl(preview.eligible)} Mails senden` : 'Mails senden'}
         </Button>
       </Dialog.Footer>

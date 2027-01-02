@@ -1174,10 +1174,11 @@ async fn settings(
     }
     let shown = page_newsletter(&offen, seite);
     let thema = shown.map_or_else(|| m.texts(), |n| n.texte(&m)).topic;
+    let form = signup_form(&a, &m, shown.copied()).await;
     let mut v = json!({
         "absender": a.absender_name(m.id).await,
         "akzentfarbe": m.color(),
-        "signup": signup_form(&a, &m, shown.copied()).await,
+        "signup": form,
         "thema": thema,
         "datenschutz_url": m.datenschutz_url,
         "impressum_url": m.impressum_url,
@@ -1239,6 +1240,9 @@ async fn settings(
     // list means „zurzeit keine Anmeldung“.
     if liste.len() > 1 || offen.is_empty() {
         v["newsletter"] = json!(seite.map(|n| &n.kennung));
+        if offen.len() > 1 {
+            v["several"] = json!(SeveralText::of(&a.absender_name(m.id).await, &form));
+        }
         v["liste"] = offen
             .iter()
             .map(|n| json!({"kennung": n.kennung, "name": n.name, "beschreibung": n.beschreibung.as_deref().unwrap_or_default()}))
@@ -1274,12 +1278,60 @@ async fn signup_form(
     crate::signup_mails::signup_page(&a.o.store.fuer(customer.id), &input).await
 }
 
-/// The sentence next to the box of a single newsletter's form, to be recorded with the consent. With several
-/// public newsletters the page asks by its fixed list instead (`None`). A page loaded before the sentence
-/// changed is refused: the record must say what the person saw.
+/// What the signup page says around the list of several newsletters; part of the proof of consent.
+#[derive(serde::Serialize)]
+struct SeveralText {
+    legend: String,
+    note: String,
+}
+
+impl SeveralText {
+    /// The page's own words, otherwise the usual ones.
+    fn of(sender: &str, form: &crate::signup_mails::SignupForm) -> Self {
+        let own = |words: &str, usual: String| match words.trim() {
+            "" => usual,
+            w => w.to_string(),
+        };
+        let from = match sender.trim() {
+            "" => String::new(),
+            s => format!("von {s} "),
+        };
+        SeveralText {
+            legend: own(
+                &form.choice_title,
+                format!("Das möchte ich {from}per E-Mail erhalten:"),
+            ),
+            note: own(&form.choice_hint, "Für jeden gewählten Newsletter bekommen Sie eine eigene Bestätigungs-Mail. Erst mit dem Klick auf den \
+                   Link darin sind Sie angemeldet. Von jedem Newsletter können Sie sich jederzeit über den Link in jeder \
+                   E-Mail abmelden.".into()),
+        }
+    }
+
+    /// Question, every chosen newsletter as the page describes it, and the note; `App.svelte` puts it together the
+    /// same way.
+    fn wording(&self, chosen: &[Newsletter]) -> String {
+        let mut lines = vec![self.legend.clone()];
+        lines.extend(
+            chosen
+                .iter()
+                .map(|n| match n.beschreibung.as_deref().unwrap_or_default() {
+                    "" => n.name.clone(),
+                    d => format!("{}: {d}", n.name),
+                }),
+        );
+        lines.push(self.note.clone());
+        lines.join("\n")
+    }
+}
+
+/// What the person agreed to on the signup page, to be recorded with the consent: the sentence next to the box, or
+/// with several public newsletters the question with the chosen ones. A page loaded before the text changed is
+/// refused: the record must say what the person saw. `None`: a caller that names no newsletter although there are
+/// several has not shown the page.
 async fn page_wording(
     a: &App,
     customer: &Customer,
+    chosen: Option<&[Newsletter]>,
     seen: Option<&str>,
 ) -> Result<Option<String>, Response> {
     let list =
@@ -1289,11 +1341,32 @@ async fn page_wording(
             .await
             .map_err(|e| failure("Read newsletters", e))?;
     let public: Vec<&Newsletter> = list.iter().filter(|n| n.oeffentlich == 1).collect();
-    if public.len() > 1 {
-        return Ok(None);
-    }
-    let shown = page_newsletter(&public, None).copied();
-    let current = signup_form(a, customer, shown).await.consent_wording();
+    let current = if public.len() > 1 {
+        let Some(chosen) = chosen else {
+            return Ok(None);
+        };
+        // Every newsletter has a signup page with words of its own; the text sent back tells which one was open.
+        let sender = a.absender_name(customer.id).await;
+        let first = page_newsletter(&public, None).copied();
+        let mut usual = None;
+        for n in first.into_iter().chain(
+            public
+                .iter()
+                .copied()
+                .filter(|n| first.is_none_or(|f| f.id != n.id)),
+        ) {
+            let form = signup_form(a, customer, Some(n)).await;
+            let wording = SeveralText::of(&sender, &form).wording(chosen);
+            if seen.is_none_or(|s| s == wording) {
+                return Ok(Some(wording));
+            }
+            usual.get_or_insert(wording);
+        }
+        usual.unwrap_or_default()
+    } else {
+        let shown = page_newsletter(&public, None).copied();
+        signup_form(a, customer, shown).await.consent_wording()
+    };
     if seen.is_some_and(|s| s != current) {
         return Err(api(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -1301,7 +1374,7 @@ async fn page_wording(
                    "feld": "einwilligung"}),
         ));
     }
-    Ok(consent_sentence(&current))
+    Ok(Some(current))
 }
 
 #[derive(Deserialize, Default)]
@@ -1524,7 +1597,8 @@ async fn signup(
         Ok(source) => source,
         Err(r) => return r,
     };
-    let wording = match page_wording(&a, &kunde, b.consent_wording.as_deref()).await {
+    let chosen = b.newsletters.is_some().then_some(wahl.as_slice());
+    let wording = match page_wording(&a, &kunde, chosen, b.consent_wording.as_deref()).await {
         Ok(w) => w,
         Err(r) => return r,
     };
@@ -2426,6 +2500,14 @@ async fn website_signup(
         Ok(v) => v,
         Err(r) => return r,
     };
+    // Never cut: the record must say what the person saw.
+    if b.consent_text.trim().chars().count() > 1000 {
+        return api(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"fehler": ANMELDUNG_GESTOERT, "feld": "einwilligung_text"}),
+        );
+    }
+    let wording = consent_sentence(&b.consent_text);
     let liste = match a.o.store.fuer(kunde.id).newsletter_liste().await {
         Ok(l) => l,
         Err(e) => return failure("Read newsletter", e),
@@ -2467,7 +2549,15 @@ async fn website_signup(
         ip,
         now,
     };
-    store_signup(&a, &kunde, vec![newsletter], input, immediate, None).await
+    store_signup(
+        &a,
+        &kunde,
+        vec![newsletter],
+        input,
+        immediate,
+        wording.as_deref(),
+    )
+    .await
 }
 
 /// Entry for a tag passed on by the website's server (concept Interessentenliste §3). After confirmation it sets the
@@ -3144,7 +3234,13 @@ async fn vormerkung_bestaetigen(
 
 async fn austragen_pruefen(State(a): St, Query(q): Query<TokenParam>) -> Response {
     match a.o.store.austragen_pruefen(&q.token).await {
-        Ok(tag) => api(StatusCode::OK, json!({"ok": true, "tag": tag})),
+        Ok(tag) => match a.o.store.tag_link_subscribed(&q.token).await {
+            Ok(subscribed) => api(
+                StatusCode::OK,
+                json!({"ok": true, "tag": tag, "subscribed": subscribed}),
+            ),
+            Err(e) => failure("Read subscription", e),
+        },
         Err(e) => invalid_link("austragen", e),
     }
 }
@@ -3804,7 +3900,8 @@ fn plain_page(status: StatusCode, title: &str, text: &str, more: &str) -> Respon
     r
 }
 
-/// One-click removal (RFC 8058) for mails to a tag.
+/// One-click unsubscribe (RFC 8058) at the address of the tag: the button of a mail program ends all mails, so the
+/// newsletter ends, too. Mails to tags carried this address until their footer got two links.
 async fn one_click_preregistration(
     State(a): St,
     uri: axum::http::Uri,
@@ -3812,12 +3909,23 @@ async fn one_click_preregistration(
     Query(q): Query<TokenParam>,
 ) -> Response {
     let signup = signup_path(&a, &uri, host.as_ref(), "/preregistration/unsubscribe").await;
-    match a.o.store.austragen(&q.token, (a.o.clock)()).await {
-        Ok(()) => one_click_page(
+    let now = (a.o.clock)();
+    let done = match a.o.store.abmelden(&q.token, now, false).await {
+        Ok(r) if r.weitere.is_empty() => Ok(NOTHING_MORE.to_string()),
+        Ok(r) => Ok(unsubscribed_text(&a, r.newsletter).await),
+        // An entry that never became a person: only the entry itself.
+        Err(StoreError::NotFound) => {
+            let left = a.o.store.austragen(&q.token, now).await;
+            left.map(|()| NOTHING_MORE.to_string())
+        }
+        Err(e) => Err(e),
+    };
+    match done {
+        Ok(text) => one_click_page(
             signup.as_deref(),
             StatusCode::OK,
-            "Sie sind ausgetragen",
-            "Diese Mails bekommen Sie nicht mehr. Ein Newsletter-Abo bleibt bestehen.",
+            "Sie sind abgemeldet",
+            &text,
         ),
         Err(e) => {
             tracing::warn!("one-click removal: {e}");
@@ -3835,6 +3943,24 @@ async fn one_click_preregistration(
     }
 }
 
+/// Follows the heading „Sie sind abgemeldet“.
+const NOTHING_MORE: &str = "Sie bekommen keine weiteren Mails von uns.";
+
+/// What ended, with several newsletters by name.
+async fn unsubscribed_text(a: &App, newsletter: Option<u64>) -> String {
+    match benannt(a, newsletter).await {
+        Ok(Some(n)) => format!(
+            "Von „{}“ bekommen Sie keine E-Mails mehr.",
+            crate::util::html_escape(&n.name)
+        ),
+        Ok(None) => "Sie erhalten ab jetzt keinen Newsletter mehr von uns.".into(),
+        Err(e) => {
+            tracing::error!("One-click unsubscribe: read newsletter: {e}");
+            "Sie sind abgemeldet.".into()
+        }
+    }
+}
+
 /// One-click unsubscribe (RFC 8058): POST on the link from `List-Unsubscribe`, token in the URL. Answers with a small
 /// page without script, in case a human sees it.
 async fn one_click(
@@ -3847,17 +3973,7 @@ async fn one_click(
     let page = |status, title, text| one_click_page(signup.as_deref(), status, title, text);
     match a.o.store.abmelden(&q.token, (a.o.clock)(), false).await {
         Ok(r) => {
-            let text = match benannt(&a, r.newsletter).await {
-                Ok(Some(n)) => format!(
-                    "Von „{}“ bekommen Sie keine E-Mails mehr.",
-                    crate::util::html_escape(&n.name)
-                ),
-                Ok(None) => "Sie erhalten ab jetzt keinen Newsletter mehr von uns.".into(),
-                Err(e) => {
-                    tracing::error!("One-click unsubscribe: read newsletter: {e}");
-                    "Sie sind abgemeldet.".into()
-                }
-            };
+            let text = unsubscribed_text(&a, r.newsletter).await;
             page(StatusCode::OK, "Sie sind abgemeldet", &text)
         }
         Err(e @ (StoreError::NotFound | StoreError::Expired)) => {

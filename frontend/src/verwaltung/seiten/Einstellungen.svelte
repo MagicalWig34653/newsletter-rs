@@ -13,6 +13,7 @@
   import AssignNewsletter from '../settings/AssignNewsletter.svelte';
   import Branding from '../settings/Branding.svelte';
   import Contact from '../settings/Contact.svelte';
+  import DeletionPeriods from '../settings/DeletionPeriods.svelte';
   import { CATEGORIES, EXAMPLE, FORMER_ANCHORS, SETTINGS, type Data } from '../settings/model';
   import Sending from '../settings/Sending.svelte';
   import Signup from '../settings/Signup.svelte';
@@ -21,7 +22,7 @@
   let failure = $state<string | null>(null);
   let query = $state('');
 
-  const categories = $derived(CATEGORIES.filter((c) => !c.admin || app.darf('superadmin')));
+  const categories = $derived(CATEGORIES.filter((c) => (!c.admin || app.darf('superadmin')) && (!c.right || app.darf(c.right))));
   const chosen = $derived(teilpfad().split('/')[2]);
   const current = $derived(categories.find((c) => c.id === chosen) ?? categories[0]);
   /** `/settings` itself: on a phone the list of categories. */
@@ -119,6 +120,8 @@
   <div class="min-w-0 {overview ? 'hidden md:block' : ''}">
     {#if current.id === 'admin-appearance'}
       <AdminAppearance />
+    {:else if current.id === 'deletion'}
+      <DeletionPeriods />
     {:else if failure}
       <Ladefehler text={failure} erneut={load} />
     {:else if !d}

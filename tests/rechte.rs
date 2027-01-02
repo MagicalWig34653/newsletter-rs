@@ -2485,6 +2485,16 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("kontakte.loeschen"),
     ),
     (
+        "deletion_periods",
+        "assistent.lesen",
+        Some("kontakte.loeschen"),
+    ),
+    (
+        "deletion_periods_save",
+        "assistent.versenden",
+        Some("kontakte.loeschen"),
+    ),
+    (
         "contact_resubscribe",
         "assistent.versenden",
         Some("kontakte.aendern"),

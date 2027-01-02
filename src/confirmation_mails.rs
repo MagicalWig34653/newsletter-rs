@@ -99,14 +99,16 @@ pub(crate) async fn send(
     let mark = crate::util::hex(&rand::random::<[u8; 16]>());
     // Noted before the hand-over: the bounce may be read before the mail server has answered.
     let noted = sqlx::query(
-        "INSERT INTO confirmation_mails (mark, contact_id, mail_server_id, email_norm, sent_at) \
-         VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO confirmation_mails (mark, contact_id, mail_server_id, email_norm, sent_at, subject, mail_text) \
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&mark)
     .bind(contact)
     .bind(ms.id)
     .bind(norm_key(&mail.to))
     .bind(millis(now))
+    .bind(mail.subject.chars().take(500).collect::<String>())
+    .bind(without_secrets(&mail.body))
     .execute(store.pool())
     .await;
     match noted {
@@ -210,9 +212,56 @@ pub(crate) async fn failure(
     }))
 }
 
+/// A confirmation mail as it went out; the secret of its links is left out.
+#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
+pub struct SentMail {
+    pub at: NaiveDateTime,
+    pub subject: String,
+    pub text: String,
+}
+
+/// The confirmation mails to this person, latest first. Mails from before their text was kept are left out.
+pub async fn sent(store: &Store, contact: u64) -> Result<Vec<SentMail>, sqlx::Error> {
+    // nl-frei: the caller has passed `kontakt_gate` or the right `kontakte.lesen`
+    sqlx::query_as(
+        "SELECT sent_at AS at, subject, mail_text AS text FROM confirmation_mails \
+         WHERE contact_id = ? AND subject IS NOT NULL AND mail_text IS NOT NULL ORDER BY sent_at DESC LIMIT 10",
+    )
+    .bind(contact)
+    .fetch_all(store.pool())
+    .await
+}
+
+/// The text without the tokens of its links: whoever reads the proof must not be able to confirm with it.
+fn without_secrets(text: &str) -> String {
+    const TOKEN: &str = "token=";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find(TOKEN) {
+        let (before, after) = rest.split_at(i + TOKEN.len());
+        out.push_str(before);
+        out.push('…');
+        rest = after.trim_start_matches(|c: char| {
+            c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '%')
+        });
+    }
+    out.push_str(rest);
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{DOMAIN_MISSING, MAILBOX_MISSING, REFUSED, reason, refusal};
+    use super::{DOMAIN_MISSING, MAILBOX_MISSING, REFUSED, reason, refusal, without_secrets};
+
+    #[test]
+    fn the_kept_text_has_no_secret() {
+        assert_eq!(
+            without_secrets(
+                "Ja:\nhttps://x.example.test/confirm?token=aB-_9.7\n\nNein: https://x.example.test/u?token=q&a=1"
+            ),
+            "Ja:\nhttps://x.example.test/confirm?token=…\n\nNein: https://x.example.test/u?token=…&a=1"
+        );
+    }
 
     #[test]
     fn final_failures_are_named_in_plain_words() {

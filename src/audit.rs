@@ -89,6 +89,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ("kontakt.export", Area::Recipients, "Empfänger exportiert"),
     ("contact.delete", Area::Recipients, "Empfänger gelöscht"),
     (
+        "contact.delete_due",
+        Area::Recipients,
+        "Empfänger nach Frist gelöscht",
+    ),
+    (
         "contact.unblock",
         Area::Recipients,
         "Sperre einer gelöschten Adresse aufgehoben",
@@ -401,6 +406,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Gruppe umbenannt oder beschrieben",
     ),
     ("newsletter.aendern", Area::Settings, "Newsletter geändert"),
+    (
+        "deletion_periods.set",
+        Area::Settings,
+        "Löschfristen geändert",
+    ),
     ("newsletter.delete", Area::Settings, "Newsletter gelöscht"),
     (
         "signup_mail.save",

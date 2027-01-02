@@ -475,7 +475,7 @@
     <SelectionBar count={selectedCount} onclear={clearSelection}>
       {#snippet note()}
         {#if everyHit}
-          <p class="m-0 text-sm text-muted-foreground">Alle {zahl(d!.gesamt)} Treffer dieses Filters</p>
+          <p class="m-0 text-sm text-muted-foreground">Alle {zahl(d!.gesamt)} Treffer dieses Filters{mayTag ? '. Wieder anmelden geht nur mit einzeln angekreuzten Personen.' : ''}</p>
         {:else if d!.gesamt > selected.length}
           <Button variant="link" class="h-auto p-0 whitespace-normal" onclick={() => (everyHit = true)}>Alle {zahl(d!.gesamt)} Treffer dieses Filters auswählen</Button>
         {/if}
@@ -485,7 +485,7 @@
           <Assign type="recipient" ids={selected} what={`${selected.length} Empfänger`} ondone={() => { clearSelection(); void laden(); }} />
         {/if}
         {#if mayTag}<Button onclick={() => (assigning = true)}>Tag setzen</Button>{/if}
-        {#if mayTag}<Button variant="outline" onclick={() => (resubscribing = true)}>Wieder anmelden</Button>{/if}
+        {#if mayTag && !everyHit}<Button variant="outline" onclick={() => (resubscribing = true)}>Wieder anmelden</Button>{/if}
         {#if mayDelete}
           <DeleteContacts ids={everyHit ? [] : selected} filter={everyHit ? filterBody : undefined} count={selectedCount} emails={everyHit ? [] : (d?.empfaenger.filter((e) => selected.includes(e.id)).map((e) => e.email) ?? [])} ondone={deleted} />
         {/if}
@@ -497,7 +497,7 @@
 </div>
 
 {#if mayTag}
-  <ResubscribeDialog bind:open={resubscribing} contacts={everyHit ? [] : selected} filter={everyHit ? filterBody : undefined} count={selectedCount} email={!everyHit && selected.length === 1 ? d?.empfaenger.find((e) => e.id === selected[0])?.email : undefined} done={resubscribeDone} />
+  <ResubscribeDialog bind:open={resubscribing} contacts={selected} count={selected.length} email={selected.length === 1 ? d?.empfaenger.find((e) => e.id === selected[0])?.email : undefined} done={resubscribeDone} />
   <TagAssignDialog bind:open={assigning} contacts={everyHit ? [] : selected} filter={everyHit ? filterBody : undefined} count={selectedCount} email={!everyHit && selected.length === 1 ? d?.empfaenger.find((e) => e.id === selected[0])?.email : undefined} done={assigned} />
 {/if}
 

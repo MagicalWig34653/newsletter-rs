@@ -13,6 +13,7 @@ struct Words {
     email_label: Option<&'static str>,
     button: Option<&'static str>,
     alternative: Option<&'static str>,
+    second_button: Option<&'static str>,
 }
 
 fn controls(w: Words) -> Block {
@@ -22,6 +23,7 @@ fn controls(w: Words) -> Block {
         email_label: w.email_label.map(String::from),
         button: w.button.map(String::from),
         alternative: w.alternative.map(String::from),
+        second_button: w.second_button.map(String::from),
     }
 }
 
@@ -203,19 +205,18 @@ pub(super) fn default_template(kind: Kind, several: bool, has_topic: bool) -> Te
         .with_waiting("Einen Moment, Ihr Eintrag wird bestätigt …"),
         Kind::PageTagConfirmed => page("Ihr Eintrag ist bestätigt.", vec![close()]),
         Kind::PageTagLeave => page(
-            "Austragen",
+            "Nur diese Mails beenden",
             vec![
-                text_block("{{tag}}"),
-                text_block(
-                    "Nach dem Austragen bekommen Sie dazu keine Mails mehr. Ein Newsletter-Abo bleibt bestehen.",
-                ),
+                text_block("Zu „{{tag}}“ bekommen Sie dann keine Mails mehr."),
                 controls(Words {
-                    button: Some("Austragen"),
+                    prompt: Some("Ihr Newsletter-Abo bleibt bestehen.".into()),
+                    button: Some("Nur diese Mails beenden"),
+                    second_button: Some("Auch vom Newsletter abmelden"),
                     ..Words::default()
                 }),
             ],
         ),
-        Kind::PageTagLeft => page("Sie sind ausgetragen.", vec![close()]),
+        Kind::PageTagLeft => page("Diese Mails sind beendet", vec![close()]),
         Kind::PageTagInvalid => page(
             "Dieser Link ist nicht mehr gültig.",
             vec![controls(Words {

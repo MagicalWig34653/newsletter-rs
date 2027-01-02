@@ -170,6 +170,26 @@ impl Env {
         .await
     }
 
+    /// Signup handed on by the customer's website.
+    async fn website(&self, answer: &str, mut v: Value) -> (StatusCode, String) {
+        v["reader_ip"] = json!("198.51.100.7");
+        v["turnstile"] = json!(answer);
+        let body = v.to_string();
+        let time = self.now().timestamp();
+        let signature = newsletter::website::signature(WEBSITE_KEY, time, body.as_bytes());
+        self.req(
+            "POST",
+            "/api/website/subscribe",
+            &[
+                ("content-type", "application/json".into()),
+                ("x-newsletter-time", time.to_string()),
+                ("x-newsletter-signature", signature),
+            ],
+            body,
+        )
+        .await
+    }
+
     /// Sent mails, once their number no longer changes; afterwards the store is empty.
     async fn mails(&self) -> Vec<Mail> {
         // Mails leave through a background queue; a loaded runner needs more than a few milliseconds.
@@ -976,4 +996,209 @@ async fn website_signups_follow_the_forms_protection() {
         .unwrap();
     let (s, b) = website("wieder@example.test", "gut").await;
     assert_eq!(s, StatusCode::OK, "{b}");
+}
+
+/// What the contact page and the assistant show for this address.
+async fn consent(e: &Env, email: &str) -> Vec<(String, Option<String>, Option<&'static str>)> {
+    let st = e.st.fuer(1);
+    let id = st.contact_by_email(email).await.unwrap().id;
+    st.subscription_records(id, &Scope::All)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|r| {
+            let note = r.consent_note();
+            (r.newsletter, r.consent_wording, note)
+        })
+        .collect()
+}
+
+/// Card 934BA115: with several newsletters the proof holds what the page said, too: the question, every chosen
+/// newsletter with its description and how to leave.
+#[tokio::test]
+async fn several_newsletters_keep_what_the_person_agreed_to() {
+    let e = env().await;
+    let v = e.get_json("/api/settings").await;
+    let (legend, note) = (
+        v["several"]["legend"].as_str().expect("legend"),
+        v["several"]["note"].as_str().expect("note"),
+    );
+    assert!(legend.contains("per E-Mail erhalten"), "{legend}");
+    assert!(note.contains("jederzeit"), "{note}");
+    let both = format!(
+        "{legend}\n{PRAXIS}: Neues aus der Praxis, etwa einmal im Monat\n{REZEPTE}: Monatliche Ernährungstipps\n{note}"
+    );
+    let one = format!("{legend}\n{REZEPTE}: Monatliche Ernährungstipps\n{note}");
+    let body = |email: &str, chosen: &[&str], seen: Option<&str>| json!({"email": email, "einwilligung": true, "newsletters": chosen, "consent_wording": seen});
+    let (s, v) = e
+        .post(
+            "/api/subscribe",
+            body("anna@example.test", &["rezepte", "praxis"], Some(&both)),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    for (_, wording, note) in consent(&e, "anna@example.test").await {
+        assert_eq!((wording.as_deref(), note), (Some(both.as_str()), None));
+    }
+    // A page loaded before a description changed: the person saw something else.
+    let (s, v) = e
+        .post(
+            "/api/subscribe",
+            body("bert@example.test", &["rezepte"], Some(&both)),
+        )
+        .await;
+    assert_eq!(s, 422, "{v}");
+    assert_eq!(v["feld"], "einwilligung", "{v}");
+    // A page from before this field: its text is the same.
+    let (s, v) = e
+        .post(
+            "/api/subscribe",
+            body("bert@example.test", &["rezepte"], None),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(
+        consent(&e, "bert@example.test").await[0].1.as_deref(),
+        Some(one.as_str())
+    );
+    // The confirmation makes it the proof.
+    let mail = e.mails().await.pop().unwrap();
+    let (s, b) = e
+        .post(
+            "/api/confirm",
+            json!({"token": token(&mail.body, "confirm")}),
+        )
+        .await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(
+        consent(&e, "bert@example.test").await[0].1.as_deref(),
+        Some(one.as_str())
+    );
+}
+
+/// The words around the list can be changed on every signup page: the proof holds those of the page that was open.
+#[tokio::test]
+async fn changed_words_around_the_newsletters_are_part_of_the_proof() {
+    use newsletter::mail_blocks::Block;
+    use newsletter::signup_mails::{Kind, default_template};
+    let e = env().await;
+    let st = e.st.fuer(1);
+    for (key, title, hint) in [
+        ("praxis", "Was darf es sein?", "Abmelden geht jederzeit."),
+        ("rezepte", "Was kochen wir?", ""),
+    ] {
+        let id = st
+            .newsletter_liste()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|n| n.kennung == key)
+            .unwrap()
+            .id;
+        let mut page = default_template(Kind::PageSignup, true, false);
+        for b in page.blocks.iter_mut().flatten() {
+            if let Block::Form {
+                choice_title,
+                choice_hint,
+                ..
+            } = b
+            {
+                *choice_title = title.into();
+                *choice_hint = hint.into();
+            }
+        }
+        st.signup_mail_save(id, Kind::PageSignup, &page, "test", Utc::now())
+            .await
+            .unwrap();
+        st.signup_mail_tested(id, Kind::PageSignup, Utc::now())
+            .await
+            .unwrap();
+        st.signup_mail_publish(id, Kind::PageSignup, "test", Utc::now())
+            .await
+            .unwrap();
+    }
+    for (path, email, title) in [
+        ("/api/settings", "anna@example.test", "Was darf es sein?"),
+        (
+            "/api/settings?newsletter=rezepte",
+            "bert@example.test",
+            "Was kochen wir?",
+        ),
+    ] {
+        let v = e.get_json(path).await;
+        assert_eq!(v["several"]["legend"], title, "{v}");
+        let seen = format!(
+            "{title}\n{REZEPTE}: Monatliche Ernährungstipps\n{}",
+            v["several"]["note"].as_str().expect("note")
+        );
+        assert!(seen.contains("jederzeit"), "{seen}");
+        let (s, b) = e
+            .post(
+                "/api/subscribe",
+                json!({"email": email, "einwilligung": true, "newsletters": ["rezepte"], "consent_wording": seen}),
+            )
+            .await;
+        assert_eq!(s, 200, "{b}");
+        assert_eq!(
+            consent(&e, email).await[0].1.as_deref(),
+            Some(seen.as_str())
+        );
+    }
+}
+
+/// Card 934BA115: the website passes the sentence next to its box on; without it the contact says that it is missing.
+#[tokio::test]
+async fn the_website_passes_its_consent_text_on() {
+    let e = env().await;
+    let (s, b) = e
+        .website("gut", json!({"email": "anna@example.test", "consent": true, "consent_text": " Ja, ich möchte die Praxis-Neuigkeiten. "}))
+        .await;
+    assert_eq!(s, 200, "{b}");
+    let (s, b) = e
+        .website(
+            "gut",
+            json!({"email": "bert@example.test", "consent": true}),
+        )
+        .await;
+    assert_eq!(s, 200, "calls from before keep working: {b}");
+    let (s, b) = e
+        .website("gut", json!({"email": "carla@example.test", "consent": true, "consent_text": "x".repeat(1001)}))
+        .await;
+    assert_eq!(s, 422, "never cut a proof: {b}");
+    let wording = |mut l: Vec<(String, Option<String>, Option<&'static str>)>| {
+        let (_, wording, note) = l.remove(0);
+        (wording, note)
+    };
+    assert_eq!(
+        wording(consent(&e, "anna@example.test").await),
+        (Some("Ja, ich möchte die Praxis-Neuigkeiten.".into()), None)
+    );
+    assert_eq!(
+        wording(consent(&e, "bert@example.test").await),
+        (None, Some("Wortlaut nicht übermittelt"))
+    );
+}
+
+/// Card 934BA115: the mail that asked for the confirmation belongs to the proof, without its secret links.
+#[tokio::test]
+async fn the_sent_confirmation_mail_is_kept_without_its_links() {
+    let e = env().await;
+    let (s, b) = e.anmelden("anna@example.test", &["rezepte"]).await;
+    assert_eq!(s, 200, "{b}");
+    let mail = e.mails().await.pop().unwrap();
+    let st = e.st.fuer(1);
+    let id = st.contact_by_email("anna@example.test").await.unwrap().id;
+    let kept = newsletter::confirmation_mails::sent(&st, id).await.unwrap();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0].subject, mail.subject);
+    let secret = token(&mail.body, "confirm");
+    assert!(!kept[0].text.contains(&secret), "{}", kept[0].text);
+    assert!(
+        kept[0].text.contains("/confirm?token=…"),
+        "{}",
+        kept[0].text
+    );
+    // Everything else as it went out.
+    let first = mail.body.lines().next().unwrap();
+    assert!(kept[0].text.starts_with(first), "{}", kept[0].text);
 }

@@ -64,6 +64,8 @@ final class Client
      * @param string $honeypot content of a hidden field; filled means a bot, nothing happens
      * @param string|null $readerIp IP of the reader; null = from `$_SERVER` via {@see ReaderIp}
      * @param string $newsletter key of the newsletter; empty = the default newsletter
+     * @param string $consentText the consent text shown next to the box on your page (at most 1000 characters); it is
+     *        stored as proof. Empty = the administration shows that the wording is missing
      * @param string $form id of the form whose Secret Key checks Turnstile; empty = the earlier customer-wide key
      * @throws ConfigurationException|RejectedException|TransportException
      */
@@ -76,6 +78,7 @@ final class Client
         ?string $readerIp = null,
         string $newsletter = '',
         string $form = '',
+        string $consentText = '',
     ): Result {
         return $this->send('subscribe', [
             'email' => $email,
@@ -83,7 +86,8 @@ final class Client
             'website' => $honeypot,
             'source' => $source,
         ] + ($newsletter === '' ? [] : ['newsletter' => $newsletter])
-          + ($form === '' ? [] : ['form' => $form]), $turnstile, $readerIp);
+          + ($form === '' ? [] : ['form' => $form])
+          + ($consentText === '' ? [] : ['consent_text' => $consentText]), $turnstile, $readerIp);
     }
 
     public static function forWebsite(string $baseUrl, string $websiteKey): self

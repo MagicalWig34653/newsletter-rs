@@ -2037,6 +2037,8 @@ for (const kind of STATES) {
   await shoot(p, `state-${kind}-editor`, { sizes: stateEditor, full: false, height: 900 });
   await phoneReader.goto(new URL(await frame.getAttribute('src'), BASE).href);
   await phoneReader.getByText(OWN_LINE).waitFor();
+  // A subscriber of the newsletter finds the second button to leave it, too.
+  if (kind === 'page_tag_leave') await phoneReader.getByRole('button', { name: 'Auch vom Newsletter abmelden' }).waitFor();
   await readerShot(`state-${kind}-reader`);
 }
 // Without a preview in between: the real addresses readers open show the own words.

@@ -52,6 +52,7 @@
     { key: 'alternative', label: 'Satz für den anderen Fall (z. B. Anmeldung abgeschaltet oder Wartezeit eine Stunde)', max: 500 },
     { key: 'email_label', label: 'Beschriftung des E-Mail-Felds', max: 100 },
     { key: 'button', label: 'Beschriftung des Knopfs', max: 60 },
+    { key: 'second_button', label: 'Beschriftung des zweiten Knopfs', max: 60 },
   ] as const;
 
   // The form's first empty required field, in the order the server checks them: the refusal stands right there.

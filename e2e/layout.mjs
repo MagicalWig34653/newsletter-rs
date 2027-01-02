@@ -244,6 +244,7 @@ if (RELEASE_IMAGES) {
     ['settings-signup', 'settings/signup'],
     ['settings-sending', 'settings/sending'],
     ['settings-contact', 'settings/contact'],
+    ['settings-deletion', 'settings/deletion'],
     ['settings-assign', 'settings/assign'],
     ['settings-admin', 'settings/admin-appearance'],
   ];
@@ -354,7 +355,7 @@ if (RELEASE_IMAGES) {
       ['sender', `senders/${sender}`], ['person', `people/person/${person}`], ['roles', 'people/roles'], ['reader-mails', 'reader-mails'],
       ['reader-mail', confirmMail], ['bot-protection', 'bot-protection'], ['settings', 'settings'], ['settings-branding', 'settings/branding'],
       ['settings-signup', 'settings/signup'], ['settings-sending', 'settings/sending'], ['settings-contact', 'settings/contact'],
-      ['settings-assign', 'settings/assign'], ['newsletters', 'newsletter'], ['server', 'server'], ['account', 'account'],
+      ['settings-deletion', 'settings/deletion'], ['settings-assign', 'settings/assign'], ['newsletters', 'newsletter'], ['server', 'server'], ['account', 'account'],
     ].map(([name, path]) => [true, `failed-${name}`, failedPage(path)]),
     // Only a part of the page or a dialog fails; the page itself has loaded.
     [true, 'failed-draft-new', failedPart('drafts/new', /\/api\/campaigns\/tags/, async (page) => {

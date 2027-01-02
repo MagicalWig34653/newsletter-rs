@@ -105,13 +105,21 @@ async fn finish(app: &App, campaign: u64) {
         if status == "done" {
             return;
         }
-        sqlx::query(
+        let skipped = sqlx::query(
             "UPDATE deliveries SET next_attempt_at = UTC_TIMESTAMP(3) WHERE campaign_id = ? AND status = 'pending'",
         )
         .bind(campaign)
         .execute(app.store.pool())
-        .await
-        .unwrap();
+        .await;
+        // The send writes the same rows at the same time; a deadlock only means: on the next round.
+        match skipped {
+            Err(sqlx::Error::Database(e))
+                if e.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>()
+                    .is_some_and(|e| e.number() == 1213) => {}
+            r => {
+                r.unwrap();
+            }
+        }
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
     }
     panic!("the send does not finish");

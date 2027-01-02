@@ -114,6 +114,12 @@ $a = $t->requests[0];
 check((json_decode($a['body'], true)['newsletter'] ?? null) === 'rezepte', 'body with newsletter');
 check(in_array('X-Newsletter-Signature: ' . Signature::compute(KEY, 1796454000, $a['body']), $a['headers'], true), 'newsletter is signed');
 
+// The consent text shown on the page belongs to the proof; calls without it stay as they were.
+check(!array_key_exists('consent_text', $data), 'without a text no consent_text field (existing callers unchanged)');
+$t = new FakeTransport(200, ACCEPTED);
+client($t)->subscribe('leser@example.test', true, 'token-1', readerIp: '198.51.100.10', consentText: 'Ja, ich möchte den Newsletter.');
+check((json_decode($t->requests[0]['body'], true)['consent_text'] ?? null) === 'Ja, ich möchte den Newsletter.', 'body with consent text');
+
 $_SERVER['REMOTE_ADDR'] = '198.51.100.11';
 $t = new FakeTransport(200, ACCEPTED);
 client($t)->subscribe('l@example.test', true, 't');

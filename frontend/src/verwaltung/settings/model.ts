@@ -65,13 +65,14 @@ export const FONTS = [
   { value: 'verdana', label: 'Verdana (breit, gut lesbar)', css: 'Verdana, Geneva, sans-serif' },
 ];
 
-export type CategoryId = 'branding' | 'signup' | 'sending' | 'contact' | 'assign' | 'admin-appearance';
-export type Category = { id: CategoryId; title: string; summary: string; /** Only for who manages the installation. */ admin?: boolean };
+export type CategoryId = 'branding' | 'signup' | 'sending' | 'contact' | 'deletion' | 'assign' | 'admin-appearance';
+export type Category = { id: CategoryId; title: string; summary: string; /** Only for who manages the installation. */ admin?: boolean; /** Only with this right. */ right?: string };
 export const CATEGORIES: Category[] = [
   { id: 'branding', title: 'Branding', summary: 'Logo, Farbe, Schrift' },
   { id: 'signup', title: 'Anmeldung', summary: 'Seite, Bestätigung, Thema' },
   { id: 'sending', title: 'Versand', summary: 'Grenzen, Berichte, Tests' },
   { id: 'contact', title: 'Kontakt und Rechtliches', summary: 'Fuß der Mails und Seiten' },
+  { id: 'deletion', title: 'Löschfristen', summary: 'Alte Adressen von selbst löschen', right: 'kontakte.loeschen' },
   { id: 'assign', title: 'Zuweisen', summary: 'An anderen Newsletter', admin: true },
   { id: 'admin-appearance', title: 'Aussehen der Verwaltung', summary: 'Name, Logo, Farbe', admin: true },
 ];
@@ -98,6 +99,7 @@ export const SETTINGS: [CategoryId, string, string, string][] = [
   ['contact', 'contact_name', 'Kontaktdaten', 'name einrichtung straße ort telefon e-mail website fuß'],
   ['contact', 'datenschutz', 'Link zur Datenschutzerklärung', 'rechtliches'],
   ['contact', 'impressum', 'Link zum Impressum', 'rechtliches'],
+  ['deletion', 'deletion-years', 'Löschfristen', 'automatisch löschen abgemeldet unbestätigt datenschutz jahre aufbewahrung'],
   ['assign', 'zuweisen', 'Newsletter zuweisen', 'anderer newsletter verschieben'],
   ['admin-appearance', 'admin-name', 'Name, Logo und Symbol der Verwaltung', 'app icon anmeldung aussehen farbe'],
 ];

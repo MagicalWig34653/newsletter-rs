@@ -101,6 +101,31 @@ For each address the program stores in the table `contacts`:
 | Source of the signup (`?quelle=…`, otherwise `website`) | `source` |
 | Version of the consent text | `consent_text_version` |
 
+Per newsletter (`abos.consent_wording`) also what the person agreed to: the sentence next to the box, or with several
+newsletters the question, every chosen newsletter with its description and the note on unsubscribing. A website passes
+its own sentence on (`consentText` of the PHP library); without it the contact shows „Wortlaut nicht übermittelt“.
+The confirmation mails that went out are kept with subject and text (`confirmation_mails`), without the secret part of
+their links. Somebody subscribed again by the administration has seen no form: the version stays empty and the contact
+shows „Bestätigung per Mail nach Wiederanmeldung durch die Verwaltung“.
+
+### Deletion periods
+
+Under **Einstellungen → Löschfristen** (right “Empfänger löschen” for all recipients) a newsletter can delete old
+addresses by itself. It is **off** until somebody switches it on; an update switches nothing on and deletes nothing. The
+page first says how many addresses are affected today, and nothing is switched on when there are more by now.
+
+| Who | When |
+|---|---|
+| Never confirmed (no newsletter, no tag) | At the latest 30 days after the link in the confirmation mail expired (fixed) |
+| A new address nobody confirmed | The same; the person stays with the address in use |
+| Unsubscribed from everything, no tag confirmed since | After the end of the n-th year after unsubscribing, 1 to 10 years, suggested 3 |
+
+The first addresses go 24 hours after switching on or changing the period at the earliest, then the program checks every
+hour. Subscribers, undeliverable addresses and people with an open confirmation stay. An address goes with history, tags
+and proof of consent; reports and the audit log keep numbers only. It is not blocked: the person may sign up again. While
+the periods are on, the confirmation mail to new addresses says so; an own text says it with the placeholder
+`{{deletion_note}}` (empty while they are off). In the assistant: `deletion_periods`, `deletion_periods_save`.
+
 Times in UTC. The IP address is determined as for rate limiting (see
 [Reader IP behind proxies](#reader-ip-behind-proxies)). If a waiting, unsubscribed or cleaned address signs up
 again, status and proof stay unchanged until the new link is confirmed; until then the new signup is only an
@@ -461,6 +486,7 @@ Tools:
 | `media_update` | Change the description of an image |
 | `media_replace` / `media_restore_previous` | Replace the file (the link stays; for sent mails only with `confirm`) and restore the earlier version for 30 days |
 | `media_delete` | Delete an image; for images in use only with `confirm` |
+| `deletion_periods` / `deletion_periods_save` | Show whether old addresses are deleted after a period and how many are due; switch it on or off after a yes to the number |
 | `optin_ways` / `optin_way_save` / `optin_way_delete` | List, create or change (with code and place of installation) and delete forms for websites |
 | `form_template` / `form_template_save` / `form_template_discard` / `form_template_publish` / `form_template_restore` / `form_template_use_newsletter` / `form_template_look` / `form_template_preview_link` | Read the HTML of the forms (template of the newsletter or own HTML of a form), save or drop a draft, publish it, bring back an earlier version, return a form to the template, load the look of the website for the preview, get a link that shows the draft on the real page for an hour; publishing and returning only with `confirm: true` |
 | `optin_way_test` / `optin_way_publish` | Set the test address and, after a successful entry, unlock for everyone |

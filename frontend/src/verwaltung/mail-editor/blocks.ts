@@ -69,7 +69,7 @@ export type Block = { look?: Look } & (
   /** The signup form: only on the signup page, exactly once; it can be moved, not removed. */
   | { type: 'form'; email_label: string; email_placeholder: string; button_label: string; consent_text: string; consent_hint?: string; choice_title?: string; choice_more?: string; choice_hint?: string }
   /** Buttons, fields and conditional sentences of a state of the reader pages; a part that is not there is absent. */
-  | { type: 'controls'; waiting?: string; prompt?: string; email_label?: string; button?: string; alternative?: string }
+  | { type: 'controls'; waiting?: string; prompt?: string; email_label?: string; button?: string; alternative?: string; second_button?: string }
   /** The other newsletters somebody still gets: only on the page after unsubscribing; without words the usual ones. */
   | { type: 'others'; title?: string; button?: string; done?: string }
   | { type: 'send_numbers'; sent?: string; skipped?: string; failed?: string }

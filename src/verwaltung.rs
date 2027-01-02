@@ -387,6 +387,10 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             get(einstellungen).post(einstellungen_speichern),
         )
         .route(
+            "/admin/api/deletion-periods",
+            get(deletion_periods::read).post(deletion_periods::save),
+        )
+        .route(
             "/admin/api/settings/preview",
             post(signup_mails::branding_preview),
         )
@@ -909,6 +913,7 @@ mod assignments;
 mod contact_delete;
 mod contact_groups;
 mod customers;
+mod deletion_periods;
 mod domains;
 mod form_templates;
 mod link_address;
@@ -2643,6 +2648,7 @@ async fn empfaenger_daten(
     .await?;
     let mut verlauf: Vec<(NaiveDateTime, Value)> = vec![];
     let failure = crate::confirmation_mails::of_person(st, id).await?;
+    let confirmation_mails = crate::confirmation_mails::sent(st, id).await?;
     let new_address_failure = match r.get::<Option<String>, _>(12) {
         Some(new) => crate::confirmation_mails::failure(st, id, &new).await?,
         None => None,
@@ -2797,18 +2803,16 @@ async fn empfaenger_daten(
             "kontakt.wieder_anmelden_ohne_bestaetigung" => "ohne Bestätigung wieder angemeldet",
             _ => "geändert",
         };
-        // Tag entries say which tag and how; the address at the end of the details is this page anyway.
+        // Tag entries say which tag and how.
         let details = z.get::<Option<String>, _>(3).unwrap_or_default();
-        let text = match details.rsplit_once(", ") {
-            Some((how, _))
-                if matches!(
-                    z.get::<String, _>(1).as_str(),
-                    "kontakt.tag_ohne_bestaetigung" | "kontakt.tag_bestaetigung_angefordert"
-                ) =>
-            {
-                format!("Von {wer} {how}")
-            }
-            _ => format!("Von {wer} {was}"),
+        let of_tag = matches!(
+            z.get::<String, _>(1).as_str(),
+            "kontakt.tag_ohne_bestaetigung" | "kontakt.tag_bestaetigung_angefordert"
+        );
+        let text = if of_tag && !details.is_empty() {
+            format!("Von {wer} {details}")
+        } else {
+            format!("Von {wer} {was}")
         };
         verlauf.push((z.get(0), json!({"art": "mitarbeiter", "text": text})));
     }
@@ -2863,7 +2867,7 @@ async fn empfaenger_daten(
         .map(|x| {
             json!({"newsletter": x.newsletter, "status": x.status, "signed_up_at": x.signed_up_at,
                    "confirmed_at": x.confirmed_at, "unsubscribed_at": x.unsubscribed_at,
-                   "consent_wording": x.consent_wording, "confirmed_how": confirmed_how(x.confirm_method.as_deref())})
+                   "consent_wording": x.consent_wording, "consent_note": x.consent_note(), "confirmed_how": confirmed_how(x.confirm_method.as_deref())})
         })
         .collect();
     let verlauf: Vec<Value> = verlauf
@@ -2882,6 +2886,7 @@ async fn empfaenger_daten(
             "herkunft_text": herkunft_text(&r.get::<String, _>(2)),
             "einwilligung_version": r.get::<Option<String>, _>(3),
             "consent_wording": records.iter().filter(|x| x.current == 1).find_map(|x| x.consent_wording.as_deref()),
+            "consent_note": records.iter().find(|x| x.current == 1).and_then(|x| x.consent_note()),
             "angemeldet_am": t(4), "anmelde_ip": r.get::<Option<String>, _>(5),
             "bestaetigt_am": t(6), "bestaetigungs_ip": r.get::<Option<String>, _>(7),
             "abgemeldet_am": t(8),
@@ -2904,6 +2909,7 @@ async fn empfaenger_daten(
         "vormerkungen": vormerkungen,
         "merged": merged,
         "subscriptions": subscriptions,
+        "confirmation_mails": confirmation_mails,
     }))
 }
 
@@ -3822,6 +3828,9 @@ async fn newsletter_footer(
     let mut footer =
         crate::mailer::reader_footer(&f.sender, f.newsletter.liste(), &f.view, &f.base, "");
     footer.link = crate::mail_blocks::UNSUBSCRIBE_CODE.into();
+    if let Some((_, url)) = &mut footer.only_tag {
+        *url = "#".into();
+    }
     Ok(footer.lines(&f.legal))
 }
 

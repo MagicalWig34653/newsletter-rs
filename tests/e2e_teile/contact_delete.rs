@@ -265,3 +265,87 @@ async fn deleting_every_hit_of_a_filter_deletes_no_more_than_confirmed() {
     assert_eq!(v["deleted"], 3, "{v}");
     assert_eq!(hits(&app, &tag).await, 0);
 }
+
+/// Card 934BA115: the running program deletes nothing by itself until somebody who has seen the numbers switches the
+/// periods on; the page and the assistant say the same.
+#[tokio::test]
+async fn deletion_periods_over_http_and_assistant_wait_for_a_yes() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let old = unique("longgone");
+    app.kontakt(&old, "unsubscribed").await;
+    sqlx::query("UPDATE contacts SET unsubscribed_at = '2016-05-01' WHERE email = ?")
+        .bind(&old)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE abos a JOIN contacts c ON c.id = a.contact_id SET a.unsubscribed_at = '2016-05-01' WHERE c.email = ?")
+        .bind(&old)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let (s, v) = app.v_get(&w, "deletion-periods?years=3").await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["periods"], Value::Null, "{v}");
+    assert_eq!(v["due"]["unsubscribed"], 1, "{v}");
+
+    let mut mcp = app.mcp(&[]);
+    let (err, text, d) = mcp.werkzeug("deletion_periods", json!({}));
+    assert!(!err && text.contains("ausgeschaltet"), "{text}");
+    assert_eq!(d["due"]["unsubscribed"], 1, "{d}");
+    let (err, text, d) = mcp.werkzeug("deletion_periods_save", json!({"years": 3}));
+    assert!(!err && text.contains("Noch nichts geändert"), "{text}");
+    assert_eq!(d["changed"], false, "{d}");
+    // A yes to fewer addresses than are due is none.
+    let args = json!({"years": 3, "confirm": true, "seen": 0});
+    let (err, text, _) = mcp.werkzeug("deletion_periods_save", args);
+    assert!(err, "{text}");
+    let (_, v) = app.v_get(&w, "deletion-periods").await;
+    assert_eq!(v["periods"], Value::Null, "{v}");
+    let args = json!({"years": 3, "confirm": true, "seen": 1});
+    let (err, text, d) = mcp.werkzeug("deletion_periods_save", args);
+    assert!(!err, "{text}");
+    assert_eq!(d["periods"]["years"], 3, "{d}");
+    let (_, v) = app.v_get(&w, "deletion-periods").await;
+    assert_eq!(v["periods"]["years"], 3, "{v}");
+    assert!(!gone(&app, &old).await, "nothing goes on the first day");
+    let (err, text, _) = mcp.werkzeug("deletion_periods_save", json!({"off": true}));
+    assert!(!err, "{text}");
+    let (_, v) = app.v_get(&w, "deletion-periods").await;
+    assert_eq!(v["periods"], Value::Null, "{v}");
+}
+
+/// The running program deletes by itself what is due once the first day is over, and only that.
+#[tokio::test]
+async fn due_addresses_go_by_themselves_once_the_first_day_is_over() {
+    let url = testdb::fresh_url().await;
+    let app = start_with(Some(url.clone()), None, &[]).await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let (old, reader) = (unique("duegone"), unique("duestays"));
+    app.kontakt(&old, "unsubscribed").await;
+    app.kontakt(&reader, "subscribed").await;
+    for table in [
+        "UPDATE contacts SET unsubscribed_at = '2016-05-01' WHERE status = 'unsubscribed'",
+        "UPDATE abos SET unsubscribed_at = '2016-05-01' WHERE status = 'unsubscribed'",
+    ] {
+        sqlx::query(table).execute(app.store.pool()).await.unwrap();
+    }
+    app.ok_post(&w, "deletion-periods", json!({"years": 3, "seen": 1}))
+        .await;
+    assert!(!gone(&app, &old).await);
+    // A day later the program runs again.
+    sqlx::query("UPDATE mandanten SET deletion_from = deletion_from - INTERVAL 2 DAY")
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    drop(app);
+    let app = start_with(Some(url), None, &[]).await;
+    for _ in 0..100 {
+        if gone(&app, &old).await {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(gone(&app, &old).await);
+    assert!(!gone(&app, &reader).await);
+}

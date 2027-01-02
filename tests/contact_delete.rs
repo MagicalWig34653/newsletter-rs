@@ -142,27 +142,51 @@ async fn full_recipient(st: &Store, email: &str, campaign: u64, tag: u64) -> u64
     .await
     .unwrap();
     sqlx::query(
-        "INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at, last_error, sent_at) \
-         VALUES (?, ?, 'failed', NOW(3), ?, NOW(3))",
+        "INSERT INTO deliveries (campaign_id, contact_id, status, next_attempt_at, last_error, sent_at, bounced_at, \
+         bounce_detail, tracking_id) VALUES (?, ?, 'failed', NOW(3), ?, NOW(3), NOW(3), ?, MD5(?))",
     )
     .bind(campaign)
     .bind(id)
     .bind(format!("550 mailbox {email} unknown"))
+    .bind(format!("smtp; 550 5.1.1 <{email}> unknown"))
+    .bind(email)
     .execute(st.pool())
     .await
     .unwrap();
-    newsletter::benutzer::protokollieren(
-        st.pool(),
-        1,
-        None,
-        "web",
-        "kontakt.abmelden",
-        ("contact", Some(id)),
-        "",
-        Utc::now(),
+    // An entry of the address the person had before.
+    sqlx::query(
+        "INSERT INTO contact_entries (mandant_id, contact_id, email_norm, way, entered_at) \
+         VALUES (1, NULL, LOWER(?), 'form', NOW(3))",
     )
+    .bind(format!("old-{email}"))
+    .execute(st.pool())
     .await
     .unwrap();
+    // The way entries were written before: the address at the end of the details.
+    for (action, details) in [
+        ("kontakt.abmelden", String::new()),
+        (
+            "kontakt.tag_ohne_bestaetigung",
+            format!("ohne Bestätigung zugeordnet: Tag „Konzerte“, {email}"),
+        ),
+        (
+            "kontakt.wieder_anmelden_bestaetigung",
+            format!("Bestätigungs-Mail angefordert: Newsletter „Post“, old-{email}"),
+        ),
+    ] {
+        newsletter::benutzer::protokollieren(
+            st.pool(),
+            1,
+            None,
+            "web",
+            action,
+            ("contact", Some(id)),
+            &details,
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+    }
     id
 }
 
@@ -239,6 +263,126 @@ async fn deleting_a_recipient_leaves_no_personal_trace_and_reports_keep_their_nu
     .await
     .unwrap();
     assert_eq!(linked, 0);
+    // What was done stays readable, and no late bounce finds the mail again.
+    let details: Vec<String> = sqlx::query_scalar(
+        "SELECT details FROM audit_log WHERE object_id IS NULL AND action LIKE 'kontakt.%' AND details <> '' ORDER BY id",
+    )
+    .fetch_all(st.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        details,
+        [
+            "ohne Bestätigung zugeordnet: Tag „Konzerte“, (gelöschte Adresse)",
+            "Bestätigungs-Mail angefordert: Newsletter „Post“, (gelöschte Adresse)"
+        ]
+    );
+    let marked: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM deliveries WHERE contact_id IS NULL AND (tracking_id IS NOT NULL OR bounce_detail IS NOT NULL)",
+    )
+    .fetch_one(st.pool())
+    .await
+    .unwrap();
+    assert_eq!(marked, 0);
+}
+
+/// An address the person gave up may belong to somebody else by now: their rows stay.
+#[tokio::test]
+async fn deleting_keeps_the_rows_of_whoever_has_the_former_address_now() {
+    let st = testdb::fresh().await;
+    let gone = signed_up(&st, "new@example.test").await;
+    let other = signed_up(&st, "shared@example.test").await;
+    sqlx::query(
+        "INSERT INTO email_changes (contact_id, at, old_email, new_email) \
+         VALUES (?, NOW(3), 'shared@example.test', 'new@example.test')",
+    )
+    .bind(gone)
+    .execute(st.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO contact_entries (mandant_id, contact_id, email_norm, way, entered_at) \
+         VALUES (1, NULL, 'shared@example.test', 'form', NOW(3))",
+    )
+    .execute(st.pool())
+    .await
+    .unwrap();
+    let before = traces(&st, other, "shared@example.test").await.len();
+    let d = delete(&st, &[gone], &Scope::All, false, true).await;
+    assert_eq!(d.deleted.len(), 1);
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM contact_entries WHERE email_norm = 'shared@example.test' AND contact_id IS NULL",
+    )
+    .fetch_one(st.pool())
+    .await
+    .unwrap();
+    assert_eq!(kept, 1);
+    // Only the change noted for the deleted person is gone.
+    assert_eq!(
+        traces(&st, other, "shared@example.test").await.len(),
+        before - 1
+    );
+}
+
+/// Setting a tag and signing up again say in the log what happened, never to which address.
+#[tokio::test]
+async fn the_log_never_names_the_address_of_a_recipient() {
+    use newsletter::assignments::{Actor, Confirmation, Target};
+    let st = testdb::fresh().await;
+    let (token, _) = st
+        .signup(&input("erna@example.test"))
+        .await
+        .unwrap()
+        .unwrap();
+    let id = st.confirm(&token, Utc::now(), "").await.unwrap().id;
+    let tag = run(
+        &st,
+        "INSERT INTO tags (mandant_id, kennung, name) VALUES (1, 'kurs', 'Kurs, Teil 2')",
+        &[],
+    )
+    .await;
+    let actor = || Actor {
+        user: None,
+        channel: "verwaltung",
+    };
+    st.assign(
+        Target::Tag(tag),
+        Confirmation::None,
+        &[id],
+        actor(),
+        false,
+        Utc::now(),
+    )
+    .await
+    .unwrap();
+    st.abmelden_im_umfang(id, &Scope::All, Utc::now())
+        .await
+        .unwrap();
+    let later = Utc::now() + chrono::Duration::hours(1);
+    let o = st
+        .resubscribe(
+            Confirmation::Email,
+            &[id],
+            &Scope::All,
+            actor(),
+            false,
+            later,
+        )
+        .await
+        .unwrap();
+    assert_eq!(o.queued, 1, "{o:?}");
+    let details: Vec<String> = sqlx::query_scalar(
+        "SELECT details FROM audit_log WHERE object_type = 'contact' ORDER BY id",
+    )
+    .fetch_all(st.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        details[0],
+        "ohne Bestätigung zugeordnet: Tag „Kurs, Teil 2“"
+    );
+    assert!(details.len() >= 2);
+    assert!(details.iter().all(|d| !d.contains('@')), "{details:?}");
 }
 
 #[tokio::test]

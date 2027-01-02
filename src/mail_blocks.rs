@@ -261,6 +261,9 @@ pub enum Block {
         /// The sentence of the other case: too many requests altogether, no signup page, an unsubscribe link.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         alternative: Option<String>,
+        /// A second button below the first: leaving the newsletter, too.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        second_button: Option<String>,
     },
     /// The other newsletters somebody still gets, on the page after unsubscribing; empty words are the usual ones.
     Others {
@@ -850,6 +853,7 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                 email_label,
                 button,
                 alternative,
+                second_button,
             } => {
                 if !ctx.allow_controls {
                     return fail("Diese Knöpfe und Felder gibt es nur auf ihrer Seite.");
@@ -860,6 +864,12 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                     (email_label, "Die Beschriftung des E-Mail-Felds", 100, true),
                     (button, "Die Knopfbeschriftung", 60, true),
                     (alternative, "Der Satz für den anderen Fall", 500, false),
+                    (
+                        second_button,
+                        "Die Beschriftung des zweiten Knopfs",
+                        60,
+                        true,
+                    ),
                 ] {
                     let Some(value) = value else { continue };
                     if required && value.trim().is_empty() {
@@ -1781,6 +1791,7 @@ fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
             email_label,
             button,
             alternative,
+            second_button,
         } => {
             use crate::util::html_escape as esc;
             let line = format!("margin:0 0 12px;font-family:{FONT};font-size:15px;color:{INK}");
@@ -1811,8 +1822,15 @@ fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
                     esc(b)
                 ),
             });
+            let second = second_button.as_deref().map_or_else(String::new, |b| {
+                format!(
+                    "<p style=\"margin:12px 0 0\"><span style=\"display:inline-block;padding:10px 22px;\
+                     border-radius:6px;border:1px solid #9ca3af;font-weight:bold\">{}</span></p>",
+                    esc(b)
+                )
+            });
             format!(
-                "<div style=\"margin:0 0 16px\">{}{}{field}{button}{}</div>\n",
+                "<div style=\"margin:0 0 16px\">{}{}{field}{button}{second}{}</div>\n",
                 sentence("Während der Bestätigung:", waiting),
                 sentence("Meistens:", prompt),
                 sentence("Im anderen Fall:", alternative),
@@ -2358,12 +2376,18 @@ fn text_parts(blocks: &[Block], from_settings: &dyn Fn(Part) -> Option<String>) 
                 email_label,
                 button,
                 alternative,
+                second_button,
             } => Some(
                 [waiting, prompt, alternative, email_label]
                     .into_iter()
                     .flatten()
                     .map(|s| s.trim().to_string())
-                    .chain(button.iter().map(|b| format!("[{}]", b.trim())))
+                    .chain(
+                        button
+                            .iter()
+                            .chain(second_button)
+                            .map(|b| format!("[{}]", b.trim())),
+                    )
                     .collect::<Vec<_>>()
                     .join("\n"),
             ),
