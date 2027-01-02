@@ -72,7 +72,7 @@ const HINTS = {
   'line-without-button': 'Editor, Knopf gelöscht. Hier prüfen (rosa umrandet): Die Zeile sagt, dass sie nur mit Knopf in der Mail erscheint.',
   'parts-no-link-own-text': 'Selbst geschriebene Textfassung mit Link, Knopf gelöscht. Hier prüfen: Die Warnung bleibt, „Übernehmen“ ist gesperrt.',
   empty: 'Hier prüfen: Ohne Newsletter erklärt die Seite, warum sie leer ist.',
-  list: 'Hier prüfen: Drei Abschnitte (Anmeldung, Systemmails, Seiten), je Eintrag Stand und Betreff oder Titel.',
+  list: 'Liste „Mails an Leser“. Hier prüfen: Abschnitte Anmeldung, Systemmails, Seiten, „Mails ans Team“ und „Weitere Seiten“, je Eintrag Stand und Betreff oder Titel.',
   editor: 'Hier prüfen: Der Mail-Editor mit Bausteinen; Platzhalter stehen als blaue Marken in der Mail.',
   'preview-confirm': 'Hier prüfen: Vorschau der Bestätigungs-Mail; gleich wie die Test-Mail: Logo, Ersatz-Link unter dem Knopf, Fuß in der Karte.',
   'preview-welcome': 'Hier prüfen: Vorschau der Willkommens-Mail; gleich wie die Test-Mail: Logo und Fuß in der Karte.',
@@ -2072,7 +2072,7 @@ await visitor.getByRole('button', { name: 'Link an mich schicken' }).waitFor();
   await statePost(`signup-mails/${key}`, { ...detail.current, blocks, html: null, text_manual: false, revision: detail.revision });
   await p.reload();
   await p.getByTestId('mail-canvas').getByText(OWN_LINE).first().waitFor();
-  HINTS['access-notice-editor'] = 'Editor der Mail „Hinweis bei vorhandenem Konto“. Hier prüfen: Text, Knopf und Fuß sind Bausteine; unten die ergänzte Zeile.';
+  HINTS['access-notice-editor'] = 'Editor der Mail „Hinweis bei vorhandenem Konto“. Hier prüfen: Jede Zeile samt Knopf ist ein Baustein; unten die ergänzte Zeile, links „Logo“ zum Einfügen.';
   HINTS['access-notice-test-mail'] = 'Test-Mail „Hinweis bei vorhandenem Konto“ im Postfach. Hier prüfen: die ergänzte Zeile kommt so an.';
   await shoot(p, 'access-notice-editor', { sizes: EVERY });
   await p.getByRole('button', { name: 'Test-Mail an mich' }).click();

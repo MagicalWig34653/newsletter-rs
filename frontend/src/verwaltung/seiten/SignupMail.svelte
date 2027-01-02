@@ -307,6 +307,8 @@
   let width = $state<'phone' | 'desktop'>(startWidth());
   /** Invitation and report go to people who work with the newsletter, not to readers. */
   const who = $derived(mail?.section === 'team' ? 'Die Empfänger' : 'Leser');
+  // States of the reader pages and the mails to invited people exist once: no newsletter's name before them.
+  const forAll = $derived(mail?.section === 'states' || mail?.kind === 'invitation' || mail?.kind === 'access_notice');
   const audience = $derived(isPage ? 'Leser sehen' : mail?.kind === 'invitation' ? 'Neue Einladungen bekommen' : mail?.kind === 'send_report' ? 'Neue Berichte bekommen' : mail?.kind === 'access_notice' ? 'Neue Hinweise bekommen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : mail?.kind === 'already_subscribed' ? 'Neue Eintragungen bekommen' : 'Neue Anmeldungen bekommen');
 </script>
 
@@ -322,7 +324,7 @@
   <PageHeader title="Mails an Leser" description="" />
   <div class="page-wide"><Loading form="formular" text="Wird geladen …" /></div>
 {:else}
-  <PageHeader title={isPage ? `Seite „${mail.label}“` : mail.label} description={mail.name !== 'Newsletter' ? `„${mail.name}“: ${intro}` : intro} />
+  <PageHeader title={isPage ? `Seite „${mail.label}“` : mail.label} description={mail.name !== 'Newsletter' && !forAll ? `„${mail.name}“: ${intro}` : intro} />
 
   <div class="mb-4 flex flex-col gap-3" aria-live="polite">
     {#if mail.state === 'draft' && isPage}
