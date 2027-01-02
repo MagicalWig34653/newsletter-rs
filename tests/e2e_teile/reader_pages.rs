@@ -371,10 +371,8 @@ async fn unsubscribe_link_mail_is_changed_tested_published_and_sent() {
 async fn reader_pages_the_assistant_takes_the_new_kinds() {
     let app = start().await;
     // A test mail of the assistant goes to a named test address only.
-    let mut mcp = app.mcp(&[(
-        "NEWSLETTER_MCP_TEST_ADDRESSES",
-        "assistant-test@example.test",
-    )]);
+    app.pruefadressen(&unique("assistant-tester")).await;
+    let mut mcp = app.mcp(&[]);
     let (err, text, list) = mcp.werkzeug("signup_mails", json!({}));
     assert!(!err, "{text}");
     assert_eq!(list["mails"].as_array().unwrap().len(), 29, "{list}");
