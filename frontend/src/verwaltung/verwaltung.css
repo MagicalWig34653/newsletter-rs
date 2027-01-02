@@ -610,7 +610,8 @@
     padding-bottom: calc(1rem + env(safe-area-inset-bottom));
     box-shadow: 0 -6px 18px rgb(0 0 0 / 0.1);
   }
-  .release-bar > * {
+  /* Not the screen-reader heading: at full width it sticks out of the page once the bar is not fixed. */
+  .release-bar > :where(:not(.sr-only)) {
     width: 100%;
     max-width: 30rem;
     margin-inline: auto;
