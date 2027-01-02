@@ -220,8 +220,25 @@ assert.equal(await (await plainVersion(m)).inputValue(), 'Ab Dienstag ist geöff
 assert.ok(await button('Test-Mail an mich', m.getByRole('region', { name: 'Test und Fortsetzen' })).isDisabled(), 'test mail offered over a conflict');
 // On a phone „Speichern“ and the test mail are both bars at the lower edge: neither may cover the other.
 await m.setViewportSize(PHONE);
+// Pressed far down the page: the message and its two choices have to come onto the screen, not only exist.
+await m.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+const onScreen = () => conflict(m).evaluate((e) => [e, ...e.querySelectorAll('button')].every((part) => {
+  const box = part.getBoundingClientRect();
+  return box.top >= 0 && box.bottom <= innerHeight && part.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+}));
+assert.ok(!(await onScreen()), 'the check needs a page scrolled away from the message');
 await button('Speichern', m).click({ timeout: 10000 });
 await conflict(m).waitFor();
+for (let i = 0; i < 50 && !(await onScreen()); i++) await m.waitForTimeout(100);
+assert.ok(await onScreen(), 'the message is outside the screen after „Speichern“ on a phone');
+// The screen as it is, not the whole page: on a phone only this is seen.
+if (IMAGES) {
+  for (const mode of ['light', 'dark']) {
+    await setScreenshotColorScheme(m, mode);
+    await foto(m, `${IMAGES}/edit-paused-conflict-screen-${mode}.png`, { voll: false, handy: true, caption: 'Handy, Bildschirm direkt nach „Speichern“ · Hier prüfen: Meldung und beide Knöpfe sind ohne Scrollen zu sehen.' });
+  }
+  await m.emulateMedia({ colorScheme: 'light' });
+}
 assert.equal(await stored(), 'Ab Montag ist geöffnet.', 'the first correction was overwritten from the phone');
 await m.setViewportSize(DESKTOP);
 // Keeping the own version is a decision of the person.
