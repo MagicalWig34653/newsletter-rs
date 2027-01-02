@@ -1797,11 +1797,13 @@ fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
             let line = format!("margin:0 0 12px;font-family:{FONT};font-size:15px;color:{INK}");
             let sentence = |what: &str, s: &Option<String>| {
                 s.as_deref().filter(|s| !s.trim().is_empty()).map_or_else(String::new, |s| {
-                    format!(
-                        "<p style=\"{line}\"><span data-text-fixed style=\"color:#5f6670;font-size:13px\">{what}\
-                         </span><br>{}</p>",
-                        esc(s)
-                    )
+                    let heading = match what {
+                        "" => String::new(),
+                        what => format!(
+                            "<span data-text-fixed style=\"color:#5f6670;font-size:13px\">{what}</span><br>"
+                        ),
+                    };
+                    format!("<p style=\"{line}\">{heading}{}</p>", esc(s))
                 })
             };
             let field = email_label.as_deref().map_or_else(String::new, |l| {
@@ -1832,7 +1834,16 @@ fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
             format!(
                 "<div style=\"margin:0 0 16px\">{}{}{field}{button}{second}{}</div>\n",
                 sentence("Während der Bestätigung:", waiting),
-                sentence("Meistens:", prompt),
+                // A heading only where the sentence is one of several cases.
+                sentence(
+                    match (alternative, second_button, waiting) {
+                        (Some(_), _, _) => "Meistens:",
+                        (_, Some(_), _) => "Nur wer den Newsletter abonniert hat:",
+                        (_, _, Some(_)) => "Danach:",
+                        _ => "",
+                    },
+                    prompt,
+                ),
                 sentence("Im anderen Fall:", alternative),
             )
         }
