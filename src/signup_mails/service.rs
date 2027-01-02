@@ -100,6 +100,7 @@ async fn build(store: &Store, kind: Kind, input: Input, accent: &str) -> Result<
     ctx.allow_form = kind == Kind::PageSignup;
     ctx.allow_report = kind == Kind::SendReport;
     ctx.allow_others = kind == Kind::PageUnsubscribed;
+    ctx.allow_controls = kind.is_state();
     ctx.allow_frame = true;
     let c = crate::mail_blocks::content(
         blocks.as_ref(),
@@ -300,6 +301,9 @@ impl Target {
         if self.kind == Kind::Invitation {
             return crate::verwaltung::invitation_mail(&self.sender, accent, to, link);
         }
+        if self.kind == Kind::AccessNotice {
+            return crate::verwaltung::access_mail(&self.sender, to, link);
+        }
         crate::versand::report_mail_of(&self.sender, accent, to, &team::sample_report(link))
     }
 
@@ -447,7 +451,7 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
     }
     let all = ctx.store.newsletter_liste().await?;
     if let Some(first) = all.first()
-        && !has_mail(first.id, newsletter, kind)
+        && !has_mail(first.id, all.len() > 1, newsletter, kind)
     {
         return Err(Error::State(format!(
             "Diese Mail gilt für alle Newsletter und wird bei „{}“ bearbeitet.",
@@ -503,9 +507,18 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
 
 /// One request for new unsubscribe links gets one mail for all subscriptions, sent in the version of the first
 /// newsletter (`web::unsubscribe_link`): only that one exists.
-fn has_mail(first: u64, newsletter: u64, kind: Kind) -> bool {
-    // An invitation leads to all newsletters of the customer, so there is one as well.
-    !matches!(kind, Kind::UnsubscribeLink | Kind::Invitation) || newsletter == first
+fn has_mail(first: u64, several: bool, newsletter: u64, kind: Kind) -> bool {
+    // With one newsletter nobody can sign up for several.
+    if kind == Kind::PagePendingSeveral && !several {
+        return false;
+    }
+    // An invitation leads to all newsletters of the customer, and a state of the reader pages is the same for all.
+    !(kind.is_state()
+        || matches!(
+            kind,
+            Kind::UnsubscribeLink | Kind::Invitation | Kind::AccessNotice
+        ))
+        || newsletter == first
 }
 
 /// Every mail and page of each newsletter the person may change.
@@ -513,11 +526,15 @@ pub async fn list(ctx: &Ctx<'_>) -> Result<Vec<Value>, Error> {
     let mut out = Vec::new();
     let all = ctx.store.newsletter_liste().await?;
     let first = all.first().map_or(0, |n| n.id);
+    let several = all.len() > 1;
     for n in all {
         if !ctx.newsletters.contains(&n.id) {
             continue;
         }
-        for kind in Kind::ALL.into_iter().filter(|&k| has_mail(first, n.id, k)) {
+        for kind in Kind::ALL
+            .into_iter()
+            .filter(|&k| has_mail(first, several, n.id, k))
+        {
             out.push(target(ctx, n.id, kind).await?.summary(ctx.public_url));
         }
     }

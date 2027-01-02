@@ -13,9 +13,28 @@ export type Kind =
   | 'page_confirmed'
   | 'page_unsubscribed'
   | 'page_link_expired'
+  | 'page_pending_all'
+  | 'page_signed_up'
+  | 'page_confirm'
+  | 'page_already'
+  | 'page_unsub'
+  | 'page_unsub_request'
+  | 'page_unsub_sent'
+  | 'page_unsub_invalid'
+  | 'page_closed'
+  | 'page_busy'
+  | 'page_busy_unsub'
+  | 'page_error'
+  | 'page_not_found'
+  | 'page_tag_confirm'
+  | 'page_tag_confirmed'
+  | 'page_tag_leave'
+  | 'page_tag_left'
+  | 'page_tag_invalid'
+  | 'access_notice'
   | 'invitation'
   | 'send_report';
-export type Section = 'signup' | 'system' | 'pages' | 'team';
+export type Section = 'signup' | 'system' | 'pages' | 'states' | 'team';
 
 export type MailSummary = {
   key: string;
@@ -88,6 +107,7 @@ export const sections: { id: Section; title: string; hint: string }[] = [
   { id: 'system', title: 'Systemmails', hint: 'Mails, die Leser selbst anfordern.' },
   { id: 'pages', title: 'Seiten', hint: 'Die Anmeldeseite und was Leser im Browser sehen, nachdem sie sich eingetragen, bestätigt oder abgemeldet haben.' },
   { id: 'team', title: 'Mails ans Team', hint: 'Mails an Personen, die in der Verwaltung mitarbeiten, nicht an Leser.' },
+  { id: 'states', title: 'Weitere Seiten', hint: 'Bestätigen, Abmelden, Vormerkung und was Leser sehen, wenn etwas nicht geht. Gilt für alle Newsletter.' },
 ];
 
 export function stateLabel(state: MailState): string {

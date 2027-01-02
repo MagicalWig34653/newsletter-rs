@@ -33,7 +33,7 @@
   });
 </script>
 
-<PageHeader title="Mails an Leser" description="Was Leser bekommen und sehen: Mails rund um die Anmeldung, die Mail mit einem neuen Abmelde-Link und die Seiten nach Anmelden, Bestätigen und Abmelden." />
+<PageHeader title="Mails an Leser" description="Alle Mails und Seiten zum Ändern: was Leser bekommen und sehen, und die Mails an Ihr Team." />
 
 {#if loadError}
   <LoadError text="Die Mails und Seiten konnten nicht geladen werden." erneut={load} />

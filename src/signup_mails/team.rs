@@ -10,6 +10,11 @@ pub(super) const SETUP_LINK: Placeholder = Placeholder {
     label: "Einrichtungslink",
     required: true,
 };
+pub(super) const ADMIN_LINK: Placeholder = Placeholder {
+    code: "{{admin_link}}",
+    label: "Link zur Verwaltung",
+    required: true,
+};
 pub(super) const VALID_FOR: Placeholder = Placeholder {
     code: "{{valid_for}}",
     label: "Gültigkeit",
@@ -60,6 +65,13 @@ impl TeamValues {
                 (SETUP_LINK.code, link.into()),
                 (VALID_FOR.code, valid_for.into()),
             ],
+            advice: None,
+        }
+    }
+
+    pub fn access(link: &str) -> TeamValues {
+        TeamValues {
+            values: vec![(ADMIN_LINK.code, link.into())],
             advice: None,
         }
     }
@@ -192,6 +204,26 @@ pub(super) fn default_template(kind: Kind) -> Template {
                 text_block("Der Link ist **{{valid_for}} gültig** und nur einmal verwendbar."),
                 help(),
                 text_block(crate::admin_mail::INVITATION_UNEXPECTED),
+                text_block("Freundliche Grüße\n{{customer}}"),
+            ],
+        );
+    }
+    if kind == Kind::AccessNotice {
+        return mail(
+            "Ihr Zugang zur Newsletter-Verwaltung von {{customer}}",
+            vec![
+                whole,
+                small("**{{customer}}**", None),
+                heading_block("Sie haben jetzt auch Zugang"),
+                text_block(
+                    "Guten Tag,\n\nSie haben jetzt auch Zugang zum Newsletter von {{customer}}. Sie melden sich \
+                     wie gewohnt an und wählen oben den Newsletter.",
+                ),
+                button_block("Zur Verwaltung", ADMIN_LINK.code),
+                help(),
+                text_block(
+                    "Noch keine Anmeldung eingerichtet? Dann auf der Anmeldeseite „Passwort vergessen“ wählen.",
+                ),
                 text_block("Freundliche Grüße\n{{customer}}"),
             ],
         );

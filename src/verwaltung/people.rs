@@ -12,7 +12,8 @@ pub(super) async fn hint(a: &App, customer: u64, id: u64) {
     };
     match a.o.store.mailserver_standard(customer).await {
         Ok(Some(ms)) if !person.gesperrt => {
-            let mail = zugang_mail(&ms.absender_name, &person.email, &a.o.public_url);
+            let st = a.o.store.fuer(customer);
+            let mail = zugang_mail(&st, &ms.absender_name, &person.email, &a.o.public_url).await;
             a.outbox.send("Invitation", ms, mail);
         }
         Ok(_) => {}
@@ -259,7 +260,8 @@ pub(super) async fn person_change(
                             button: "Speichern und E-Mail senden",
                         }
                     );
-                    let m = zugang_mail(&ms.absender_name, &p.email, &a.o.public_url);
+                    let st = a.o.store.fuer(k.id);
+                    let m = zugang_mail(&st, &ms.absender_name, &p.email, &a.o.public_url).await;
                     mail = Some((click, ms, m));
                 }
             }

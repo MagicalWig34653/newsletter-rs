@@ -5255,8 +5255,7 @@ of both.
   customer's first newsletter, because it leads to all of them; the report exists per newsletter. The setup link is
   required. Numbers and addresses of a report are blocks of their own; the address list disappears when everybody was
   reached. Imprint and privacy policy are not asked for there. **Reason:** these mails go to colleagues.
-- **Not editable, on purpose:** mails for resetting a sign-in and the notice to people who already have an account
-  (security mails of the program), and pages that only carry a function or an error.
+- **Not editable:** replaced on 2027-01-02, see below.
 
 ## 2027-01-01 – Resend to the unreached only, built (cards ECA27C32, 043186DB)
 
@@ -5303,6 +5302,22 @@ of both.
   button of the mail program wants no more mail.
 - **Subscribing again** needs the confirmation that the person asked for it, only for people ticked one by one.
   **Reason:** already the confirmation mail is a mail to somebody who left.
+
+## 2027-01-02 – Every state of a reader page and the account notice are editable (card 7B2A7130)
+
+Replaces the bullet "Not editable, on purpose" of 2027-01-01. **Reason:** the review and Lino: no element that cannot be
+influenced; no exception was decided.
+
+- **Each state of the reader app is a page under „Mails an Leser“ → „Weitere Seiten“**, once per customer (at the first
+  newsletter); `{{newsletter}}` and `{{tag}}` are filled when shown. Unchanged pages keep the words built into the app.
+- **Buttons, field labels and conditional sentences are one block „Knöpfe und Felder“**: it can be moved and renamed, not
+  removed. **Reason:** without it the page does nothing.
+- **The notice to a person who already has an account is editable** („Mails ans Team“); unchanged it goes out as the
+  plain text mail as before. The link to the administration is required.
+- **On the canvas the newsletter footer stands below the mail card**, as in the sent mail; the warning about a missing
+  unsubscribe link stands next to the footer or the field being edited.
+- **Still fixed (named on the card):** mails for resetting a sign-in (security mails, not part of the card), the fallback
+  pages without JavaScript (one-click unsubscribe), and messages of form checks and the bot check.
 
 ## 2027-01-02 – Own access: assistants and open links belong to it (card AE1FEAE0)
 - **A new or removed password and „Überall außer hier abmelden“ disconnect connected assistants,** not only the way by link

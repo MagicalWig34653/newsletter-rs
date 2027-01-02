@@ -63,7 +63,25 @@ async fn reader_pages_are_lists_with_sections_and_default_pages_reach_readers() 
             ("page_confirmed", "pages"),
             ("page_unsubscribed", "pages"),
             ("page_link_expired", "pages"),
+            ("page_signed_up", "states"),
+            ("page_confirm", "states"),
+            ("page_already", "states"),
+            ("page_unsub", "states"),
+            ("page_unsub_request", "states"),
+            ("page_unsub_sent", "states"),
+            ("page_unsub_invalid", "states"),
+            ("page_closed", "states"),
+            ("page_busy", "states"),
+            ("page_busy_unsub", "states"),
+            ("page_error", "states"),
+            ("page_not_found", "states"),
+            ("page_tag_confirm", "states"),
+            ("page_tag_confirmed", "states"),
+            ("page_tag_leave", "states"),
+            ("page_tag_left", "states"),
+            ("page_tag_invalid", "states"),
             ("invitation", "team"),
+            ("access_notice", "team"),
             ("send_report", "team"),
         ],
         "{v}"
@@ -352,10 +370,12 @@ async fn unsubscribe_link_mail_is_changed_tested_published_and_sent() {
 #[tokio::test]
 async fn reader_pages_the_assistant_takes_the_new_kinds() {
     let app = start().await;
+    // A test mail of the assistant goes to a named test address only.
+    app.pruefadressen(&unique("assistant-tester")).await;
     let mut mcp = app.mcp(&[]);
     let (err, text, list) = mcp.werkzeug("signup_mails", json!({}));
     assert!(!err, "{text}");
-    assert_eq!(list["mails"].as_array().unwrap().len(), 11, "{list}");
+    assert_eq!(list["mails"].as_array().unwrap().len(), 29, "{list}");
     assert!(text.contains("Anmeldung bestätigt"), "{text}");
 
     let (err, text, _) = mcp.werkzeug(
@@ -390,6 +410,33 @@ async fn reader_pages_the_assistant_takes_the_new_kinds() {
     assert!(!err && text.contains("{{unsubscribe_link}}"), "{text}");
     let (err, text, _) = mcp.werkzeug("signup_mail_read", json!({"kind": "page_other"}));
     assert!(err && text.contains("page_link_expired"), "{text}");
+
+    // A further state of the reader pages and the notice about an account go the same way (card 7B2A7130).
+    for (kind, blocks) in [
+        (
+            "page_error",
+            json!([{"type": "text", "text": "Vom Assistenten: bitte später."}, {"type": "controls", "button": "Noch einmal"}]),
+        ),
+        (
+            "access_notice",
+            json!([{"type": "text", "text": "Vom Assistenten: willkommen."}, {"type": "button", "label": "Los", "url": "{{admin_link}}"}]),
+        ),
+    ] {
+        let (err, text, _) = mcp.werkzeug(
+            "signup_mail_save",
+            json!({"kind": kind, "subject": "Vom Assistenten", "blocks": blocks}),
+        );
+        assert!(!err, "{kind}: {text}");
+        let (err, text, _) = mcp.werkzeug("signup_mail_test", json!({"kind": kind}));
+        assert!(!err, "{kind}: {text}");
+        let (err, text, _) = mcp.werkzeug("signup_mail_publish", json!({"kind": kind}));
+        assert!(!err, "{kind}: {text}");
+    }
+    let settings: Value = app.get("/api/settings").await.json().await.unwrap();
+    assert_eq!(
+        settings["texts"]["page_error"]["controls"]["button"], "Noch einmal",
+        "{settings}"
+    );
 }
 
 #[tokio::test]
@@ -651,4 +698,92 @@ async fn the_list_of_other_newsletters_is_a_block_of_the_page() {
     assert_eq!(words["title"], "Das kommt weiter:", "{v}");
     assert_eq!(words["button"], "Alles abbestellen", "{v}");
     assert_eq!(words["done"], "Nun kommt nichts mehr.", "{v}");
+}
+
+/// Every page with words of its own: (kind, the button text to change, if it has one).
+const STATE_PAGES: [(&str, Option<&str>); 17] = [
+    ("page_signed_up", None),
+    ("page_confirm", Some("Anmeldung bestätigen")),
+    ("page_already", None),
+    ("page_unsub", Some("Abmelden")),
+    ("page_unsub_request", Some("Abmelde-Link senden")),
+    ("page_unsub_sent", None),
+    ("page_unsub_invalid", Some("Abmelde-Link senden")),
+    ("page_closed", None),
+    ("page_busy", Some("Zur Anmeldung")),
+    ("page_busy_unsub", Some("Zurück zum Formular")),
+    ("page_error", Some("Zur Anmeldung")),
+    ("page_not_found", Some("Zur Anmeldung")),
+    ("page_tag_confirm", Some("Bestätigen")),
+    ("page_tag_confirmed", None),
+    ("page_tag_leave", Some("Nur diese Mails beenden")),
+    ("page_tag_left", None),
+    ("page_tag_invalid", None),
+];
+
+#[tokio::test]
+async fn every_state_of_a_reader_page_takes_own_words() {
+    // Card 7B2A7130: no element a reader sees that cannot be changed.
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let settings: Value = app.get("/api/settings").await.json().await.unwrap();
+    assert!(settings["texts"].is_null(), "{settings}");
+    for (kind, button) in STATE_PAGES {
+        let key = key_of(&app, &chef, kind).await;
+        let (s, v) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+        assert_eq!(s, 200, "{v}");
+        assert_eq!(v["section"], "states", "{kind}: {v}");
+        assert_eq!(v["state"], "default", "{kind}: {v}");
+        let mut blocks = v["current"]["blocks"].as_array().unwrap().clone();
+        if let Some(usual) = button {
+            let c = blocks
+                .iter_mut()
+                .find(|b| b["type"] == "controls")
+                .unwrap_or_else(|| panic!("{kind}: no controls: {v}"));
+            assert_eq!(c["button"], usual, "{kind}");
+            c["button"] = json!(format!("Knopf {kind}"));
+            // The page that ends tag mails has the button to leave the newsletter, too.
+            if kind == "page_tag_leave" {
+                assert_eq!(c["second_button"], "Auch vom Newsletter abmelden");
+            }
+        }
+        blocks.insert(
+            2,
+            json!({"type": "text", "text": format!("Eigene Zeile {kind}")}),
+        );
+        publish_page(&app, &chef, kind, &format!("Titel {kind}"), json!(blocks)).await;
+        let settings: Value = app.get("/api/settings").await.json().await.unwrap();
+        let page = &settings["texts"][kind];
+        assert_eq!(page["title"], format!("Titel {kind}"), "{kind}: {settings}");
+        assert!(
+            page.to_string().contains(&format!("Eigene Zeile {kind}")),
+            "{page}"
+        );
+        if button.is_some() {
+            assert_eq!(
+                page["controls"]["button"],
+                format!("Knopf {kind}"),
+                "{page}"
+            );
+        }
+    }
+    // The controls of a page cannot be removed, and no other page takes them.
+    let key = key_of(&app, &chef, "page_unsub").await;
+    let (s, e) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{key}"),
+            json!({"subject": "x", "blocks": [{"type": "text", "text": "nur Text"}]}),
+        )
+        .await;
+    assert_eq!(s, 422, "{e}");
+    let key = key_of(&app, &chef, "page_confirmed").await;
+    let (s, e) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{key}"),
+            json!({"subject": "x", "blocks": [{"type": "controls", "button": "Weiter"}]}),
+        )
+        .await;
+    assert_eq!(s, 422, "{e}");
 }

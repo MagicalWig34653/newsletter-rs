@@ -654,6 +654,8 @@
   }
   // Buttons on the white of the mail, also in the dark look.
   const paperButton = 'border-[#d4d4d8] bg-white text-[#1f2937] hover:bg-[#f4f4f5] hover:text-[#1f2937]';
+  const belowCard = $derived(newsletter && !frame);
+  const footerChosen = $derived(selected !== null && !!blocks?.[selected] && selected >= contentEnd);
   const canvasWidth = $derived(width === 'phone' ? 'max-w-[375px]' : 'max-w-[640px]');
 </script>
 
@@ -723,6 +725,7 @@
             {#key keys[selected]}
               <BlockSettings {target} defaults={partDefaults} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
             {/key}
+            {#if footerChosen}<div class="mt-3">{@render footerWarning()}</div>{/if}
           </div>
         {:else if blocks?.length}
           <p class="m-0 border-b pb-4 text-sm text-muted-foreground">Einen Baustein in der {target === 'page' ? 'Seite' : 'Mail'} anklicken, um ihn einzustellen.</p>
@@ -750,16 +753,24 @@
       <div class="mail-stage min-w-0 rounded-xl border bg-[#f4f4f5] p-3 sm:p-6" data-testid="mail-canvas" bind:this={stage} use:styled={frame ? '' : (canvasPage?.background ?? '')}>
         {#if renderFailed}<div class="mb-3"><Meldung>{renderFailed} Ihre Bausteine sind nicht verloren.</Meldung></div>{/if}
         {#if blockError}<div class="mb-3"><Meldung art="warnung">{blockError.text}</Meldung></div>{/if}
-        {@render footerWarning()}
         <!-- With a frame the card is as wide as the finished mail and has no inset of its own: the frame brings them. -->
         <div class:reader-phone={width === 'phone'} class="mail-card mx-auto w-full {canvasWidth} rounded-lg bg-white text-[#1f2937] {frame ? 'overflow-hidden' : readerMail ? `${cardWidth > 456 ? '' : 'reader-narrow'} ${flushLogo ? 'reader-flush' : ''}` : 'px-4 pt-6 pb-2 sm:px-8 sm:pt-8'}" bind:clientWidth={cardWidth} role="list" aria-label={target === 'page' ? 'Seite' : 'Mail'} use:styled={frame ? (width === 'desktop' ? 'max-width:600px' : '') : canvasPage ? `${canvasPage.card};${width === 'desktop' ? `max-width:${canvasPage.width}px` : ''}` : ''}>
           {#if frame}
             <ReaderFrame {frame} page={target === 'page'}>{@render canvasBody()}</ReaderFrame>
           {:else}
             {@render canvasBody()}
-            {#if footerNote && !ownFooter}<p class="mail-footer-note m-0 mt-4 border-t border-[#e5e7eb] bg-white px-2 pt-3 pb-2 text-xs text-[#6b7280]" data-testid="footer-note">{footerNote}</p>{/if}
+            {#if footerNote && !ownFooter && !belowCard}<p class="mail-footer-note m-0 mt-4 border-t border-[#e5e7eb] bg-white px-2 pt-3 pb-2 text-xs text-[#6b7280]" data-testid="footer-note">{footerNote}</p>{/if}
           {/if}
         </div>
+        <!-- As it goes out (`mailer::FOOTER_OPEN`): a strip of its own below the mail, with the page colour between. -->
+        {#if belowCard}
+          <div class="mx-auto mt-8 w-full border-t border-[#cccccc] {width === 'phone' ? 'max-w-[375px]' : 'max-w-[600px]'}" data-testid="footer-strip">
+            {@render footerLinesArea('px-3 pt-4 pb-6')}
+            {#if footerNote && !ownFooter}<p class="mail-footer-note m-0 bg-white px-3 pt-4 pb-6 text-xs text-[#6b7280]" data-testid="footer-note">{footerNote}</p>{/if}
+          </div>
+        {/if}
+        <!-- Where the footer is, or beside the field it is typed into: never out of sight above a long mail. -->
+        {#if !footerChosen}<div class="mt-3">{@render footerWarning()}</div>{/if}
       </div>
     </div>
     {#if sheet && selected !== null && blocks?.[selected]}
@@ -771,6 +782,7 @@
           {#key keys[selected]}
             <BlockSettings {target} defaults={partDefaults} block={blocks[selected]} error={blockError && blockError.index === selected ? blockError.text : null} onchange={(b) => selected !== null && change(selected, b)} onrefresh={() => refreshed++} onremove={() => selected !== null && remove(selected)} />
           {/key}
+          {#if footerChosen}<div class="mt-3">{@render footerWarning()}</div>{/if}
         </div>
     {/if}
   {:else if mode === 'text' && typeable}
@@ -853,11 +865,15 @@
               {/if}
             </div>
           {/if}
-          {#if blocks && contentEnd < blocks.length}
-            <div class="mail-footer mt-4 border-t border-[#e5e7eb] bg-white px-2 pt-3 pb-2 text-[#5f6670]" role="presentation" data-testid="footer-lines">
-              {#each blocks.slice(contentEnd) as b, n (keys[contentEnd + n])}{@render slot(b, contentEnd + n)}{/each}
-            </div>
-          {/if}
+          {#if !belowCard}{@render footerLinesArea('mt-4 border-t border-[#e5e7eb] px-2 pt-3 pb-2')}{/if}
+{/snippet}
+
+{#snippet footerLinesArea(frameClass: string)}
+  {#if blocks && contentEnd < blocks.length}
+    <div class="mail-footer bg-white text-[#5f6670] {frameClass}" role="presentation" data-testid="footer-lines">
+      {#each blocks.slice(contentEnd) as b, n (keys[contentEnd + n])}{@render slot(b, contentEnd + n)}{/each}
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet chooser(at: number)}
@@ -906,7 +922,7 @@
             <span class="px-1 text-xs font-medium">{blockName(b)}</span>
             <button type="button" aria-label="Nach oben" title="Nach oben" disabled={i === (hasPage ? 1 : 0)} onclick={(e) => { e.stopPropagation(); move(i, i - 1); }}><ArrowUp size={14} aria-hidden="true" /></button>
             <button type="button" aria-label="Nach unten" title="Nach unten" disabled={i === blocks.length - 1} onclick={(e) => { e.stopPropagation(); move(i, i + 1); }}><ArrowDown size={14} aria-hidden="true" /></button>
-            {#if b.type !== 'form'}
+            {#if b.type !== 'form' && b.type !== 'controls'}
               <button type="button" aria-label="Kopieren" title="Kopieren" onclick={(e) => { e.stopPropagation(); copy(i); }}><Copy size={14} aria-hidden="true" /></button>
               <button type="button" aria-label="Löschen" title="Löschen" onclick={(e) => { e.stopPropagation(); remove(i); }}><Trash2 size={14} aria-hidden="true" /></button>
             {/if}
@@ -963,10 +979,13 @@
 
 <style>
   /* The canvas shows the server's mail HTML; the admin's base styles must not reset it. */
-  .mail-card :global(ul) {
+  /* The footer lines stand below the card and look and behave like the mail itself. */
+  .mail-card :global(ul),
+  .mail-footer :global(ul) {
     list-style: disc;
   }
-  .mail-card :global(a) {
+  .mail-card :global(a),
+  .mail-footer :global(a) {
     pointer-events: none;
   }
   .mail-footer :global(a) {
@@ -975,7 +994,8 @@
   .mail-card :global(a.frame-link) {
     pointer-events: auto;
   }
-  .mail-card :global(.placeholder-mark) {
+  .mail-card :global(.placeholder-mark),
+  .mail-footer :global(.placeholder-mark) {
     display: inline-block;
     border-radius: 4px;
     background: #dbeafe;
@@ -986,11 +1006,13 @@
   }
   /* A pasted piece may be wider than a phone: its pictures and tables shrink to the mail, like in a mail app.
      Pasted mails set their own inline max-width (e.g. 600px), so only !important wins here. */
-  .mail-card :global(img) {
+  .mail-card :global(img),
+  .mail-footer :global(img) {
     max-width: 100% !important;
     height: auto !important;
   }
-  .mail-card :global(table) {
+  .mail-card :global(table),
+  .mail-footer :global(table) {
     max-width: 100% !important;
   }
   /* The toolbar with the save button stays in view while the mail scrolls. */

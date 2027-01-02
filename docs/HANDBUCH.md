@@ -63,6 +63,9 @@ A lean, open-source newsletter system in Rust: people sign up on a web page, con
   Name and accent colour come from the configuration; the colour is adjusted automatically for both modes so that
   the contrast is sufficient. The signup page is designed like the other reader pages under “Mails an Leser”
   (texts and images above and below the form; the form is a fixed block).
+  Every state of the reader pages (confirm, unsubscribe, preregistration, errors; „Weitere Seiten“) and the notice to a
+  person who already has an account can be changed there too; buttons and field labels are one block, movable but not
+  removable. Still fixed: mails for resetting a sign-in, the fallback pages without JavaScript and messages of form checks.
 - **Security**: strict Content Security Policy without third-party sources, `nosniff`, `Referrer-Policy:
   no-referrer`, `Cache-Control: no-store` on all API responses.
 - `GET /health` reports that the process is alive; `GET /ready` checks database and schema (`/healthz` is an alias).
