@@ -2170,6 +2170,12 @@ await visitor.getByRole('button', { name: 'Link an mich schicken' }).waitFor();
   await statePost('request-link', { email: 'chef@example.test' });
   assert.match(await mail('chef@example.test', subject, before), /030 000000/);
   await shootMail('chef@example.test', subject, 'fixed-mail-sent');
+  // The delivered mail fits a phone: its long link wraps.
+  const [sentId] = await knownMessages('chef@example.test', subject).then((ids) => [...ids].filter((id) => !before.has(id)));
+  const onPhone = await newPage(PHONE);
+  await onPhone.setContent((await (await fetch(`${API}/api/v1/message/${sentId}`)).json()).HTML);
+  assert.equal(await onPhone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 0, 'the account mail is wider than a phone');
+  await onPhone.context().close();
 
   // The messages of the forms: one line each.
   let release;
@@ -2211,6 +2217,8 @@ await visitor.getByRole('button', { name: 'Link an mich schicken' }).waitFor();
   assert.ok(subscribed.ok, `subscribe: ${subscribed.status}`);
   await plain.goto(link(await mail(address, ''), '/confirm'));
   await plain.locator('form button').first().waitFor();
+  const heading = await plain.locator('h1').first().evaluate((h) => parseFloat(getComputedStyle(h).fontSize));
+  assert.ok(heading >= 22, `the heading without JavaScript is ${heading} px`);
   await readerShot(plain, 'fixed-noscript-button');
   await plain.locator('form button').first().click();
   await plain.getByRole('heading', { name: 'Schön, dass Sie dabei sind' }).waitFor();

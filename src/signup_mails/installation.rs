@@ -239,7 +239,13 @@ pub async fn account_mail(
                 team: TeamValues::of(values),
                 ..Values::default()
             };
-            render(&t, &values, &footer, customer.color(), to)
+            let mut mail = render(&t, &values, &footer, customer.color(), to);
+            // The link stands in the words here, not behind a button: on a phone it wraps instead of pushing the mail
+            // wider than the screen.
+            mail.html = mail
+                .html
+                .map(|h| h.replacen("<body style=\"", "<body style=\"word-break:break-word;", 1));
+            mail
         }
         None => usual_mail(kind, sender, &values, to),
     }

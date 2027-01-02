@@ -828,6 +828,8 @@ async fn button_without_script(
                     sender,
                     &format!("{prompt}{}", form(&button))
                 )
+                // The app's styles take the size from a bare heading; the app writes its own with these classes.
+                .replacen("<h1>", "<h1 class=\"mb-5 text-2xl font-semibold\">", 1)
             )
         }
         None => format!(
