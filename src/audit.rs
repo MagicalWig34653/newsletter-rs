@@ -443,6 +443,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
         "Frühere Fassung einer Anmelde-Mail zurückgeholt",
     ),
     (
+        "reader_message.save",
+        Area::Settings,
+        "Meldung im Formular geändert",
+    ),
+    (
         "signup_mail.enabled",
         Area::Settings,
         "Willkommens-Mail geschaltet",
@@ -783,12 +788,16 @@ fn readable(action: &str, object_type: &str, details: &str) -> String {
         },
         "form.link_address" => text.replace("customer default", "Standard des Newsletters"),
         "mailserver.test" if text == "fehlgeschlagen" => "nicht zugestellt".into(),
+        "reader_message.save" => {
+            crate::reader_messages::by_key(&text).map_or_else(String::new, |m| m.label.to_string())
+        }
         a if a.starts_with("signup_mail.") => {
             // Details are "<newsletter key>-<kind>[: an|aus]", e.g. "newsletter-3-page_confirmed".
+            // "installation-<kind>" for the texts of the whole installation. No kind contains a "-".
             let (key, state) = text.split_once(": ").unwrap_or((text.as_str(), ""));
             let kind = key
-                .splitn(3, '-')
-                .nth(2)
+                .rsplit('-')
+                .next()
                 .and_then(crate::signup_mails::Kind::parse);
             let mail = match kind {
                 Some(k) if k.is_page() => format!("Seite „{}“", k.label()),
@@ -1177,6 +1186,23 @@ mod tests {
                 "newsletter-12-unsubscribe_link"
             ),
             "Neuer Abmelde-Link"
+        );
+        // Texts of the whole installation and messages of the forms are named too.
+        assert_eq!(
+            readable(
+                "signup_mail.publish",
+                "newsletter",
+                "installation-signin_reset"
+            ),
+            crate::signup_mails::Kind::parse("signin_reset")
+                .unwrap()
+                .label()
+        );
+        assert_eq!(
+            readable("reader_message.save", "newsletter", "invalid_email"),
+            crate::reader_messages::by_key("invalid_email")
+                .unwrap()
+                .label
         );
     }
 
