@@ -641,9 +641,11 @@
   .draft-view.conflicted.has-bar {
     padding-bottom: 0;
   }
+}
+/* On a phone „Speichern“ steps aside altogether: it has no room in the toolbar, and „Meine Fassung behalten“ saves. */
+@media (max-width: 639px) {
   .draft-view.conflicted .mail-toolbar .mail-save {
-    position: static;
-    box-shadow: none;
+    display: none;
   }
 }
 
