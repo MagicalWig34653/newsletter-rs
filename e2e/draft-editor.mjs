@@ -668,12 +668,17 @@ await q.close();
   };
   // Answered here, so the session on the server stays for the rest of the test.
   await p.route(signOutUrl, (route) => route.fulfill({ status: 200, json: {} }));
+  // The sign-in page offers the passkey at once, and the virtual device here takes it without being asked: signed in
+  // again within a moment, so the message is gone before it is seen. An answer without an offer, and no error in the console.
+  const offerUrl = (url) => url.pathname === '/admin/api/passkey/options';
+  await p.route(offerUrl, (route) => route.fulfill({ status: 202, json: {} }));
   p.on('request', record);
   const atOnce = { subject: 'Sprechzeiten: gleich abgemeldet', body: 'Direkt nach dem Tippen abgemeldet.' };
   await type(atOnce);
   await signOut.click();
   await p.getByText('Sie sind abgemeldet.').waitFor();
   p.off('request', record);
+  await p.unroute(offerUrl);
   assert.deepEqual(order, [`/admin/api/campaigns/${id}`, '/admin/api/sign-out'], 'signed out before the text was saved');
   await p.goto(`${BASE}/admin/drafts/${id}`);
   await saved();

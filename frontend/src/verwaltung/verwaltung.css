@@ -623,6 +623,13 @@
   }
 }
 
+/* A paused send on a phone: „Speichern“ is a bar at the lower edge too, so it stands on top of this one. */
+@media (max-width: 639px) and (min-height: 501px) {
+  .draft-view:has(.release-bar) .mail-toolbar .mail-save {
+    bottom: calc(var(--release-bar, 10rem) + 0.75rem);
+  }
+}
+
 /* The subject is the title of the draft and typed where it is shown. */
 .draft-subject {
   display: block;

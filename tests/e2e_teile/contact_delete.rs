@@ -215,6 +215,93 @@ async fn a_blocked_address_does_not_come_back_by_changing_an_address() {
     app.mail_id(&blocked, "Bitte bestätigen").await;
 }
 
+/// The link from the mail of an address change, by the page's button and by the form without JavaScript: the block list
+/// of the customer the person belongs to decides, whatever another customer has blocked.
+#[tokio::test]
+async fn a_confirmed_address_change_counts_the_block_list_of_the_own_customer() {
+    let app = start().await;
+    let w = app.verwalter(&["Verwaltung"]).await;
+    let v = app
+        .ok_post(&w, "customers", json!({"name": "Beispielverein"}))
+        .await;
+    let club = v["id"].as_u64().unwrap();
+    let server = app.ms_eingabe("Beispielverein", "verein@example.test", true);
+    let (s, v) = app.k_post(&w, club, "mail-servers", server).await;
+    assert_eq!(s, 200, "{v}");
+
+    for script in [true, false] {
+        for (own_block, old, new) in [
+            (true, unique("ownold"), unique("ownnew")),
+            (false, unique("otherold"), unique("othernew")),
+        ] {
+            let case = format!("script: {script}, blocked by the own customer: {own_block}");
+            // A confirmed recipient of the second customer.
+            let (s, v) = app
+                .k_post(&w, club, "recipients", json!({"email": old}))
+                .await;
+            assert_eq!(s, 200, "{case}: {v}");
+            let id = v["id"].as_u64().unwrap();
+            let l = app
+                .mail_mit_link(
+                    &old,
+                    "Bitte bestätigen Sie",
+                    "/c/beispielverein/confirm",
+                    false,
+                )
+                .await;
+            let r = app
+                .post_json("/api/confirm", json!({"token": token(&l)}))
+                .await;
+            assert_eq!(r.status(), 200, "{case}");
+
+            // The change is asked for, and its mail is in the mailbox.
+            let path = format!("recipients/{id}/address");
+            let (s, v) = app.k_post(&w, club, &path, json!({"email": new})).await;
+            assert_eq!(s, 200, "{case}: {v}");
+            let l = app
+                .mail_mit_link(
+                    &new,
+                    "Bitte bestätigen Sie",
+                    "/c/beispielverein/confirm",
+                    false,
+                )
+                .await;
+
+            // Meanwhile one of the two customers deletes and blocks the new address.
+            let customer = if own_block { club } else { 1 };
+            let blocked = sqlx::query(
+                "INSERT INTO contacts (mandant_id, email, status, source, signup_at) \
+                 VALUES (?, ?, 'subscribed', 'website', NOW(3))",
+            )
+            .bind(customer)
+            .bind(&new)
+            .execute(app.store.pool())
+            .await
+            .unwrap()
+            .last_insert_id();
+            let body = json!({"contacts": [blocked], "block": true, "confirm": true});
+            let (s, v) = app.k_post(&w, customer, "contacts/delete", body).await;
+            assert_eq!((s, &v["blocked"]), (200, &json!(1)), "{case}: {v}");
+
+            let status = if script {
+                app.post_json("/api/confirm", json!({"token": token(&l)}))
+                    .await
+                    .status()
+            } else {
+                let url = format!("{}/confirm?token={}", app.base, token(&l));
+                app.http.post(url).send().await.unwrap().status()
+            };
+            assert_eq!(status, if own_block { 404 } else { 200 }, "{case}");
+            let now: String = sqlx::query_scalar("SELECT email FROM contacts WHERE id = ?")
+                .bind(id)
+                .fetch_one(app.store.pool())
+                .await
+                .unwrap();
+            assert_eq!(&now, if own_block { &old } else { &new }, "{case}");
+        }
+    }
+}
+
 /// Recipients whose address starts with `prefix`.
 async fn hits(app: &App, prefix: &str) -> i64 {
     sqlx::query_scalar("SELECT COUNT(*) FROM contacts WHERE email LIKE ?")

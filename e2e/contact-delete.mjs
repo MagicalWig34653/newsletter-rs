@@ -305,6 +305,59 @@ await p.goto(`${BASE}/admin/recipients?page=9`);
 await pager('Seite 3 von 3').waitFor();
 assert.equal(pageParam(), '3');
 
+// ---------------------------------------------------------------- Confirming a new address at a second customer
+// The block list of the person's own customer decides: what the page says and what is stored match it.
+const club = (await post('customers', { name: 'Beispielverein' })).id;
+const atClub = { 'X-Mandant': String(club) };
+await post('mail-servers', { bezeichnung: 'Vereinspost', host, port: Number(port), tls: 'none', absender_name: 'Beispielverein', absender_adresse: 'verein@example.test', standard: true }, atClub);
+const clubReader = (email) => {
+  sql(`INSERT INTO contacts (mandant_id, email, status, source, signup_at, confirmed_at, unsubscribe_token, consent_text_version)
+    VALUES (${club}, '${email}', 'subscribed', 'website', NOW(), NOW(), UUID(), 'v1')`);
+  sql(`INSERT INTO abos (contact_id, newsletter_id, status, signup_at, confirmed_at, unsubscribe_token)
+    SELECT c.id, n.id, 'subscribed', NOW(), NOW(), UUID() FROM contacts c JOIN newsletters n ON n.mandant_id = c.mandant_id AND n.standard = 1
+    WHERE c.mandant_id = ${club} AND c.email = '${email}'`);
+  return Number(sql(`SELECT id FROM contacts WHERE mandant_id = ${club} AND email = '${email}'`));
+};
+const clubKey = sql(`SELECT kennung FROM mandanten WHERE id = ${club}`);
+async function openChange(id, email) {
+  await post(`recipients/${id}/address`, { email }, atClub);
+  return `${BASE}/c/${clubKey}/confirm?token=${sql(`SELECT confirm_token FROM contacts WHERE id = ${id}`)}`;
+}
+async function confirmInBrowser(url, title) {
+  const reader = await page();
+  await reader.goto(url);
+  await reader.getByRole('button', { name: 'Anmeldung bestätigen' }).click();
+  await reader.getByRole('heading', { level: 1, name: title, exact: true }).waitFor();
+  return reader;
+}
+/** Reader pages follow the system alone; only the administration has its own theme class. */
+async function readerImages(name, s, caption) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+    await s.setViewportSize(viewport);
+    assert.ok(await s.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
+    if (!IMAGES) continue;
+    for (const mode of ['light', 'dark']) {
+      await s.emulateMedia({ colorScheme: mode });
+      await foto(s, `${IMAGES}/${name}-${device}-${mode}.png`, { handy: device === 'phone', caption });
+    }
+  }
+}
+const emailOf = (id) => sql(`SELECT email FROM contacts WHERE id = ${id}`);
+
+// Blocked by the own customer after the change was asked for: refused, the old address stays.
+const nina = clubReader('nina.sommer@example.test');
+const refusedLink = await openChange(nina, 'nina.winter@example.test');
+await post('contacts/delete', { contacts: [clubReader('nina.winter@example.test')], block: true, confirm: true }, atClub);
+const refused = await confirmInBrowser(refusedLink, 'Dieser Link ist nicht mehr gültig');
+assert.equal(emailOf(nina), 'nina.sommer@example.test');
+await readerImages('address-change-refused', refused, 'Neue Adresse ist beim eigenen Newsletter gesperrt. Hier prüfen: Der Link wird abgelehnt.');
+
+// Blocked only by the first customer: the change goes through.
+const otto = clubReader('otto.lang@example.test');
+const accepted = await confirmInBrowser(await openChange(otto, anna), 'Sie sind angemeldet');
+assert.equal(emailOf(otto), anna);
+await readerImages('address-change-accepted', accepted, 'Nur ein anderer Newsletter hat die Adresse gesperrt. Hier prüfen: Die Änderung klappt.');
+
 assert.deepEqual(errors, [], 'console errors');
 await browser.close();
 console.log('Browser E2E (deleting recipients) green.');

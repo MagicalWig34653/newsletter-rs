@@ -5332,6 +5332,13 @@ influenced; no exception was decided.
 - **„Mein Konto“ lists the assistants by name without a button of their own;** the one button covers them. **Reason:** not
   asked for; a single „Trennen“ can follow if wanted.
 
+## 2027-01-02 – A correction of a paused send names its version too (card 9FD8D37F)
+
+- **„Outdated saving is rejected (409)“ (2026-12-20, card 75584588) applies to paused sends as well.** The page sends
+  `base` there too; the message says „diesen Versand“. **Reason:** the second correction silently replaced the first.
+- **„Meine Fassung behalten“ on a paused send saves once, like „Speichern“.** **Reason:** a paused send never saves or
+  retries by itself.
+
 ## 2027-01-02 – Storage display and limit per newsletter (card 18296090)
 
 - **Per newsletter** (`mandanten.storage_limit_mb`, migration 0110, default 500). **Reason:** decided on 20.12.

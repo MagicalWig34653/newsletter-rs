@@ -553,13 +553,14 @@ impl Store {
         let Some((abo, newsletter)) = abo else {
             // Address change: only the address changes, signup and consent stay.
             // nl-frei: Öffentlicher Weg: confirmation, not a view of the administration
-            let (alt, neu): (String, String) =
-                sqlx::query_as("SELECT email, request_email FROM contacts WHERE id = ?")
-                    .bind(id)
-                    .fetch_one(&mut *tx)
-                    .await?;
+            let (customer, alt, neu): (u64, String, String) = sqlx::query_as(
+                "SELECT mandant_id, email, request_email FROM contacts WHERE id = ?",
+            )
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
             // Deleted and blocked since the change was asked for: the link no longer brings it in.
-            if crate::removal::is_blocked(&mut tx, self.mandant(), &neu).await? {
+            if crate::removal::is_blocked(&mut tx, customer, &neu).await? {
                 return Err(StoreError::NotFound);
             }
             adresse_notieren(&mut tx, id, &alt, &neu, Some(ip), now).await?;
