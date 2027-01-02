@@ -415,7 +415,7 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
         ));
     }
     if kind.is_state() {
-        let parts = |blocks: Option<&[Block]>| -> Vec<(bool, bool)> {
+        let parts = |blocks: Option<&[Block]>| -> Vec<(bool, bool, bool)> {
             blocks
                 .unwrap_or_default()
                 .iter()
