@@ -687,7 +687,7 @@ const STATE_PAGES: [(&str, Option<&str>); 17] = [
     ("page_not_found", Some("Zur Anmeldung")),
     ("page_tag_confirm", Some("Bestätigen")),
     ("page_tag_confirmed", None),
-    ("page_tag_leave", Some("Austragen")),
+    ("page_tag_leave", Some("Nur diese Mails beenden")),
     ("page_tag_left", None),
     ("page_tag_invalid", None),
 ];
@@ -713,6 +713,10 @@ async fn every_state_of_a_reader_page_takes_own_words() {
                 .unwrap_or_else(|| panic!("{kind}: no controls: {v}"));
             assert_eq!(c["button"], usual, "{kind}");
             c["button"] = json!(format!("Knopf {kind}"));
+            // The page that ends tag mails has the button to leave the newsletter, too.
+            if kind == "page_tag_leave" {
+                assert_eq!(c["second_button"], "Auch vom Newsletter abmelden");
+            }
         }
         blocks.insert(
             2,
