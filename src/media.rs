@@ -603,6 +603,51 @@ impl Fetches {
     }
 }
 
+/// 1 MB of the storage limit; the page shows sizes in the same unit.
+pub const MB: i64 = 1_000_000;
+/// Largest limit that can be entered, in MB (1 TB).
+pub const MAX_STORAGE_MB: u32 = 1_000_000;
+
+/// Storage of a newsletter: what its media take (previous versions included) and what they may take.
+#[derive(Clone, Copy)]
+pub struct Storage {
+    pub used_bytes: i64,
+    pub limit_bytes: i64,
+}
+
+fn size_text(bytes: i64) -> String {
+    if bytes < MB {
+        format!("{} KB", (bytes + 999) / 1000)
+    } else {
+        format!("{:.1} MB", bytes as f64 / MB as f64).replace('.', ",")
+    }
+}
+
+impl Storage {
+    /// Refuses a change that takes the newsletter over its limit. A change that frees space always passes.
+    fn check(self, after: i64) -> Result<(), Refusal> {
+        if after <= self.limit_bytes || after <= self.used_bytes {
+            return Ok(());
+        }
+        let remedy = "Löschen Sie unter „Medien“ Bilder oder PDFs, die in keinem Newsletter stecken \
+                      („Noch nicht verwendet“), dann geht das Hochladen wieder. Mehr \
+                      Speicher gibt, wer alle Newsletter verwaltet.";
+        Err(Refusal::Invalid(if self.used_bytes >= self.limit_bytes {
+            format!(
+                "Der Speicher ist voll ({} von {} belegt). {remedy}",
+                size_text(self.used_bytes),
+                size_text(self.limit_bytes)
+            )
+        } else {
+            format!(
+                "Die Datei passt nicht mehr in den Speicher: Frei sind {}, gebraucht werden {}. {remedy}",
+                size_text(self.limit_bytes - self.used_bytes),
+                size_text(after - self.used_bytes)
+            )
+        }))
+    }
+}
+
 pub const LOCKED_MESSAGE: &str = "Diese Datei steckt auch in Newslettern anderer, die hier nicht bearbeitet werden \
      dürfen. Ändern und löschen kann es, wer alle diese Newsletter bearbeiten darf.";
 
@@ -623,6 +668,9 @@ impl From<sqlx::Error> for Refusal {
         Refusal::Database(e)
     }
 }
+
+const MEDIA_BYTES: &str = "SELECT CAST(COALESCE(SUM(bytes + COALESCE(previous_bytes, 0)), 0) AS SIGNED) \
+     FROM media WHERE customer_id = ?";
 
 macro_rules! select_medium {
     ($rest:literal) => {
@@ -763,15 +811,42 @@ impl Store {
         Ok(uses)
     }
 
+    /// Used and allowed storage of the newsletter.
+    pub async fn media_storage_use(&self) -> Result<Storage, sqlx::Error> {
+        let limit: u32 = sqlx::query_scalar("SELECT storage_limit_mb FROM mandanten WHERE id = ?")
+            .bind(self.mandant())
+            .fetch_one(self.pool())
+            .await?;
+        Ok(Storage {
+            used_bytes: self.media_bytes().await?,
+            limit_bytes: i64::from(limit) * MB,
+        })
+    }
+
+    /// The same inside a change, with the newsletter locked until the commit: a second upload waits and then counts
+    /// this one. Must be the first statement of the transaction.
+    async fn locked_storage(&self, tx: &mut MySqlConnection) -> Result<Storage, sqlx::Error> {
+        let limit: u32 =
+            sqlx::query_scalar("SELECT storage_limit_mb FROM mandanten WHERE id = ? FOR UPDATE")
+                .bind(self.mandant())
+                .fetch_one(&mut *tx)
+                .await?;
+        let used_bytes = sqlx::query_scalar(MEDIA_BYTES)
+            .bind(self.mandant())
+            .fetch_one(tx)
+            .await?;
+        Ok(Storage {
+            used_bytes,
+            limit_bytes: i64::from(limit) * MB,
+        })
+    }
+
     /// Bytes the customer's media take, previous versions included.
     pub async fn media_bytes(&self) -> Result<i64, sqlx::Error> {
-        sqlx::query_scalar(
-            "SELECT CAST(COALESCE(SUM(bytes + COALESCE(previous_bytes, 0)), 0) AS SIGNED) \
-             FROM media WHERE customer_id = ?",
-        )
-        .bind(self.mandant())
-        .fetch_one(self.pool())
-        .await
+        sqlx::query_scalar(MEDIA_BYTES)
+            .bind(self.mandant())
+            .fetch_one(self.pool())
+            .await
     }
 
     /// Content type and bytes of a public link.
@@ -927,6 +1002,8 @@ impl Store {
         let description = alt_text(description)?;
         let p = prepare(original).await.map_err(Refusal::Invalid)?;
         let mut tx = self.pool().begin().await?;
+        let storage = self.locked_storage(&mut tx).await?;
+        storage.check(storage.used_bytes + p.data.len() as i64)?;
         let id = sqlx::query(
             "INSERT INTO media (customer_id, token, filename, mime, bytes, width, height, original_bytes, \
              original_width, original_height, original_format, first_frame_only, alt_text, created_at) \
@@ -989,7 +1066,20 @@ impl Store {
         if uses.in_sent && !confirm {
             return Err(Refusal::Confirm(uses));
         }
-        let mut tx = self.lock_medium(id).await?;
+        // Newsletter first, then the medium: the same order as an upload.
+        let mut tx = self.pool().begin().await?;
+        let space = self.locked_storage(&mut tx).await?;
+        let previous: i64 = sqlx::query_scalar(
+            "SELECT CAST(COALESCE(previous_bytes, 0) AS SIGNED) FROM media \
+             WHERE id = ? AND customer_id = ? FOR UPDATE",
+        )
+        .bind(id)
+        .bind(self.mandant())
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(Refusal::NotFound)?;
+        // The current file stays as the previous version, the older one goes.
+        space.check(space.used_bytes - previous + p.data.len() as i64)?;
         // The bytes first: the current file becomes the previous one (an older one is dropped).
         let storage = self.media_storage();
         match storage.read(&mut tx, id, Slot::Current).await? {

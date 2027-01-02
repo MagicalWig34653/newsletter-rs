@@ -8,7 +8,7 @@
   import Laden from '../Laden.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import MediaUpload from '../MediaUpload.svelte';
-  import { isPdf, size, type ListedMedium } from '../media';
+  import { isPdf, isStorageFull, size, type ListedMedium, type StorageUse } from '../media';
 
   let { open = $bindable(false), onpick, kind = 'image', flagMissingDescription = true }: {
     open: boolean;
@@ -22,12 +22,16 @@
   let list = $state<ListedMedium[] | null>(null);
   let failed = $state<string | null>(null);
   let uploading = $state(false);
+  // A full storage refuses every upload, so the button is locked and says why.
+  let full = $state(false);
 
   async function load() {
     failed = null;
-    const r = await anfrage<{ media: ListedMedium[] }>('GET', 'media');
-    if (r.status === 200) list = r.daten.media.filter((m) => isPdf(m) === pdf);
-    else failed = r.fehler ?? '„Medien“ lässt sich gerade nicht laden.';
+    const r = await anfrage<StorageUse & { media: ListedMedium[] }>('GET', 'media');
+    if (r.status === 200) {
+      list = r.daten.media.filter((m) => isPdf(m) === pdf);
+      full = isStorageFull(r.daten);
+    } else failed = r.fehler ?? '„Medien“ lässt sich gerade nicht laden.';
   }
   $effect(() => {
     if (open) void load();
@@ -57,8 +61,9 @@
       <Dialog.Description>{pdf ? 'PDFs aus „Medien“. In der Mail steht der Link, die Datei hängt nicht an.' : 'Bilder aus „Medien“. Ein neues Bild landet beim Hochladen dort und steht danach hier.'}</Dialog.Description>
     </Dialog.Header>
     <div class="flex">
-      <Button type="button" variant="outline" onclick={upload}>{#if pdf}<FilePlus size={16} aria-hidden="true" />{:else}<ImagePlus size={16} aria-hidden="true" />{/if} Hochladen</Button>
+      <Button type="button" variant="outline" disabled={full} onclick={upload}>{#if pdf}<FilePlus size={16} aria-hidden="true" />{:else}<ImagePlus size={16} aria-hidden="true" />{/if} Hochladen</Button>
     </div>
+    {#if full}<p class="m-0 text-sm text-destructive" role="alert">Der Speicher ist voll. Löschen Sie unter „Medien“ Bilder oder PDFs, die „Noch nicht verwendet“ sind, dann geht das Hochladen wieder.</p>{/if}
     {#if failed}
       <Ladefehler message={failed} retry={load} />
     {:else if !list}
