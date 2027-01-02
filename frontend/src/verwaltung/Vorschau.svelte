@@ -144,5 +144,5 @@
     </div>
   {/if}
 
-  <p class="m-0 text-xs text-muted-foreground">{fussnote ?? 'Mailprogramme stellen manches anders dar. Die Test-Mail vor dem Senden bleibt Pflicht. Der Link am Ende ist in der Vorschau nur ein Platzhalter.'}</p>
+  <p class="m-0 text-xs text-muted-foreground">{fussnote ?? 'Mailprogramme stellen manches anders dar. Die Test-Mail vor dem Senden bleibt Pflicht. Zum Abmelden steht in der Vorschau nur ein Platzhalter.'}</p>
 </section>

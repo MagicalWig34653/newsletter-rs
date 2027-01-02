@@ -6356,6 +6356,7 @@ pub fn herkunft_text(source: &str) -> String {
     match source.trim() {
         "website" => "Anmeldeseite".into(),
         "mitarbeiter" => "Von Mitarbeitern eingetragen".into(),
+        "verwaltung" => "Verwaltung".into(),
         import::SOURCE => "Import aus Mailchimp".into(),
         crate::assignments::SOURCE_UNCONFIRMED => "Ohne Bestätigung zugeordnet".into(),
         "" => "unbekannt".into(),

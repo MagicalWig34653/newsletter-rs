@@ -10,7 +10,7 @@
     behind = false,
     title = 'Textfassung',
     marks = [],
-    note = 'Für Mailprogramme ohne HTML. Der Abmeldelink wird automatisch angehängt.',
+    note = 'Für Mailprogramme ohne HTML. Der Weg zum Abmelden kommt automatisch dazu.',
   }: {
     text: string;
     textManual: boolean;
