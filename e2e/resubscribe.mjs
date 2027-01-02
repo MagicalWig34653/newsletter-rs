@@ -1,7 +1,7 @@
 // Browser E2E: resubscribing addresses that unsubscribed, from the list (several) and from the page of one recipient
 // (card 3E487ABA): with a confirmation mail (only the click subscribes) and, with the right, without one. Started by
 // scripts/e2e.sh (own instance; sets BASE, MAILPIT_API, SMTP_ADDR, ADMIN_LINK, MEMBER_LINK, DB_CONTAINER, DB_NAME).
-// With RESUBSCRIBE_IMAGES=<dir> it also writes the images (390 px and desktop, light and dark). Addresses only under
+// With RESUBSCRIBE_IMAGES=<dir> it also writes the images (phone, tablet and desktop, light and dark). Addresses only under
 // example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
@@ -17,6 +17,7 @@ const sql = (statement) =>
     .toString()
     .trim();
 const DESKTOP = { width: 1280, height: 800 };
+const TABLET = { width: 820, height: 1180 };
 const PHONE = { width: 390, height: 844 };
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
@@ -45,13 +46,22 @@ const asked = async (send, s = p) => {
 };
 const status = (email) => sql(`SELECT status FROM contacts WHERE email_norm = '${email}'`);
 
-/** The current state in four versions; also checks that nothing scrolls sideways. */
+/** The current state per device, light and dark; also checks that nothing scrolls sideways and that the buttons of a
+ *  dialog are in sight. */
 async function images(name, s = p, desktop = DESKTOP) {
-  for (const [device, viewport] of [['desktop', desktop], ['phone', PHONE]]) {
+  for (const [device, viewport] of [['desktop', desktop], ['tablet', TABLET], ['phone', PHONE]]) {
     await s.setViewportSize(viewport);
     assert.ok(await s.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
     const open = (await dialog(s).count()) > 0;
     if (open) assert.ok(await dialog(s).evaluate((d) => d.scrollWidth <= d.clientWidth + 1), `${name}: dialog scrolls sideways on ${device}`);
+    if (open) {
+      const hidden = await dialog(s).locator('[data-slot=dialog-footer] button').evaluateAll((all) => all.filter((b) => {
+        const r = b.getBoundingClientRect();
+        const box = b.closest('[role=dialog]').getBoundingClientRect();
+        return r.top < box.top || r.bottom > Math.min(box.bottom, innerHeight) + 1;
+      }).map((b) => b.textContent.trim()));
+      assert.deepEqual(hidden, [], `${name}: buttons out of sight on ${device}`);
+    }
     if (!IMAGES) continue;
     for (const mode of ['light', 'dark']) {
       await setScreenshotColorScheme(s, mode);

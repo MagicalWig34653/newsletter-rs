@@ -1,7 +1,7 @@
 import { setStatus } from './contact-filters.mjs';
 // Browser E2E: page „Tags“, filter and recipient views, pre-registration through the mail links, empty/error/no right.
 // Run through scripts/e2e.sh (own instance with website key; sets BASE, MAILPIT_API, VERWALTER_LINK,
-// WEBSITE_KEY, TURNSTILE_PORT). With TAGS_BILDER=<dir> it also writes the pictures (390 px and computer, light and
+// WEBSITE_KEY, TURNSTILE_PORT). With TAGS_BILDER=<dir> it also writes the pictures (390 px and computer, the mail to a tag also on a tablet, light and
 // dark).
 // Addresses only under example.test.
 import { chromium } from '../scripts/node_modules/playwright/index.mjs';
@@ -10,7 +10,7 @@ import { createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { mailView, plainVersion, foto, link, mailJa, passkeyEinrichten, postfach } from '../scripts/browser-hilfen.mjs';
+import { mailView, plainVersion, foto, link, mailJa, passkeyEinrichten, postfach, verwaltungsApi } from '../scripts/browser-hilfen.mjs';
 
 const { BASE, MAILPIT_API: API, VERWALTER_LINK, WEBSITE_KEY, TURNSTILE_PORT, TAGS_BILDER: BILDER } = process.env;
 const { DB_CONTAINER, DB_NAME, DB_ROOT_PW = 'testpw' } = process.env;
@@ -19,6 +19,7 @@ assert.ok(BASE && API && VERWALTER_LINK && WEBSITE_KEY && TURNSTILE_PORT && DB_C
 const sql = (statement) =>
   execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, '-N', '-B', DB_NAME, '-e', statement]).toString().trim();
 const RECHNER = { width: 1280, height: 800 };
+const TABLET = { width: 820, height: 1180 };
 const HANDY = { width: 390, height: 844 };
 const lauf = Date.now().toString(36);
 const LESER = `tags-leser-${lauf}@example.test`;
@@ -63,11 +64,14 @@ const FORM_HINTS = {
   'recipient-note': 'Hier prüfen: Die Notiz steht in einem eigenen Feld; darunter sagt der Hinweis, dass die Person sie nie sieht.',
   'forms-no-tag-setup': 'Hier prüfen: Ohne Tag bleibt „Kein Tag“ gewählt; der Hinweis sagt, dass die Person zum Newsletter angemeldet wird.',
   'forms-no-tag-list': 'Hier prüfen: In der Liste steht „Meldet zum Newsletter an, ohne Tag“.',
+  'tag-mail': 'Hier prüfen: Unten in der Mail stehen zwei Links, „Nur ‚Sommerkurs‘ beenden“ und „Vom Newsletter abmelden“.',
+  'tag-mail-page': 'Hier prüfen: Seite hinter „Nur ‚Sommerkurs‘ beenden“; der Satz sagt, was der Klick bewirkt.',
+  'tag-mail-ended': 'Hier prüfen: Nach „Auch vom Newsletter abmelden“ sind „Sommerkurs“ und Newsletter beendet.',
   'link-austragen': 'Hier prüfen: Seite hinter „Nur ‚Kartenverkauf‘ beenden“ in einer Mail an einen Tag; der Satz sagt, was der Klick bewirkt.',
   'link-austragen-ungueltig': 'Hier prüfen: So sieht die Seite aus, wenn der Link zum Beenden nicht mehr gilt.',
   'send-buckets-none': 'Hier prüfen: Drei Fächer je Tag; „Darf keinen haben“ schließt Personen aus, der Satz sagt es.',
   'send-buckets-saved': 'Hier prüfen: Der gespeicherte Entwurf zeigt die Fächer nach dem Neuladen unverändert.',
-  'send-draft': 'Hier prüfen: In der Spalte „Versand“ stehen Zahl und Tag der Empfänger.',
+  'send-draft': 'Hier prüfen: Die Vorschau nennt unten beide Links, rechts stehen Zahl und Tag der Empfänger.',
   'send-audience-changed': 'Hier prüfen: Nach dem Umstellen der Empfänger stimmen Zahl und Satz, ohne Speichern-Knopf.',
   'send-load-error-new': 'Hier prüfen: Lädt die Empfängerauswahl nicht, steht das da, und Anlegen ist gesperrt.',
   'send-load-error-draft': 'Hier prüfen: Beim Ladefehler wird niemandem ein fehlendes Recht vorgeworfen.',
@@ -166,7 +170,7 @@ async function showCodeAt(p, marker) {
 async function bilder(p, name) {
   // The preview arrives after the page; its local address has to be there before it gets replaced.
   if (BILDER && name.startsWith('send-')) await p.waitForTimeout(1000);
-  for (const [geraet, vp] of [['rechner', RECHNER], ['handy', HANDY]]) {
+  for (const [geraet, vp] of [['rechner', RECHNER], ...(name.startsWith('tag-mail') ? [['tablet', TABLET]] : []), ['handy', HANDY]]) {
     await p.setViewportSize(vp);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} läuft auf ${geraet} quer`);
     if (!BILDER) continue;
@@ -1434,6 +1438,42 @@ await p.reload();
 await p.getByRole('button', { name: 'Mail erneut senden' }).waitFor();
 await bilder(p, 'assign-failed');
 await p.unroute(failedUrl);
+
+// ---------------------------------------------------------------- The designed mail to a tag as its reader gets it
+const api = await verwaltungsApi(p.context(), BASE);
+const reader = 'tags-sommer@example.test';
+await nav(p, 'Tags');
+await anlegen('Sommerkurs');
+await vormerken('sommerkurs', reader);
+await newsletterBestaetigen(leser, reader);
+const course = (await api.get('tags')).find((t) => t.name === 'Sommerkurs');
+const SUMMER = 'Der Sommerkurs beginnt';
+const draft = await api.post('campaigns', {
+  betreff: SUMMER,
+  text: '',
+  tags: [course.id],
+  blocks: [
+    { type: 'heading', text: SUMMER },
+    { type: 'text', text: 'Guten Tag,\n\nab Montag geht es los. Bitte bringen Sie bequeme Kleidung mit.' },
+  ],
+});
+await api.post(`campaigns/${draft.id}/test`);
+await api.post(`campaigns/${draft.id}/release`, { code: (await mail('chef@example.test', `[Test] ${SUMMER}`)).match(/Code: (\d{6})/)[1] });
+await mail(reader, SUMMER);
+const [delivered] = await knownMessages(reader, SUMMER);
+await leser.goto(`${API}/view/${delivered}.html`);
+const onlyTag = leser.getByRole('link', { name: 'Nur „Sommerkurs“ beenden', exact: true });
+await onlyTag.waitFor();
+await leser.getByRole('link', { name: 'Vom Newsletter abmelden', exact: true }).waitFor();
+const wayOut = new URL(await onlyTag.getAttribute('href'));
+await bilder(leser, 'tag-mail');
+await leser.goto(`${BASE}${wayOut.pathname}${wayOut.search}`);
+await h1(leser, 'Nur diese Mails beenden');
+await leser.getByText('Zu „Sommerkurs“ bekommen Sie dann keine Mails mehr.').waitFor();
+await bilder(leser, 'tag-mail-page');
+await leser.getByRole('button', { name: 'Auch vom Newsletter abmelden' }).click();
+await h1(leser, 'Sie sind abgemeldet');
+await bilder(leser, 'tag-mail-ended');
 
 assert.deepEqual(fehler, [], `Konsolenfehler: ${fehler.join(' | ')}`);
 await browser.close();
