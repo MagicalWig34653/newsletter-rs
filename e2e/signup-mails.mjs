@@ -2000,7 +2000,7 @@ assert.doesNotMatch(severalTest, /Falls der Knopf nicht geht|\{\{/);
 await shootMail('chef@example.test', `[Test] ${severalSubject}`, 'other-several-test-mail');
 
 // ---------------------------------------------------------------- every state of a reader page (card 7B2A7130)
-const STATES = ['page_signed_up', 'page_confirm', 'page_already', 'page_unsub', 'page_unsub_request', 'page_unsub_sent', 'page_unsub_invalid', 'page_closed', 'page_busy', 'page_busy_unsub', 'page_error', 'page_not_found', 'page_tag_confirm', 'page_tag_confirmed', 'page_tag_leave', 'page_tag_left', 'page_tag_invalid'];
+const STATES = ['page_pending_all', 'page_signed_up', 'page_confirm', 'page_already', 'page_unsub', 'page_unsub_request', 'page_unsub_sent', 'page_unsub_invalid', 'page_closed', 'page_busy', 'page_busy_unsub', 'page_error', 'page_not_found', 'page_tag_confirm', 'page_tag_confirmed', 'page_tag_leave', 'page_tag_left', 'page_tag_invalid'];
 const OWN_LINE = 'Fragen? Rufen Sie uns unter 030 123456 an.';
 // A new sign-in above ended the session the first calls used.
 const { post: statePost, get: stateGet } = await verwaltungsApi(p.context(), BASE);
@@ -2032,7 +2032,7 @@ for (const kind of STATES) {
   await frame.waitFor();
   await pageFrame().getByText(OWN_LINE).waitFor();
   const label = (await p.locator('h1').first().innerText()).trim();
-  HINTS[`state-${kind}-editor`] = `Editor unter „Mails an Leser“, ${label}. Hier prüfen: die neu ergänzte Zeile „${OWN_LINE}“ auf der Fläche und in der Vorschau.`;
+  HINTS[`state-${kind}-editor`] = `Editor unter „Mails an Leser“, ${label}. Hier prüfen: die neu ergänzte Zeile „${OWN_LINE}“ auf der Fläche, unten im Bild.`;
   HINTS[`state-${kind}-reader`] = `Handy, Ansicht der Leser: ${label}. Hier prüfen: die Zeile „${OWN_LINE}“ steht auf der Seite.`;
   await shoot(p, `state-${kind}-editor`, { sizes: stateEditor, full: false, height: 900 });
   await phoneReader.goto(new URL(await frame.getAttribute('src'), BASE).href);
