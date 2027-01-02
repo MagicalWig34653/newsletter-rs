@@ -163,7 +163,11 @@
   let zuvieleBei = $state<'anmelden' | 'abmeldelink'>('anmelden');
   let retryHour = $state(false);
   // Confirmation pages (card 336C5489): heading and HTML come from the server, as set under "Mails an Leser".
-  type Page = { title: string; html: string; whole?: Whole | null };
+  // The words of the buttons, fields and sentences of one state of the pages; see `Block::Controls`.
+  type Controls = { waiting?: string; prompt?: string; email_label?: string; button?: string; alternative?: string; second_button?: string };
+  type Page = { title: string; html: string; whole?: Whole | null; controls?: Controls; after?: string; newsletter?: string };
+  // Pages somebody published for a state (card 7B2A7130), by kind; every other state has the words written here.
+  let texts = $state<Record<string, Page>>({});
   let page = $state<Page | null>(null);
   function takePage(daten: Record<string, unknown>) {
     const p = daten.page as Page | undefined;
@@ -172,11 +176,40 @@
   const pageViews: Ansicht[] = ['danke', 'bestaetigt', 'abgemeldet'];
   const showsPage = $derived(!!page && (pageViews.includes(ansicht) || (ansicht === 'link-ungueltig' && art === 'bestaetigen')));
 
-  const whole = $derived<Whole | null>((ansicht === 'anmelden' ? signup?.whole : showsPage ? page!.whole : null) ?? null);
+  const stateKind = $derived.by(() => {
+    switch (ansicht) {
+      case 'angemeldet': return 'page_signed_up';
+      case 'bestaetigen': return 'page_confirm';
+      case 'schon-bestaetigt': return 'page_already';
+      case 'abmelden': return 'page_unsub';
+      case 'abmeldelink': return 'page_unsub_request';
+      case 'abmeldelink-danke': return 'page_unsub_sent';
+      case 'link-ungueltig': return art === 'abmelden' ? 'page_unsub_invalid' : '';
+      case 'geschlossen': return 'page_closed';
+      case 'zuviele': return zuvieleBei === 'abmeldelink' ? 'page_busy_unsub' : 'page_busy';
+      case 'stoerung': return 'page_error';
+      case 'unbekannt': return 'page_not_found';
+      case 'vormerkung-bestaetigen': return 'page_tag_confirm';
+      case 'vormerkung-bestaetigt': return 'page_tag_confirmed';
+      case 'vormerkung-austragen': return 'page_tag_leave';
+      case 'vormerkung-ausgetragen': return 'page_tag_left';
+      case 'vormerkung-ungueltig': return 'page_tag_invalid';
+      default: return '';
+    }
+  });
+  const own = $derived<Page | null>(texts[stateKind] ?? null);
+  const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  // The server leaves the two names only this page knows.
+  const named = (s = '', escape = false) => {
+    const name = newsletter || own?.newsletter || '';
+    return s.replaceAll('{{newsletter}}', () => (escape ? escapeHtml(name) : name)).replaceAll('{{tag}}', () => (escape ? escapeHtml(tag) : tag));
+  };
+
+  const whole = $derived<Whole | null>((own ? own.whole : ansicht === 'anmelden' ? signup?.whole : showsPage ? page!.whole : null) ?? null);
   const topLogo = $derived(whole ? (whole.top?.logo ?? null) : logo);
   const topAlign = $derived(whole?.top?.align ?? 'left');
 
-  const kopf = $derived(ansicht === 'anmelden' ? (signup?.title ?? titel.laden) : showsPage ? page!.title : titel[ansicht]);
+  const kopf = $derived(own ? named(own.title) : ansicht === 'anmelden' ? (signup?.title ?? titel.laden) : showsPage ? page!.title : titel[ansicht]);
   // A sender that only says "Newsletter" (the preset) or repeats the heading is not written a second time.
   const sameAsHeading = $derived(['', 'newsletter', kopf.trim().toLowerCase()].includes(absender.trim().toLowerCase()));
 
@@ -212,13 +245,20 @@
     // Preview from "Mails an Leser": the page with its frame, without asking the server.
     const preview = document.querySelector('meta[name="newsletter-page-preview"]')?.getAttribute('content');
     if (preview) {
-      const p = JSON.parse(preview) as { view: Ansicht; title: string; html: string; whole?: Whole | null; sender: string; legal: { name: string; adresse: string }[]; contact?: Contact; logo?: Logo | null; signup?: Signup | null };
+      const p = JSON.parse(preview) as { view: Ansicht; kind?: string; title: string; html: string; whole?: Whole | null; controls?: Controls; after?: string; sender: string; legal: { name: string; adresse: string }[]; contact?: Contact; logo?: Logo | null; signup?: Signup | null };
       contact = p.contact ?? {};
       logo = p.logo ?? null;
       absender = p.sender;
       rechtliches = p.legal;
       page = { title: p.title, html: p.html, whole: p.whole };
       signup = p.signup ?? null;
+      if (p.kind) texts = { [p.kind]: { title: p.title, html: p.html, whole: p.whole, controls: p.controls, after: p.after } };
+      // Which state the preview shows where one view of this app stands for two.
+      if (p.kind === 'page_unsub_invalid') art = 'abmelden';
+      // The page to end tag mails with both buttons, as a subscriber of the newsletter sees it.
+      tagSubscribed = p.kind === 'page_tag_leave';
+      if (p.kind === 'page_busy_unsub') zuvieleBei = 'abmeldelink';
+      manual = true;
       zeige(p.view);
       return;
     }
@@ -229,6 +269,7 @@
       signupOff = r.daten.signup_page === false;
       if (typeof r.daten.absender === 'string') absender = r.daten.absender;
       signup = (r.daten.signup as Signup | undefined) ?? null;
+      texts = (r.daten.texts as Record<string, Page> | undefined) ?? {};
       if (typeof r.daten.thema === 'string') topic = r.daten.thema;
       if (Array.isArray(r.daten.liste)) liste = r.daten.liste as Newsletter[];
       if (r.daten.several) several = r.daten.several as typeof several;
@@ -595,9 +636,9 @@
   </div>
 {/snippet}
 
-{#snippet emailFeld()}
+{#snippet emailFeld(own_label?: string)}
   <div>
-    <Label for="email" class="mb-2 block text-[1.0625rem] leading-normal font-semibold">{@render ungetrennt(ansicht === 'anmelden' && signup ? signup.email_label : 'Ihre E-Mail-Adresse')}</Label>
+    <Label for="email" class="mb-2 block text-[1.0625rem] leading-normal font-semibold">{@render ungetrennt(own_label ?? (ansicht === 'anmelden' && signup ? signup.email_label : 'Ihre E-Mail-Adresse'))}</Label>
     <Input
       type="email"
       id="email"
@@ -620,15 +661,61 @@
   <p class={absatz}>
     Geben Sie Ihre <span class="whitespace-nowrap">E-Mail-Adresse</span> ein, dann schicken wir Ihnen einen {neu ? 'neuen ' : ''}Abmelde-Link.
   </p>
+  {@render linkFields('Ihre E-Mail-Adresse', 'Abmelde-Link senden')}
+{/snippet}
+
+{#snippet linkFields(label: string, button: string)}
   <form method="post" novalidate class="mt-7" onsubmit={linkAnfordern}>
-    {@render emailFeld()}
+    {@render emailFeld(label)}
     <div class="versteckt" aria-hidden="true">
       <label for="website">Dieses Feld bitte leer lassen</label>
       <input type="text" id="website" name="website" bind:value={website} tabindex="-1" autocomplete="off" />
     </div>
-    <Button type="submit" class={`${knopf} mt-7`} disabled={sendet}>Abmelde-Link senden</Button>
+    <Button type="submit" class={`${knopf} mt-7`} disabled={sendet}>{button}</Button>
     {@render errorLine()}
   </form>
+{/snippet}
+
+<!-- A state of the pages in the customer's own words: the blocks around what the page does (card 7B2A7130). -->
+{#snippet ownState(p: Page)}
+  {@const c = p.controls ?? {}}
+  <div class="reader-page" data-testid="page-content">{@html named(p.html, true)}</div>
+  {#if stateKind === 'page_confirm' || stateKind === 'page_tag_confirm'}
+    <p class={absatz} role="status">{named(manual ? c.prompt : c.waiting)}</p>
+    {#if stateKind === 'page_confirm' || !manual}<div bind:this={checkBox}></div>{/if}
+    {#if manual}
+      <form method="post" class="mt-7" onsubmit={stateKind === 'page_confirm' ? bestaetigen : vormerken}>
+        <Button type="submit" class={knopf} disabled={sendet}>{named(c.button)}</Button>
+      </form>
+    {/if}
+  {:else if stateKind === 'page_unsub'}
+    <form method="post" action={`${basis}/unsubscribe?token=${encodeURIComponent(token)}`} class="mt-7" onsubmit={abmelden}>
+      <Button type="submit" class={knopf} disabled={sendet}>{named(c.button)}</Button>
+    </form>
+  {:else if stateKind === 'page_tag_leave'}
+    {#if tagSubscribed && c.prompt}<p class={absatz}>{named(c.prompt)}</p>{/if}
+    <form method="post" class="mt-7" onsubmit={vormerken}>
+      <Button type="submit" class={knopf} disabled={sendet}>{named(c.button)}</Button>
+    </form>
+    {#if tagSubscribed}
+      <form method="post" action={`${basis}/unsubscribe?token=${encodeURIComponent(token)}`} class="mt-3" onsubmit={abmelden}>
+        <Button type="submit" variant="outline" class={knopf.replace('hover:bg-primary-hover ', '')} disabled={sendet}>{named(c.second_button)}</Button>
+      </form>
+    {/if}
+  {:else if stateKind === 'page_unsub_request' || stateKind === 'page_unsub_invalid'}
+    {@render linkFields(named(c.email_label), named(c.button))}
+  {:else if stateKind === 'page_busy' || stateKind === 'page_busy_unsub'}
+    <p class={absatz}>{named(retryHour ? c.alternative : c.prompt)}</p>
+    <p><Button href={`${basis}/${stateKind === 'page_busy' ? 'subscribe' : 'unsubscribe'}`} class={knopf}>{named(c.button)}</Button></p>
+  {:else if stateKind === 'page_error'}
+    {#if !vormerkung && !signupOff}<p><Button href={`${basis}/subscribe`} class={knopf}>{named(c.button)}</Button></p>{/if}
+  {:else if stateKind === 'page_not_found'}
+    <p class={absatz}>{named(signupOff ? c.alternative : c.prompt)}</p>
+    {#if !signupOff}<p><Button href={`${basis}/subscribe`} class={knopf}>{named(c.button)}</Button></p>{/if}
+  {:else if stateKind === 'page_tag_invalid'}
+    <p class={absatz}>{named(vormerkung === 'abmelden' ? c.alternative : c.prompt)}</p>
+  {/if}
+  {#if p.after}<div class="reader-page mt-7" data-testid="page-after">{@html named(p.after, true)}</div>{/if}
 {/snippet}
 
 <main class="flex min-h-screen justify-center px-4 py-[clamp(16px,6vh,72px)]">
@@ -665,7 +752,9 @@
       </h1>
     {/if}
 
-    {#if ansicht === 'anmelden' && signup}
+    {#if own}
+      {@render ownState(own)}
+    {:else if ansicht === 'anmelden' && signup}
       {#if signup.above}<div class="reader-page" data-testid="signup-above">{@html signup.above}</div>{/if}
       <form method="post" novalidate action={`${basis}/subscribe`} class="mt-7" onsubmit={anmelden}>
         {#if mehrere}

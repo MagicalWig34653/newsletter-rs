@@ -72,7 +72,7 @@ const HINTS = {
   'line-without-button': 'Editor, Knopf gelöscht. Hier prüfen (rosa umrandet): Die Zeile sagt, dass sie nur mit Knopf in der Mail erscheint.',
   'parts-no-link-own-text': 'Selbst geschriebene Textfassung mit Link, Knopf gelöscht. Hier prüfen: Die Warnung bleibt, „Übernehmen“ ist gesperrt.',
   empty: 'Hier prüfen: Ohne Newsletter erklärt die Seite, warum sie leer ist.',
-  list: 'Hier prüfen: Drei Abschnitte (Anmeldung, Systemmails, Seiten), je Eintrag Stand und Betreff oder Titel.',
+  list: 'Liste „Mails an Leser“. Hier prüfen: Abschnitte Anmeldung, Systemmails, Seiten, „Mails ans Team“ und „Weitere Seiten“, je Eintrag Stand und Betreff oder Titel.',
   editor: 'Hier prüfen: Der Mail-Editor mit Bausteinen; Platzhalter stehen als blaue Marken in der Mail.',
   'preview-confirm': 'Hier prüfen: Vorschau der Bestätigungs-Mail; gleich wie die Test-Mail: Logo, Ersatz-Link unter dem Knopf, Fuß in der Karte.',
   'preview-welcome': 'Hier prüfen: Vorschau der Willkommens-Mail; gleich wie die Test-Mail: Logo und Fuß in der Karte.',
@@ -708,8 +708,9 @@ const row = (name) => p.getByRole('listitem').filter({ has: p.getByText(name, { 
 for (const [section, names] of [
   ['Anmeldung', ['Bestätigungs-Mail', 'Willkommens-Mail']],
   ['Systemmails', ['Neuer Abmelde-Link']],
-  ['Mails ans Team', ['Einladung', 'Versandbericht']],
+  ['Mails ans Team', ['Einladung', 'Hinweis bei vorhandenem Konto', 'Versandbericht']],
   ['Seiten', ['Anmeldeseite', 'Bitte bestätigen', 'Anmeldung bestätigt', 'Abgemeldet', 'Link abgelaufen']],
+  ['Weitere Seiten', ['Sofort angemeldet', 'Anmeldung bestätigen', 'Bereits angemeldet', 'Abmelden', 'Abmelde-Link anfordern', 'Abmelde-Link unterwegs', 'Abmelde-Link ungültig', 'Keine Anmeldung möglich', 'Zu viele Anmeldungen', 'Zu viele Abmelde-Anfragen', 'Störung', 'Seite nicht gefunden', 'Vormerkung bestätigen', 'Vormerkung bestätigt', 'Vormerkung austragen', 'Vormerkung ausgetragen', 'Vormerk-Link ungültig']],
 ]) {
   const region = p.getByRole('region', { name: section, exact: true });
   for (const name of names) await region.getByRole('listitem').filter({ has: p.getByText(name, { exact: true }) }).getByText('Standardtext').waitFor();
@@ -1997,6 +1998,91 @@ assert.equal(severalTest.match(/Raus aus /g).length, 2, `one button per newslett
 assert.match(severalTest, /Raus aus Kurse/);
 assert.doesNotMatch(severalTest, /Falls der Knopf nicht geht|\{\{/);
 await shootMail('chef@example.test', `[Test] ${severalSubject}`, 'other-several-test-mail');
+
+// ---------------------------------------------------------------- every state of a reader page (card 7B2A7130)
+const STATES = ['page_pending_all', 'page_signed_up', 'page_confirm', 'page_already', 'page_unsub', 'page_unsub_request', 'page_unsub_sent', 'page_unsub_invalid', 'page_closed', 'page_busy', 'page_busy_unsub', 'page_error', 'page_not_found', 'page_tag_confirm', 'page_tag_confirmed', 'page_tag_leave', 'page_tag_left', 'page_tag_invalid'];
+const OWN_LINE = 'Fragen? Rufen Sie uns unter 030 123456 an.';
+// A new sign-in above ended the session the first calls used.
+const { post: statePost, get: stateGet } = await verwaltungsApi(p.context(), BASE);
+const keyOf = (kind) => confirmKey.replace(/confirm$/, kind);
+const phoneReader = await (await browser.newContext({ viewport: PHONE })).newPage();
+await phoneReader.context().addCookies(await p.context().cookies());
+const readerShot = async (name) => {
+  if (!IMAGES || !ONLY.test(name)) return;
+  for (const scheme of ['light', 'dark']) {
+    await phoneReader.emulateMedia({ colorScheme: scheme });
+    await phoneReader.waitForTimeout(300);
+    await foto(phoneReader, `${IMAGES}/${name}-handy-${scheme === 'light' ? 'hell' : 'dunkel'}.png`, { voll: true, handy: true, caption: HINTS[name] });
+  }
+};
+const stateEditor = [['rechner', DESKTOP]];
+await p.setViewportSize(DESKTOP);
+for (const kind of STATES) {
+  const key = keyOf(kind);
+  const detail = await stateGet(`signup-mails/${key}`);
+  const blocks = structuredClone(detail.current.blocks);
+  blocks.push({ type: 'text', text: OWN_LINE });
+  await statePost(`signup-mails/${key}`, { subject: detail.current.subject, blocks, revision: detail.revision });
+  await statePost(`signup-mails/${key}/test`, {});
+  await statePost(`signup-mails/${key}/publish`, {});
+  await p.goto(`${BASE}/admin/reader-mails/${key}`);
+  const shown = p.getByTestId('mail-canvas');
+  await shown.getByText(OWN_LINE).first().waitFor();
+  const frame = p.locator('iframe[title="Vorschau der Seite"]').last();
+  await frame.waitFor();
+  await pageFrame().getByText(OWN_LINE).waitFor();
+  const label = (await p.locator('h1').first().innerText()).trim();
+  HINTS[`state-${kind}-editor`] = `Editor unter „Mails an Leser“, ${label}. Hier prüfen: die neu ergänzte Zeile „${OWN_LINE}“ auf der Fläche, unten im Bild.`;
+  HINTS[`state-${kind}-reader`] = `Handy, Ansicht der Leser: ${label}. Hier prüfen: die Zeile „${OWN_LINE}“ steht auf der Seite.`;
+  await shoot(p, `state-${kind}-editor`, { sizes: stateEditor, full: false, height: 900 });
+  await phoneReader.goto(new URL(await frame.getAttribute('src'), BASE).href);
+  await phoneReader.getByText(OWN_LINE).waitFor();
+  // A subscriber of the newsletter finds the second button to leave it, too.
+  if (kind === 'page_tag_leave') await phoneReader.getByRole('button', { name: 'Auch vom Newsletter abmelden' }).waitFor();
+  await readerShot(`state-${kind}-reader`);
+}
+// Without a preview in between: the real addresses readers open show the own words.
+const visitor = await (await browser.newContext({ viewport: PHONE })).newPage();
+for (const path of ['/unsubscribe', '/gibt-es-nicht']) {
+  await visitor.goto(`${BASE}${path}`);
+  await visitor.getByText(OWN_LINE).waitFor();
+}
+// The button of a page is a line like any other: renamed in the editor, readers see the new word.
+await p.goto(`${BASE}/admin/reader-mails/${keyOf('page_unsub_request')}`);
+await p.getByTestId('mail-canvas').getByRole('button', { name: /^Knöpfe und Felder, Baustein/ }).click();
+await p.locator('#block-controls-button').fill('Link an mich schicken');
+await pageFrame().getByRole('button', { name: 'Link an mich schicken' }).waitFor();
+HINTS['state-button-editor'] = 'Editor der Seite „Abmelde-Link anfordern“, Baustein „Knöpfe und Felder“ gewählt. Hier prüfen: Beschriftung des Knopfs geändert in „Link an mich schicken“.';
+await shoot(p, 'state-button-editor', { sizes: EVERY, full: false });
+// The sentence about the own text stands there since the first publish: wait for this publish itself.
+const buttonPublished = p.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/publish'));
+await p.getByRole('button', { name: 'Übernehmen' }).click();
+assert.ok((await buttonPublished).ok(), 'the renamed button was not published');
+await visitor.goto(`${BASE}/unsubscribe`);
+await visitor.getByRole('button', { name: 'Link an mich schicken' }).waitFor();
+
+// ---------------------------------------------------------------- the notice to a person who has an account already
+{
+  const key = keyOf('access_notice');
+  await p.goto(`${BASE}/admin/reader-mails/${key}`);
+  await h1(p, 'Hinweis bei vorhandenem Konto');
+  const detail = await stateGet(`signup-mails/${key}`);
+  const blocks = structuredClone(detail.current.blocks);
+  blocks.push({ type: 'text', text: OWN_LINE });
+  await statePost(`signup-mails/${key}`, { ...detail.current, blocks, html: null, text_manual: false, revision: detail.revision });
+  await p.reload();
+  await p.getByTestId('mail-canvas').getByText(OWN_LINE).first().waitFor();
+  HINTS['access-notice-editor'] = 'Editor der Mail „Hinweis bei vorhandenem Konto“. Hier prüfen: Jede Zeile samt Knopf ist ein Baustein; unten die ergänzte Zeile, links „Logo“ zum Einfügen.';
+  HINTS['access-notice-test-mail'] = 'Test-Mail „Hinweis bei vorhandenem Konto“ im Postfach. Hier prüfen: die ergänzte Zeile kommt so an.';
+  await shoot(p, 'access-notice-editor', { sizes: EVERY });
+  await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+  await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
+  const subject = `[Test] ${detail.current.subject.replaceAll('{{customer}}', '').trim()}`;
+  const id = (await (await fetch(`${API}/api/v1/messages?limit=1`)).json()).messages[0].ID;
+  const sent = await (await fetch(`${API}/api/v1/message/${id}`)).json();
+  assert.match(sent.HTML, /030 123456/, `${subject}: ${sent.Subject}`);
+  await shootMail('chef@example.test', sent.Subject, 'access-notice-test-mail');
+}
 
 assert.deepEqual(errors, [], `browser errors: ${errors.join('\n')}`);
 await browser.close();

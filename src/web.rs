@@ -1186,6 +1186,21 @@ async fn settings(
     if !m.contact().is_empty() {
         v["contact"] = json!(m.contact());
     }
+    let (sender, signup_url) = (a.absender_name(m.id).await, m.signup_url(&a.o.public_url));
+    let texts = crate::signup_mails::own_pages(
+        &a.o.store.fuer(m.id),
+        &crate::signup_mails::PageInput {
+            customer: &m,
+            newsletter: None,
+            sender: &sender,
+            signup_url: &signup_url,
+        },
+    )
+    .await;
+    // Only what somebody published: the reader app has the words of every other page itself.
+    if !texts.is_empty() {
+        v["texts"] = json!(texts);
+    }
     if let Some(logo) = a.o.store.fuer(m.id).newsletter_page_logo(&m).await {
         v["logo"] = json!(logo);
     }
@@ -1955,14 +1970,18 @@ async fn pending_page(a: &App, kunde: &Customer, wahl: &[Newsletter]) -> Value {
         _ => {
             let sender = a.absender_name(kunde.id).await;
             let signup_url = kunde.signup_url(&a.o.public_url);
-            json!(crate::signup_mails::reader_page_several(
-                &crate::signup_mails::PageInput {
-                    customer: kunde,
-                    newsletter: None,
-                    sender: &sender,
-                    signup_url: &signup_url,
-                }
-            ))
+            json!(
+                crate::signup_mails::reader_page_several(
+                    &a.o.store.fuer(kunde.id),
+                    &crate::signup_mails::PageInput {
+                        customer: kunde,
+                        newsletter: None,
+                        sender: &sender,
+                        signup_url: &signup_url,
+                    }
+                )
+                .await
+            )
         }
     }
 }

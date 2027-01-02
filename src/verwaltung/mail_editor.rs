@@ -165,6 +165,7 @@ pub(crate) fn rendered(blocks: &[Block], ctx: &Context) -> Value {
     let ctx = &Context {
         allow_form: true,
         allow_others: true,
+        allow_controls: true,
         allow_report: true,
         allow_frame: true,
         ..ctx.clone()

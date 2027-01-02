@@ -503,10 +503,12 @@ impl Server {
                 .into();
         };
         let mail = crate::verwaltung::zugang_mail(
+            &self.store.fuer(customer),
             &ms.absender_name,
             &person.email,
             &self.settings.public_url,
-        );
+        )
+        .await;
         match self.mailer.send(&ms, mail).await {
             Ok(()) => "Die Person bekommt eine Hinweis-Mail.".into(),
             Err(e) => {

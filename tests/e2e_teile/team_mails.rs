@@ -236,3 +236,58 @@ async fn the_assistant_changes_team_mails_too() {
     );
     assert!(err && text.contains("Versandbericht"), "{text}");
 }
+
+#[tokio::test]
+async fn the_notice_about_an_existing_account_is_changed_and_goes_out_like_that() {
+    // Card 7B2A7130: people who already have an account get a notice instead of a setup link.
+    let app = start().await;
+    let chef = app.chef().await;
+    let (key, v) = detail(&app, &chef, "access_notice").await;
+    assert_eq!(v["state"], "default", "{v}");
+    assert!(
+        v["preview"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Sie haben jetzt auch Zugang"),
+        "{v}"
+    );
+    let mut blocks = v["current"]["blocks"].as_array().unwrap().clone();
+    let first = blocks.iter().position(|b| b["type"] == "text").unwrap();
+    blocks[first]["text"] = json!("Hallo, ein weiterer Zugang wartet auf Sie.");
+    let subject = format!("Neuer Zugang {}", &unique("n")[..8]);
+    app.ok_post(
+        &chef,
+        &format!("signup-mails/{key}"),
+        json!({"subject": subject, "text": "", "blocks": blocks}),
+    )
+    .await;
+    app.ok_post(&chef, &format!("signup-mails/{key}/test"), json!({}))
+        .await;
+    let test = app.mail_id(&chef.email, &format!("[Test] {subject}")).await;
+    assert!(
+        app.mail_html(&test)
+            .await
+            .contains("ein weiterer Zugang wartet")
+    );
+    app.ok_post(&chef, &format!("signup-mails/{key}/publish"), json!({}))
+        .await;
+
+    // A person who belongs to a second customer already gets the notice.
+    let email = unique("known");
+    let other = app
+        .ok_post(&chef, "customers", json!({"name": unique("Kunde")}))
+        .await["id"]
+        .as_u64()
+        .unwrap();
+    let person = json!({"name": "Mia Muster", "email": email, "roles": ["Adresspflege"]});
+    let mut there = person.clone();
+    there["send_mail"] = json!(false);
+    let (s, v) = app.k_post(&chef, other, "users", there).await;
+    assert_eq!(s, 200, "{v}");
+    let v = app.ok_post(&chef, "users", person).await;
+    assert_eq!(v["vorhanden"], true, "{v}");
+    let id = app.mail_id(&email, &subject).await;
+    let html = app.mail_html(&id).await;
+    assert!(html.contains("ein weiterer Zugang wartet"), "{html}");
+    assert!(html.contains("/admin"), "{html}");
+}

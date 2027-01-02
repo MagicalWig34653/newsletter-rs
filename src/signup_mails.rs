@@ -21,10 +21,11 @@ use std::collections::HashMap;
 pub mod team;
 pub use team::TeamValues;
 pub mod service;
+pub mod states;
+pub use states::own_pages;
 
 /// Which mail or page (card 336C5489 added the system mail and the confirmation pages, "Mails an Leser").
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Confirm,
     Welcome,
@@ -42,15 +43,43 @@ pub enum Kind {
     PageUnsubscribed,
     /// Page for a confirmation link that expired or is unknown.
     PageLinkExpired,
+    /// The other states of the reader pages (`states`).
+    PagePendingSeveral,
+    PageSignedUp,
+    PageConfirm,
+    PageAlready,
+    PageUnsubscribe,
+    PageUnsubscribeRequest,
+    PageUnsubscribeRequested,
+    PageUnsubscribeInvalid,
+    PageClosed,
+    PageBusy,
+    PageBusyUnsubscribe,
+    PageError,
+    PageNotFound,
+    PageTagConfirm,
+    PageTagConfirmed,
+    PageTagLeave,
+    PageTagLeft,
+    PageTagInvalid,
+    /// Notice to a person who already has an account and now gets access to this customer too.
+    AccessNotice,
     /// Invitation of a person to the administration; one for all newsletters of a customer.
     Invitation,
     /// Report to the people of a newsletter after sending.
     SendReport,
 }
 
+/// Written out as its key, so lists, MCP and the database name a kind alike.
+impl Serialize for Kind {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.key())
+    }
+}
+
 impl Kind {
     /// Every kind, in the order of the page "Mails an Leser".
-    pub const ALL: [Kind; 11] = [
+    pub const ALL: [Kind; 30] = [
         Kind::Confirm,
         Kind::Welcome,
         Kind::UnsubscribeLink,
@@ -60,7 +89,26 @@ impl Kind {
         Kind::PageConfirmed,
         Kind::PageUnsubscribed,
         Kind::PageLinkExpired,
+        Kind::PagePendingSeveral,
+        Kind::PageSignedUp,
+        Kind::PageConfirm,
+        Kind::PageAlready,
+        Kind::PageUnsubscribe,
+        Kind::PageUnsubscribeRequest,
+        Kind::PageUnsubscribeRequested,
+        Kind::PageUnsubscribeInvalid,
+        Kind::PageClosed,
+        Kind::PageBusy,
+        Kind::PageBusyUnsubscribe,
+        Kind::PageError,
+        Kind::PageNotFound,
+        Kind::PageTagConfirm,
+        Kind::PageTagConfirmed,
+        Kind::PageTagLeave,
+        Kind::PageTagLeft,
+        Kind::PageTagInvalid,
         Kind::Invitation,
+        Kind::AccessNotice,
         Kind::SendReport,
     ];
 
@@ -75,6 +123,25 @@ impl Kind {
             Kind::PageConfirmed => "page_confirmed",
             Kind::PageUnsubscribed => "page_unsubscribed",
             Kind::PageLinkExpired => "page_link_expired",
+            Kind::PagePendingSeveral => "page_pending_all",
+            Kind::PageSignedUp => "page_signed_up",
+            Kind::PageConfirm => "page_confirm",
+            Kind::PageAlready => "page_already",
+            Kind::PageUnsubscribe => "page_unsub",
+            Kind::PageUnsubscribeRequest => "page_unsub_request",
+            Kind::PageUnsubscribeRequested => "page_unsub_sent",
+            Kind::PageUnsubscribeInvalid => "page_unsub_invalid",
+            Kind::PageClosed => "page_closed",
+            Kind::PageBusy => "page_busy",
+            Kind::PageBusyUnsubscribe => "page_busy_unsub",
+            Kind::PageError => "page_error",
+            Kind::PageNotFound => "page_not_found",
+            Kind::PageTagConfirm => "page_tag_confirm",
+            Kind::PageTagConfirmed => "page_tag_confirmed",
+            Kind::PageTagLeave => "page_tag_leave",
+            Kind::PageTagLeft => "page_tag_left",
+            Kind::PageTagInvalid => "page_tag_invalid",
+            Kind::AccessNotice => "access_notice",
             Kind::Invitation => "invitation",
             Kind::SendReport => "send_report",
         }
@@ -96,6 +163,25 @@ impl Kind {
             Kind::PageConfirmed => "Anmeldung bestätigt",
             Kind::PageUnsubscribed => "Abgemeldet",
             Kind::PageLinkExpired => "Link abgelaufen",
+            Kind::PagePendingSeveral => "Bitte bestätigen (mehrere Newsletter)",
+            Kind::PageSignedUp => "Sofort angemeldet",
+            Kind::PageConfirm => "Anmeldung bestätigen",
+            Kind::PageAlready => "Bereits angemeldet",
+            Kind::PageUnsubscribe => "Abmelden",
+            Kind::PageUnsubscribeRequest => "Abmelde-Link anfordern",
+            Kind::PageUnsubscribeRequested => "Abmelde-Link unterwegs",
+            Kind::PageUnsubscribeInvalid => "Abmelde-Link ungültig",
+            Kind::PageClosed => "Keine Anmeldung möglich",
+            Kind::PageBusy => "Zu viele Anmeldungen",
+            Kind::PageBusyUnsubscribe => "Zu viele Abmelde-Anfragen",
+            Kind::PageError => "Störung",
+            Kind::PageNotFound => "Seite nicht gefunden",
+            Kind::PageTagConfirm => "Vormerkung bestätigen",
+            Kind::PageTagConfirmed => "Vormerkung bestätigt",
+            Kind::PageTagLeave => "Vormerkung austragen",
+            Kind::PageTagLeft => "Vormerkung ausgetragen",
+            Kind::PageTagInvalid => "Vormerk-Link ungültig",
+            Kind::AccessNotice => "Hinweis bei vorhandenem Konto",
             Kind::Invitation => "Einladung",
             Kind::SendReport => "Versandbericht",
         }
@@ -110,12 +196,40 @@ impl Kind {
                 | Kind::PageConfirmed
                 | Kind::PageUnsubscribed
                 | Kind::PageLinkExpired
+        ) || self.is_state()
+    }
+
+    /// A page that exists once per customer and stands for one state of the reader app (`states`).
+    pub fn is_state(self) -> bool {
+        matches!(
+            self,
+            Kind::PagePendingSeveral
+                | Kind::PageSignedUp
+                | Kind::PageConfirm
+                | Kind::PageAlready
+                | Kind::PageUnsubscribe
+                | Kind::PageUnsubscribeRequest
+                | Kind::PageUnsubscribeRequested
+                | Kind::PageUnsubscribeInvalid
+                | Kind::PageClosed
+                | Kind::PageBusy
+                | Kind::PageBusyUnsubscribe
+                | Kind::PageError
+                | Kind::PageNotFound
+                | Kind::PageTagConfirm
+                | Kind::PageTagConfirmed
+                | Kind::PageTagLeave
+                | Kind::PageTagLeft
+                | Kind::PageTagInvalid
         )
     }
 
     /// A mail to people who work with the newsletter, not to readers (`team`).
     pub fn is_team(self) -> bool {
-        matches!(self, Kind::Invitation | Kind::SendReport)
+        matches!(
+            self,
+            Kind::Invitation | Kind::SendReport | Kind::AccessNotice
+        )
     }
 
     /// Section of the page "Mails an Leser": signup, system, pages or team.
@@ -123,7 +237,8 @@ impl Kind {
         match self {
             Kind::Confirm | Kind::Welcome => "signup",
             Kind::UnsubscribeLink | Kind::AlreadySubscribed => "system",
-            Kind::Invitation | Kind::SendReport => "team",
+            Kind::Invitation | Kind::SendReport | Kind::AccessNotice => "team",
+            k if k.is_state() => "states",
             _ => "pages",
         }
     }
@@ -212,6 +327,11 @@ pub fn placeholders(kind: Kind) -> Vec<Placeholder> {
         Kind::PageUnsubscribed => vec![CUSTOMER, NEWSLETTER, SIGNUP_LINK],
         Kind::PageLinkExpired => vec![CUSTOMER, NEWSLETTER, VALID_DAYS, SIGNUP_LINK],
         Kind::Invitation => vec![CUSTOMER, team::SETUP_LINK, team::VALID_FOR],
+        Kind::AccessNotice => vec![CUSTOMER, team::ADMIN_LINK],
+        Kind::PageTagConfirm | Kind::PageTagLeave => vec![CUSTOMER, TAG],
+        Kind::PageTagConfirmed | Kind::PageTagLeft | Kind::PageTagInvalid => vec![CUSTOMER],
+        Kind::PageSignedUp => vec![CUSTOMER, NEWSLETTER, TOPIC],
+        Kind::PagePendingSeveral => vec![CUSTOMER, VALID_DAYS],
         Kind::SendReport => vec![
             CUSTOMER,
             team::CAMPAIGN,
@@ -221,6 +341,7 @@ pub fn placeholders(kind: Kind) -> Vec<Placeholder> {
             team::UNREACHABLE,
             team::REPORT_LINK,
         ],
+        _ => vec![CUSTOMER, NEWSLETTER],
     }
 }
 
@@ -229,6 +350,7 @@ pub fn fixed_parts(kind: Kind) -> &'static str {
     match kind {
         Kind::Confirm => "Bestätigungslink (Platzhalter Pflicht)",
         Kind::Invitation => "Einrichtungslink (Platzhalter Pflicht)",
+        Kind::AccessNotice => "Link zur Verwaltung (Platzhalter Pflicht)",
         Kind::Welcome => "Abmeldelink, Kontaktdaten, Impressum und Datenschutz im Fuß",
         Kind::UnsubscribeLink => {
             "Abmeldelink (Platzhalter Pflicht), Kontaktdaten, Impressum und Datenschutz im Fuß"
@@ -292,6 +414,36 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
             "Die Anmeldeseite braucht genau ein Anmeldeformular.".into(),
         ));
     }
+    if kind.is_state() {
+        let parts = |blocks: Option<&[Block]>| -> Vec<(bool, bool, bool)> {
+            blocks
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|b| match b {
+                    Block::Controls {
+                        email_label,
+                        button,
+                        second_button,
+                        ..
+                    } => Some((
+                        email_label.is_some(),
+                        button.is_some(),
+                        second_button.is_some(),
+                    )),
+                    _ => None,
+                })
+                .collect()
+        };
+        let usual = default_template(kind, false, false);
+        if parts(t.blocks.as_deref()) != parts(usual.blocks.as_deref()) {
+            return Err((
+                "blocks",
+                "Die Knöpfe und Felder dieser Seite gehören dazu: Sie lassen sich verschieben und beschriften, \
+                 aber nicht entfernen oder ersetzen."
+                    .into(),
+            ));
+        }
+    }
     if t.subject.contains(CONFIRM_LINK.code) {
         return Err((
             "subject",
@@ -340,6 +492,8 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
     {
         let (why, example) = if p.code == UNSUBSCRIBE_LINK.code {
             ("Ohne ihn kann sich niemand abmelden.", "Abmelden")
+        } else if p.code == team::ADMIN_LINK.code {
+            ("Ohne ihn findet niemand zur Verwaltung.", "Zur Verwaltung")
         } else if p.code == team::SETUP_LINK.code {
             (
                 "Ohne ihn kann sich niemand anmelden.",
@@ -389,6 +543,8 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
         for p in known.iter().filter(|p| p.required) {
             let why = if p.code == UNSUBSCRIBE_LINK.code {
                 "Ohne ihn kann sich niemand abmelden."
+            } else if p.code == team::ADMIN_LINK.code {
+                "Ohne ihn findet niemand zur Verwaltung."
             } else if p.code == team::SETUP_LINK.code {
                 "Ohne ihn kann sich niemand anmelden."
             } else {
@@ -463,8 +619,11 @@ pub fn default_template(kind: Kind, several: bool, has_topic: bool) -> Template 
     } else {
         "unseren Newsletter"
     };
+    if kind.is_state() {
+        return states::default_template(kind, several, has_topic);
+    }
     match kind {
-        Kind::Invitation | Kind::SendReport => team::default_template(kind),
+        Kind::Invitation | Kind::SendReport | Kind::AccessNotice => team::default_template(kind),
         Kind::Confirm => mail(
             if several {
                 "Bitte bestätigen Sie Ihre Anmeldung: {{newsletter}}"
@@ -592,6 +751,7 @@ pub fn default_template(kind: Kind, several: bool, has_topic: bool) -> Template 
                 button_block("Zur Anmeldung", SIGNUP_LINK.code),
             ],
         ),
+        _ => states::default_template(kind, several, has_topic),
     }
 }
 
@@ -672,6 +832,29 @@ pub struct Page {
     /// Set when the blocks are the whole page: the reader app then adds no logo and no footer of its own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub whole: Option<WholePage>,
+    /// The words of the buttons and fields of a state page; the reader app puts them after `html`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub controls: Option<ControlWords>,
+    /// The HTML below them.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub after: String,
+}
+
+/// See `Block::Controls`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ControlWords {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email_label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub button: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alternative: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub second_button: Option<String>,
 }
 
 /// What a page of blocks only has around and between its HTML.
@@ -758,11 +941,45 @@ pub fn render_page(t: &Template, v: &Values, p: &PageSettings) -> Page {
     let html = |b: &[Block]| fill(&crate::mail_blocks::render_page(b, &p.ctx), v, true);
     let title = fill(&t.subject, v, false);
     let blocks = t.blocks.as_deref().unwrap_or_default();
-    let Some((mut whole, rest)) = whole_page(blocks, p) else {
+    let (whole, rest) = match whole_page(blocks, p) {
+        Some((whole, rest)) => (Some(whole), rest),
+        None => (None, blocks),
+    };
+    if let Some(at) = rest
+        .iter()
+        .position(|b| matches!(b, Block::Controls { .. }))
+        && let Block::Controls {
+            waiting,
+            prompt,
+            email_label,
+            button,
+            alternative,
+            second_button,
+        } = &rest[at]
+    {
+        let word = |w: &Option<String>| w.as_ref().map(|w| fill(w.trim(), v, false));
+        return Page {
+            title,
+            html: html(&rest[..at]),
+            controls: Some(ControlWords {
+                waiting: word(waiting),
+                prompt: word(prompt),
+                email_label: word(email_label),
+                button: word(button),
+                alternative: word(alternative),
+                second_button: word(second_button),
+            }),
+            after: html(&rest[at + 1..]),
+            whole,
+        };
+    }
+    let Some(mut whole) = whole else {
         return Page {
             title,
             html: html(blocks),
             whole: None,
+            controls: None,
+            after: String::new(),
         };
     };
     let at = rest.iter().position(|b| matches!(b, Block::Others { .. }));
@@ -786,6 +1003,8 @@ pub fn render_page(t: &Template, v: &Values, p: &PageSettings) -> Page {
         title,
         html: html(above),
         whole: Some(whole),
+        controls: None,
+        after: String::new(),
     }
 }
 
@@ -3036,13 +3255,16 @@ pub async fn signup_page(store: &Store, p: &PageInput<'_>) -> SignupForm {
     render_signup(&t, &values, &page_settings(store, &t, p.customer).await)
 }
 
-/// The page after signing up for several newsletters at once (fixed text).
-pub fn reader_page_several(p: &PageInput<'_>) -> Page {
-    let values = Values {
-        customer: p.sender.into(),
-        ..Values::default()
+/// The page after signing up for several newsletters at once: the customer's own where published.
+pub async fn reader_page_several(store: &Store, p: &PageInput<'_>) -> Page {
+    let (t, values) = live_page(store, Kind::PagePendingSeveral, p).await;
+    // As delivered it carries no logo or footer of its own: the reader app's frame goes around.
+    let settings = if t == pending_several() {
+        PageSettings::default()
+    } else {
+        page_settings(store, &t, p.customer).await
     };
-    render_page(&pending_several(), &values, &PageSettings::default())
+    render_page(&t, &values, &settings)
 }
 
 // ------------------------------------------------------------------------------------------------- administration
@@ -3092,6 +3314,7 @@ pub fn sample(
         customer: sender.into(),
         newsletter: newsletter_name(newsletter),
         topic: topic.into(),
+        tag: "Vortragsreihe".into(),
         confirm_link: test.clone(),
         ..Values::default()
     };
@@ -3107,6 +3330,7 @@ pub fn sample(
         team: match kind {
             Kind::Invitation => TeamValues::invitation(&test, "48 Stunden"),
             Kind::SendReport => TeamValues::report(&team::sample_report(&test)),
+            Kind::AccessNotice => TeamValues::access(&test),
             _ => TeamValues::default(),
         },
         ..values
@@ -3118,7 +3342,7 @@ pub fn sample(
         Kind::AlreadySubscribed => {
             welcome_footer(customer, sender, newsletter.liste(), test, vec![])
         }
-        Kind::Invitation | Kind::SendReport => team::footer(customer),
+        Kind::Invitation | Kind::SendReport | Kind::AccessNotice => team::footer(customer),
         // Pages bring their frame in the reader app; they have no mail footer.
         _ => Footer::default(),
     };
@@ -3728,7 +3952,10 @@ mod tests {
             assert_eq!(Kind::parse(kind.key()), Some(kind));
             assert!(kind.key().len() <= 20, "{kind:?} fits the column");
         }
-        let pages: Vec<Kind> = Kind::ALL.into_iter().filter(|k| k.is_page()).collect();
+        let pages: Vec<Kind> = Kind::ALL
+            .into_iter()
+            .filter(|k| k.is_page() && !k.is_state())
+            .collect();
         assert_eq!(
             pages,
             vec![
