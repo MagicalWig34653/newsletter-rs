@@ -245,6 +245,23 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "String::is_empty")]
         hint: String,
     },
+    /// The buttons, fields and conditional sentences of a state of the reader pages (`signup_mails::states`).
+    /// A part that is not there is absent; `button` and `email_label` cannot be emptied.
+    Controls {
+        /// Shown while the page confirms by itself.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        waiting: Option<String>,
+        /// Beside the button, or the sentence of the usual case.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prompt: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        email_label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        button: Option<String>,
+        /// The sentence of the other case: too many requests altogether, no signup page, an unsubscribe link.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        alternative: Option<String>,
+    },
     /// The other newsletters somebody still gets, on the page after unsubscribing; empty words are the usual ones.
     Others {
         #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -324,6 +341,8 @@ pub struct Context {
     pub allow_form: bool,
     /// Set for the page after unsubscribing only: everywhere else a `Block::Others` is refused.
     pub allow_others: bool,
+    /// Set for the state pages only: everywhere else a `Block::Controls` is refused.
+    pub allow_controls: bool,
     /// Set for the report after sending only: numbers and unreachable addresses.
     pub allow_report: bool,
     /// Set for the mails and pages under "Mails an Leser" only: everywhere else `Block::Logo` is refused.
@@ -391,6 +410,7 @@ impl Context {
             images: Default::default(),
             allow_form: false,
             allow_others: false,
+            allow_controls: false,
             allow_report: false,
             allow_frame: false,
             frame: None,
@@ -502,6 +522,7 @@ impl Block {
             Block::Page { .. } => "Aussehen der Mail",
             Block::Form { .. } => "Anmeldeformular",
             Block::Others { .. } => "Weitere Newsletter",
+            Block::Controls { .. } => "Knöpfe und Felder",
             Block::SendNumbers { .. } => "Zahlen des Versands",
             Block::Unreachable { .. } => "Nicht erreichbare Adressen",
             Block::Logo { .. } => "Logo",
@@ -531,6 +552,7 @@ impl Block {
             | Block::Logo { look, .. }
             | Block::Small { look, .. } => Some(look),
             Block::Form { .. }
+            | Block::Controls { .. }
             | Block::Others { .. }
             | Block::SendNumbers { .. }
             | Block::Unreachable { .. } => None,
@@ -553,6 +575,7 @@ impl Block {
             | Block::Logo { look, .. }
             | Block::Small { look, .. } => Some(look),
             Block::Form { .. }
+            | Block::Controls { .. }
             | Block::Others { .. }
             | Block::SendNumbers { .. }
             | Block::Unreachable { .. } => None,
@@ -819,6 +842,34 @@ pub fn validate(blocks: &[Block], ctx: &Context) -> Result<(), String> {
                     .any(|w| w.chars().count() > 500 || w.contains(['\r', '\n']))
                 {
                     return fail("Höchstens 500 Zeichen in einer Zeile.");
+                }
+            }
+            Block::Controls {
+                waiting,
+                prompt,
+                email_label,
+                button,
+                alternative,
+            } => {
+                if !ctx.allow_controls {
+                    return fail("Diese Knöpfe und Felder gibt es nur auf ihrer Seite.");
+                }
+                for (value, what, max, required) in [
+                    (waiting, "Der Satz beim Warten", 300, false),
+                    (prompt, "Der Satz", 500, false),
+                    (email_label, "Die Beschriftung des E-Mail-Felds", 100, true),
+                    (button, "Die Knopfbeschriftung", 60, true),
+                    (alternative, "Der Satz für den anderen Fall", 500, false),
+                ] {
+                    let Some(value) = value else { continue };
+                    if required && value.trim().is_empty() {
+                        return fail(&format!("{what} fehlt."));
+                    }
+                    if value.chars().count() > max || value.contains(['\r', '\n']) {
+                        return fail(&format!(
+                            "{what} darf höchstens {max} Zeichen in einer Zeile haben."
+                        ));
+                    }
                 }
             }
             Block::Others {
@@ -1722,6 +1773,51 @@ fn block_html(b: &Block, ctx: &Context, page: &Page) -> String {
                 esc(or_usual(title, UNREACHABLE_TITLE))
             )
         }
+        // Never in a mail either: every part as the editor shows it, the sentences that depend on the case one
+        // below the other.
+        Block::Controls {
+            waiting,
+            prompt,
+            email_label,
+            button,
+            alternative,
+        } => {
+            use crate::util::html_escape as esc;
+            let line = format!("margin:0 0 12px;font-family:{FONT};font-size:15px;color:{INK}");
+            let sentence = |what: &str, s: &Option<String>| {
+                s.as_deref().filter(|s| !s.trim().is_empty()).map_or_else(String::new, |s| {
+                    format!(
+                        "<p style=\"{line}\"><span data-text-fixed style=\"color:#5f6670;font-size:13px\">{what}\
+                         </span><br>{}</p>",
+                        esc(s)
+                    )
+                })
+            };
+            let field = email_label.as_deref().map_or_else(String::new, |l| {
+                format!(
+                    "<p style=\"{line};font-weight:bold\">{}</p><p style=\"margin:0 0 12px;padding:10px 12px;\
+                     border:1px solid #9ca3af;border-radius:6px\">&#8203;</p>",
+                    esc(l)
+                )
+            });
+            let button = button.as_deref().map_or_else(String::new, |b| match &ctx.reader {
+                Some(reader) => format!(
+                    "<p style=\"margin:16px 0 0\">{}</p>",
+                    reader.button("span", "", &esc(b), true)
+                ),
+                None => format!(
+                    "<p style=\"margin:12px 0 0\"><span style=\"display:inline-block;padding:12px 24px;\
+                     border-radius:6px;background:{accent};font-weight:bold;color:#ffffff\">{}</span></p>",
+                    esc(b)
+                ),
+            });
+            format!(
+                "<div style=\"margin:0 0 16px\">{}{}{field}{button}{}</div>\n",
+                sentence("Während der Bestätigung:", waiting),
+                sentence("Meistens:", prompt),
+                sentence("Im anderen Fall:", alternative),
+            )
+        }
         // Never in a mail either: the list as the editor shows it, with an example.
         Block::Others { title, button, .. } => {
             use crate::util::html_escape as esc;
@@ -1920,6 +2016,7 @@ pub fn render_page(blocks: &[Block], ctx: &Context) -> String {
             ),
             // The reader app builds the real form at this place.
             Block::Form { .. }
+            | Block::Controls { .. }
             | Block::Others { .. }
             | Block::SendNumbers { .. }
             | Block::Unreachable { .. } => continue,
@@ -2254,6 +2351,21 @@ fn text_parts(blocks: &[Block], from_settings: &dyn Fn(Part) -> Option<String>) 
                 )
                 .trim_end()
                 .to_string(),
+            ),
+            Block::Controls {
+                waiting,
+                prompt,
+                email_label,
+                button,
+                alternative,
+            } => Some(
+                [waiting, prompt, alternative, email_label]
+                    .into_iter()
+                    .flatten()
+                    .map(|s| s.trim().to_string())
+                    .chain(button.iter().map(|b| format!("[{}]", b.trim())))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
             ),
             Block::Others { title, button, .. } => Some(format!(
                 "[Weitere Newsletter]\n{}\n[{}]",

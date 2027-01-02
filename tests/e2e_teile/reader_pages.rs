@@ -63,7 +63,25 @@ async fn reader_pages_are_lists_with_sections_and_default_pages_reach_readers() 
             ("page_confirmed", "pages"),
             ("page_unsubscribed", "pages"),
             ("page_link_expired", "pages"),
+            ("page_signed_up", "states"),
+            ("page_confirm", "states"),
+            ("page_already", "states"),
+            ("page_unsub", "states"),
+            ("page_unsub_request", "states"),
+            ("page_unsub_sent", "states"),
+            ("page_unsub_invalid", "states"),
+            ("page_closed", "states"),
+            ("page_busy", "states"),
+            ("page_busy_unsub", "states"),
+            ("page_error", "states"),
+            ("page_not_found", "states"),
+            ("page_tag_confirm", "states"),
+            ("page_tag_confirmed", "states"),
+            ("page_tag_leave", "states"),
+            ("page_tag_left", "states"),
+            ("page_tag_invalid", "states"),
             ("invitation", "team"),
+            ("access_notice", "team"),
             ("send_report", "team"),
         ],
         "{v}"
@@ -696,14 +714,24 @@ async fn every_state_of_a_reader_page_takes_own_words() {
             assert_eq!(c["button"], usual, "{kind}");
             c["button"] = json!(format!("Knopf {kind}"));
         }
-        blocks.insert(2, json!({"type": "text", "text": format!("Eigene Zeile {kind}")}));
+        blocks.insert(
+            2,
+            json!({"type": "text", "text": format!("Eigene Zeile {kind}")}),
+        );
         publish_page(&app, &chef, kind, &format!("Titel {kind}"), json!(blocks)).await;
         let settings: Value = app.get("/api/settings").await.json().await.unwrap();
         let page = &settings["texts"][kind];
         assert_eq!(page["title"], format!("Titel {kind}"), "{kind}: {settings}");
-        assert!(page.to_string().contains(&format!("Eigene Zeile {kind}")), "{page}");
+        assert!(
+            page.to_string().contains(&format!("Eigene Zeile {kind}")),
+            "{page}"
+        );
         if button.is_some() {
-            assert_eq!(page["controls"]["button"], format!("Knopf {kind}"), "{page}");
+            assert_eq!(
+                page["controls"]["button"],
+                format!("Knopf {kind}"),
+                "{page}"
+            );
         }
     }
     // The controls of a page cannot be removed, and no other page takes them.

@@ -238,8 +238,46 @@
         return 'Sehen Leser, nachdem sie sich abgemeldet haben.';
       case 'page_link_expired':
         return 'Sehen Leser, wenn ihr Bestätigungslink abgelaufen oder schon benutzt ist.';
+      case 'page_pending_all':
+        return 'Sehen Leser, die sich für mehrere Newsletter auf einmal eingetragen haben.';
+      case 'page_signed_up':
+        return 'Sehen Leser, wenn sie ohne Bestätigungs-Mail sofort angemeldet sind.';
+      case 'page_confirm':
+        return 'Sehen Leser, die den Link in der Bestätigungs-Mail geklickt haben, bis die Anmeldung bestätigt ist.';
+      case 'page_already':
+        return 'Sehen Leser, die einen schon benutzten Bestätigungslink öffnen.';
+      case 'page_unsub':
+        return 'Sehen Leser nach dem Klick auf den Abmelde-Link.';
+      case 'page_unsub_request':
+        return 'Hier fordern Leser ohne Link einen Abmelde-Link an.';
+      case 'page_unsub_sent':
+        return 'Sehen Leser, nachdem sie einen Abmelde-Link angefordert haben.';
+      case 'page_unsub_invalid':
+        return 'Sehen Leser, deren Abmelde-Link nicht mehr stimmt.';
+      case 'page_closed':
+        return 'Sehen Leser, wenn die Anmeldung gerade nicht offen ist.';
+      case 'page_busy':
+        return 'Sehen Leser, wenn gerade zu viele Anmeldungen eingehen.';
+      case 'page_busy_unsub':
+        return 'Sehen Leser, wenn gerade zu viele Anfragen nach Abmelde-Links eingehen.';
+      case 'page_error':
+        return 'Sehen Leser, wenn bei uns etwas nicht klappt.';
+      case 'page_not_found':
+        return 'Sehen Leser, die eine falsche Adresse öffnen.';
+      case 'page_tag_confirm':
+        return 'Sehen Leser nach dem Klick auf den Link einer Vormerkung.';
+      case 'page_tag_confirmed':
+        return 'Sehen Leser, wenn ihre Vormerkung bestätigt ist.';
+      case 'page_tag_leave':
+        return 'Sehen Leser, die eine Vormerkung beenden möchten.';
+      case 'page_tag_left':
+        return 'Sehen Leser, nachdem sie sich ausgetragen haben.';
+      case 'page_tag_invalid':
+        return 'Sehen Leser, deren Vormerk-Link nicht mehr gültig ist.';
+      case 'access_notice':
+        return 'Geht raus, wenn Sie jemanden einladen, der schon ein Konto hat.';
       case 'invitation':
-        return 'Geht raus, wenn Sie jemanden in die Verwaltung einladen. Wer schon ein Konto hat, bekommt stattdessen einen kurzen Hinweis.';
+        return 'Geht raus, wenn Sie jemanden in die Verwaltung einladen. Wer schon ein Konto hat, bekommt stattdessen den „Hinweis bei vorhandenem Konto“.';
       case 'send_report':
         return 'Geht nach dem Versand eines Newsletters an die Personen, die diesen Bericht eingeschaltet haben.';
       default:
@@ -252,6 +290,7 @@
   const textNote = $derived.by(() => {
     if (mail?.kind === 'invitation') return 'Für Mailprogramme ohne HTML. Der Einrichtungslink muss darin stehen.';
     if (mail?.kind === 'send_report') return 'Für Mailprogramme ohne HTML.';
+    if (mail?.kind === 'access_notice') return 'Für Mailprogramme ohne HTML. Der Link zur Verwaltung muss darin stehen.';
     if (whole) return `Für Mailprogramme ohne HTML. Der ${mail?.kind === 'confirm' ? 'Bestätigungslink' : 'Abmeldelink'} muss darin stehen; die Zeilen unten in der Mail kommen dazu.`;
     switch (mail?.kind) {
       case 'welcome':
@@ -268,7 +307,7 @@
   let width = $state<'phone' | 'desktop'>(startWidth());
   /** Invitation and report go to people who work with the newsletter, not to readers. */
   const who = $derived(mail?.section === 'team' ? 'Die Empfänger' : 'Leser');
-  const audience = $derived(isPage ? 'Leser sehen' : mail?.kind === 'invitation' ? 'Neue Einladungen bekommen' : mail?.kind === 'send_report' ? 'Neue Berichte bekommen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : mail?.kind === 'already_subscribed' ? 'Neue Eintragungen bekommen' : 'Neue Anmeldungen bekommen');
+  const audience = $derived(isPage ? 'Leser sehen' : mail?.kind === 'invitation' ? 'Neue Einladungen bekommen' : mail?.kind === 'send_report' ? 'Neue Berichte bekommen' : mail?.kind === 'access_notice' ? 'Neue Hinweise bekommen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : mail?.kind === 'already_subscribed' ? 'Neue Eintragungen bekommen' : 'Neue Anmeldungen bekommen');
 </script>
 
 <a class="mb-3 inline-flex items-center gap-1 text-sm max-lg:min-h-11" href={href('/reader-mails')}><ArrowLeft size={16} aria-hidden="true" />Alle Mails und Seiten</a>

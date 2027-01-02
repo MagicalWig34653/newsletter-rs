@@ -68,6 +68,8 @@ export type Block = { look?: Look } & (
   | { type: 'small'; text?: string; part?: Part }
   /** The signup form: only on the signup page, exactly once; it can be moved, not removed. */
   | { type: 'form'; email_label: string; email_placeholder: string; button_label: string; consent_text: string; consent_hint?: string; choice_title?: string; choice_more?: string; choice_hint?: string }
+  /** Buttons, fields and conditional sentences of a state of the reader pages; a part that is not there is absent. */
+  | { type: 'controls'; waiting?: string; prompt?: string; email_label?: string; button?: string; alternative?: string }
   /** The other newsletters somebody still gets: only on the page after unsubscribing; without words the usual ones. */
   | { type: 'others'; title?: string; button?: string; done?: string }
   | { type: 'send_numbers'; sent?: string; skipped?: string; failed?: string }
@@ -147,7 +149,7 @@ export const blockKinds: Kind[] = [
 ];
 
 export const blockLabel = (t: BlockType) =>
-  t === 'page' ? 'Aussehen der ganzen Mail' : t === 'html' ? 'HTML-Stück' : t === 'form' ? 'Anmeldeformular' : t === 'logo' ? 'Logo' : t === 'small' ? 'Kleine Zeile' : ([...blockKinds, ...ownKinds].find((k) => k.type === t)?.label ?? t);
+  t === 'page' ? 'Aussehen der ganzen Mail' : t === 'html' ? 'HTML-Stück' : t === 'form' ? 'Anmeldeformular' : t === 'controls' ? 'Knöpfe und Felder' : t === 'logo' ? 'Logo' : t === 'small' ? 'Kleine Zeile' : ([...blockKinds, ...ownKinds].find((k) => k.type === t)?.label ?? t);
 
 export function newBlock(type: BlockType, part?: Part): Block {
   switch (type) {
@@ -181,6 +183,7 @@ export function newBlock(type: BlockType, part?: Part): Block {
     case 'send_numbers':
     case 'unreachable':
     case 'others':
+    case 'controls':
       return { type };
     case 'small':
       return part ? { type, part } : { type, text: 'Kleine Zeile' };

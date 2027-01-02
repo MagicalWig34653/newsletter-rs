@@ -890,6 +890,15 @@ await footerLines.getByRole('button', { name: 'Grund der Mail, Fußzeile' }).cli
 // A line without the link to unsubscribe: the editor says so, and the mail still gets it.
 await p.locator('#block-small').fill('Diese Mail bekommen Sie, weil Sie sie bestellt haben.');
 await p.getByTestId('footer-link-missing').first().waitFor();
+// Seen while typing: the hint stands beside the field or at the footer, never out of sight above the mail (card 7B2A7130).
+const hint = await p.getByTestId('footer-link-missing').boundingBox();
+const field = await p.locator('#block-small').boundingBox();
+const view = p.viewportSize();
+assert.ok(hint.y >= 0 && hint.y + hint.height <= view.height && hint.y >= field.y, `the hint is out of sight: ${JSON.stringify({ hint, field, view })}`);
+// The footer stands below the mail as a strip of its own, as it goes out.
+assert.equal(await canvas.locator('.mail-card').getByTestId('footer-lines').count(), 0, 'the footer is drawn inside the mail card');
+const card = await canvas.locator('.mail-card').boundingBox();
+assert.ok((await footerLines.boundingBox()).y >= card.y + card.height + 16, 'no gap between the mail and its footer');
 await image('footer-link-missing', p.getByTestId('footer-link-missing'));
 await p.locator('#block-small').fill('Diese Mail bekommen Sie, weil Sie sie bestellt haben. [Nicht mehr bekommen]({{unsubscribe_link}})');
 await p.getByTestId('footer-link-missing').waitFor({ state: 'detached' });

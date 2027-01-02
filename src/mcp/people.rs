@@ -326,7 +326,7 @@ impl Server {
                         let link = crate::links::setup_link(public_url, t);
                         setup_mail(&st, &ms.absender_name, email, &link, LinkArt::Einladung).await
                     }
-                    None => zugang_mail(&ms.absender_name, email, public_url),
+                    None => zugang_mail(&st, &ms.absender_name, email, public_url).await,
                 };
                 Some(match self.mailer.send(&ms, mail).await {
                     Ok(()) => true,

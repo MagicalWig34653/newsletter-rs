@@ -5199,7 +5199,7 @@ Some(mail_prompt!(
                     setup_mail(&st, &ms.absender_name, &to, &link, LinkArt::Einladung).await
                 }
                 // The account already exists: no new link, only the notice about the additional access.
-                None => zugang_mail(&ms.absender_name, &to, &a.o.public_url),
+                None => zugang_mail(&st, &ms.absender_name, &to, &a.o.public_url).await,
             };
             let mail_sent = send_now(&a, "Einladung", &ms, mail).await;
             if let Some(k) = klick {
@@ -5232,13 +5232,30 @@ fn stunden_text(d: chrono::Duration) -> String {
     }
 }
 
-pub(crate) fn zugang_mail(sender: &str, to: &str, public_url: &str) -> crate::mailer::Mail {
+/// The notice about access to one more customer: the customer's own where somebody published one.
+pub(crate) async fn zugang_mail(
+    st: &crate::store::Store,
+    sender: &str,
+    to: &str,
+    public_url: &str,
+) -> crate::mailer::Mail {
+    use crate::signup_mails::{Kind, TeamValues, team};
+    let link = format!("{public_url}/admin");
+    let values = TeamValues::access(&link);
+    match team::own_mail(st, Kind::AccessNotice, None, sender, values, to).await {
+        Some(mail) => mail,
+        None => access_mail(sender, to, &link),
+    }
+}
+
+/// The usual notice, as it goes out while nobody changed it under "Mails an Leser".
+pub(crate) fn access_mail(sender: &str, to: &str, link: &str) -> crate::mailer::Mail {
     crate::mailer::Mail {
         to: to.to_string(),
         subject: zugang_betreff(sender),
         body: format!(
             "Guten Tag,\n\nSie haben jetzt auch Zugang zum Newsletter von {sender}. Sie melden sich wie gewohnt an \
-             und wählen oben den Newsletter:\n{public_url}/admin\n\n\
+             und wählen oben den Newsletter:\n{link}\n\n\
              Noch keine Anmeldung eingerichtet? Dann auf der Anmeldeseite „Passwort vergessen“ wählen.\n\n\
              Freundliche Grüße\n{sender}\n"
         ),

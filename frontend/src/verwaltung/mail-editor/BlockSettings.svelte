@@ -46,6 +46,14 @@
   /** The file name of a link to a PDF of „Medien“, to say in words what the address means. */
   const linkedPdf = $derived(block.type === 'button' ? (/\/media\/[\w-]+\/([\w.-]+\.pdf)$/.exec(block.url)?.[1] ?? null) : null);
 
+  const controlFields = [
+    { key: 'waiting', label: 'Satz während der Bestätigung', max: 300 },
+    { key: 'prompt', label: 'Satz auf der Seite', max: 500 },
+    { key: 'alternative', label: 'Satz für den anderen Fall (z. B. Anmeldung abgeschaltet oder Wartezeit eine Stunde)', max: 500 },
+    { key: 'email_label', label: 'Beschriftung des E-Mail-Felds', max: 100 },
+    { key: 'button', label: 'Beschriftung des Knopfs', max: 60 },
+  ] as const;
+
   // The form's first empty required field, in the order the server checks them: the refusal stands right there.
   const missing = $derived(
     block.type === 'form' && error ? ((['email_label', 'button_label', 'consent_text'] as const).find((key) => !block[key].trim()) ?? null) : null,
@@ -169,6 +177,16 @@
       <Input id="block-unreachable-hint" value={block.hint ?? ''} maxlength={500} oninput={(e) => set({ hint: e.currentTarget.value })} />
       <p class="m-0 text-sm text-muted">Leer: Das Programm schreibt einen passenden Hinweis zu den Gründen.</p>
     </Feld>
+  {:else if block.type === 'controls'}
+    <p class="m-0 text-xs text-muted-foreground">Gehört zu dieser Seite: Sie lässt sich verschieben und beschriften, nicht entfernen.</p>
+    {#each controlFields as f (f.key)}
+      {#if block[f.key] !== undefined}
+        <Feld label={f.label} id={`block-controls-${f.key}`}>
+          <Input id={`block-controls-${f.key}`} value={block[f.key]} maxlength={f.max} oninput={(e) => set({ [f.key]: e.currentTarget.value })} />
+        </Feld>
+      {/if}
+    {/each}
+    {#if error}<p class="m-0 text-sm text-destructive" role="alert">{error}</p>{/if}
   {:else if block.type === 'others'}
     <p class="m-0 text-xs text-muted-foreground">Steht nur da, wenn die Person noch andere Newsletter bekommt. Die Namen setzt das Programm ein.</p>
     <Feld label="Überschrift" id="block-others-title" error={error}>
