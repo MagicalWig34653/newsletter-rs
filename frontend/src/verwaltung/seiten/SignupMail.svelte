@@ -280,6 +280,38 @@
         return 'Geht raus, wenn Sie jemanden in die Verwaltung einladen. Wer schon ein Konto hat, bekommt stattdessen den „Hinweis bei vorhandenem Konto“.';
       case 'send_report':
         return 'Geht nach dem Versand eines Newsletters an die Personen, die diesen Bericht eingeschaltet haben.';
+      case 'signin_reset':
+        return 'Geht raus, wenn die Verwaltung den Zugang einer Person zurücksetzt.';
+      case 'signin_recovery':
+        return 'Geht raus, wenn jemand auf der Anmeldeseite einen Link per E-Mail anfordert.';
+      case 'signin_code':
+        return 'Geht raus, wenn sich jemand mit Passwort auf einem neuen Gerät anmeldet.';
+      case 'new_device':
+        return 'Geht raus, wenn sich jemand auf einem neuen Gerät angemeldet hat.';
+      case 'account_locked':
+        return 'Geht an die Verwaltung, wenn ein Zugang nach vielen Fehlversuchen gesperrt ist.';
+      case 'address_confirm':
+        return 'Geht an die neue Adresse, wenn jemand seine Anmelde-Adresse ändert.';
+      case 'address_changed':
+        return 'Geht an die alte Adresse, nachdem die Anmelde-Adresse geändert wurde.';
+      case 'delete_code':
+        return 'Geht raus, wenn der Assistent einen Newsletter endgültig löschen soll.';
+      case 'sender_probe':
+        return 'Die Test-Mail zum Prüfen der Unterschrift eines Absenders.';
+      case 'server_test':
+        return 'Die Test-Mail zum Prüfen eines Mailservers.';
+      case 'page_list_gone':
+        return 'Sehen Leser, die einen Link eines gelöschten Newsletters öffnen.';
+      case 'page_form_gone':
+        return 'Sehen Leser, die ein Formular ohne Skript absenden, das es nicht mehr gibt.';
+      case 'page_form_failed':
+        return 'Sehen Leser, wenn das Absenden ohne Skript wegen einer Störung nicht klappt.';
+      case 'page_test_mail':
+        return 'Wohin die Links aus Test-Mails und Vorschau führen.';
+      case 'page_form_limit':
+        return 'Sehen Leser, die ein Formular ohne Skript zu oft abgesendet haben.';
+      case 'page_form_partial':
+        return 'Sehen Leser, deren Formular ohne Skript abgesendet wurde und noch nicht angekommen ist.';
       default:
         return 'Geht gleich nach dem Eintragen raus; erst der Klick darin meldet an.';
     }
@@ -288,6 +320,7 @@
   const whole = $derived(isWhole(blocks));
   /** What the program adds to one's own text version: differs per mail (only the welcome mail has an unsubscribe link). */
   const textNote = $derived.by(() => {
+    if (mail?.section === 'account') return 'Für Mailprogramme ohne HTML.';
     if (mail?.kind === 'invitation') return 'Für Mailprogramme ohne HTML. Der Einrichtungslink muss darin stehen.';
     if (mail?.kind === 'send_report') return 'Für Mailprogramme ohne HTML.';
     if (mail?.kind === 'access_notice') return 'Für Mailprogramme ohne HTML. Der Link zur Verwaltung muss darin stehen.';
@@ -306,10 +339,10 @@
   /** Phone or desktop width: one switch in the editor's toolbar for the canvas and the page preview. */
   let width = $state<'phone' | 'desktop'>(startWidth());
   /** Invitation and report go to people who work with the newsletter, not to readers. */
-  const who = $derived(mail?.section === 'team' ? 'Die Empfänger' : 'Leser');
+  const who = $derived(mail?.section === 'team' || mail?.section === 'account' ? 'Die Empfänger' : 'Leser');
   // States of the reader pages and the mails to invited people exist once: no newsletter's name before them.
-  const forAll = $derived(mail?.section === 'states' || mail?.kind === 'invitation' || mail?.kind === 'access_notice');
-  const audience = $derived(isPage ? 'Leser sehen' : mail?.kind === 'invitation' ? 'Neue Einladungen bekommen' : mail?.kind === 'send_report' ? 'Neue Berichte bekommen' : mail?.kind === 'access_notice' ? 'Neue Hinweise bekommen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : mail?.kind === 'already_subscribed' ? 'Neue Eintragungen bekommen' : 'Neue Anmeldungen bekommen');
+  const forAll = $derived(mail?.section === 'states' || mail?.section === 'account' || mail?.section === 'installation' || mail?.kind === 'invitation' || mail?.kind === 'access_notice');
+  const audience = $derived(isPage ? 'Leser sehen' : mail?.section === 'account' ? 'Neue Mails bekommen' : mail?.kind === 'invitation' ? 'Neue Einladungen bekommen' : mail?.kind === 'send_report' ? 'Neue Berichte bekommen' : mail?.kind === 'access_notice' ? 'Neue Hinweise bekommen' : mail?.kind === 'unsubscribe_link' ? 'Neue Anfragen bekommen' : mail?.kind === 'already_subscribed' ? 'Neue Eintragungen bekommen' : 'Neue Anmeldungen bekommen');
 </script>
 
 <a class="mb-3 inline-flex items-center gap-1 text-sm max-lg:min-h-11" href={href('/reader-mails')}><ArrowLeft size={16} aria-hidden="true" />Alle Mails und Seiten</a>
