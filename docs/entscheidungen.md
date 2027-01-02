@@ -5331,3 +5331,15 @@ influenced; no exception was decided.
   of the person, so a renewal that is already running ends too.
 - **„Mein Konto“ lists the assistants by name without a button of their own;** the one button covers them. **Reason:** not
   asked for; a single „Trennen“ can follow if wanted.
+
+## 2027-01-02 – Storage display and limit per newsletter (card 18296090)
+
+- **Per newsletter** (`mandanten.storage_limit_mb`, migration 0110, default 500). **Reason:** decided on 20.12.
+  (entry above); the card's "je Kunde" is the newsletter since the rebuild. Only who manages all newsletters changes
+  it (dialog on "Newsletter", `newsletter_settings_save`); not for groups.
+- **1 MB = 1,000,000 bytes**, the unit "Medien" already shows. Previous versions count, as they take space.
+- **A change that does not fit is refused**, not only at 100 %: upload and replace. Whatever frees space passes, as does
+  the way back to the previous version (it swaps). The newsletter row is locked while counting, so parallel uploads
+  cannot both slip through.
+- **Not checked:** media copied along when sends are assigned to another newsletter, and photos taken over from the old
+  table at start. **Reason:** nothing new is uploaded there, and a move must not fail half way.

@@ -529,6 +529,11 @@ in a campaign, the program asks first. Mail programs may cache an image for one 
 
 If the person sends a photo in the chat, the assistant gives `media_upload` the download link of the attachment. The
 program only loads from the permitted sources (“Server”, “Erlaubte Quellen”) (without redirects, at most 15 MB, 20 s).
+**Storage:** every newsletter may keep 500 MB of media (1 MB = 1,000,000 bytes; previous versions count).
+“Medien” shows a bar with what is used, warns from 90 % on and locks uploading when it is full, also for the
+assistant. Only who manages all newsletters changes the limit: “Newsletter” → “Bearbeiten”, or
+`newsletter_settings_save` with `storage_limit_mb`.
+
 Photos from the time before the media (table `fotos`, links `/photos/<random>.jpg`) are taken over into “Medien” by the
 update; the old links keep working. If you use the PHP library on your own website: download the library and
 `newsletter.php` again, so that PNG and GIF images also arrive with the correct file type and PDFs with their own file
