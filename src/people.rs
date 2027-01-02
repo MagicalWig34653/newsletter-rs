@@ -490,14 +490,7 @@ async fn devices(st: &Store, id: u64, now: DateTime<Utc>) -> Result<Devices, Sto
             .bind(crate::store::millis(now))
             .fetch_one(st.pool())
             .await?;
-    let assistants = sqlx::query_scalar(
-        "SELECT DISTINCT c.name FROM oauth_tokens t JOIN oauth_clients c ON c.id = t.client_id \
-         WHERE t.user_id = ? AND t.revoked_at IS NULL AND t.expires_at >= ? ORDER BY c.name",
-    )
-    .bind(id)
-    .bind(crate::store::millis(now))
-    .fetch_all(st.pool())
-    .await?;
+    let assistants = crate::anmeldung::connected_assistants(st, id, now).await?;
     Ok(Devices {
         sessions,
         remembered,
