@@ -1024,6 +1024,8 @@ async fn md_storage_limit_blocks_uploads_and_only_the_operator_changes_it() {
     // Full to the last byte: nothing more, also through the assistant, with the same sentence.
     let (s, v) = app.upload(&chef, "rest.pdf", &pdf_of(100_000), "").await;
     assert_eq!(s, 200, "{v}");
+    // Never replaced yet: replacing it keeps one more version, so it cannot free space.
+    let rest = v["id"].as_u64().unwrap();
     let (s, v) = app.upload(&chef, "eins.pdf", &pdf_of(100), "").await;
     assert_eq!(s, 400, "{v}");
     assert!(
@@ -1048,7 +1050,7 @@ async fn md_storage_limit_blocks_uploads_and_only_the_operator_changes_it() {
         ("media_upload", json!({"link": link})),
         (
             "media_replace",
-            json!({"id": id, "link": link, "confirm": true}),
+            json!({"id": rest, "link": link, "confirm": true}),
         ),
     ] {
         let (err, text, _) = mcp.werkzeug(tool, args);
