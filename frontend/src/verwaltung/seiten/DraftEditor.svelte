@@ -172,7 +172,7 @@
       disabled: busy || autosave.state === 'saving' || (resume && !open),
       done: !open && autosave.state === 'saved' && !unstored,
       answered,
-      problem: resume ? refused : unsaved,
+      problem: resume ? refused || autosave.state === 'conflict' : unsaved,
       onsave: () => {
         pressed = true;
         void (resume ? submit() : autosave.run(true));
@@ -262,7 +262,7 @@
     const audienceSent = audienceDiffers();
     const tags = audienceSent ? audience() : {};
     sending = sent;
-    const r = await anfrage<State & { conflict?: Saved; feld?: string }>('POST', `campaigns/${id}`, { ...payload(), ...tags, base: resume ? undefined : revision, pressed: wasPressed });
+    const r = await anfrage<State & { conflict?: Saved; feld?: string }>('POST', `campaigns/${id}`, { ...payload(), ...tags, base: revision, pressed: wasPressed });
     sending = null;
     // No usable answer: the server may have stored it all the same.
     if (r.status === 0 || r.status >= 500) unanswered = [...unanswered, sent];
@@ -292,6 +292,11 @@
         return save();
       }
       conflict = r.daten.conflict;
+      // A paused send is saved on its button, not by the autosave: say it here, the message is the same.
+      if (resume) {
+        autosave.state = 'conflict';
+        message = null;
+      }
       return 'conflict';
     }
     if (r.status === 422 && typeof r.daten.feld === 'string') {
@@ -327,6 +332,8 @@
     revision = r.daten.versand.revision;
     conflict = null;
     autosave.reset();
+    // A paused send never saves or retries by itself.
+    if (resume) return void (await submit());
     autosave.changed();
     await autosave.run();
   }
@@ -334,6 +341,7 @@
   async function reload() {
     conflict = null;
     feldFehler = {};
+    message = null;
     await laden(true);
   }
 
@@ -601,7 +609,7 @@
     {:else if autosave.state === 'conflict'}
       <div class="mb-3">
         <Meldung>
-          <strong>{conflict?.by ?? 'Jemand'} hat diesen Entwurf inzwischen geändert{conflict ? ` (${ago(conflict.at)})` : ''}.</strong>
+          <strong>{conflict?.by ?? 'Jemand'} hat diesen {resume ? 'Versand' : 'Entwurf'} inzwischen geändert{conflict ? ` (${ago(conflict.at)})` : ''}.</strong>
           Ihre Änderung ist nicht gespeichert.
           <span class="mt-2 flex flex-wrap gap-2">
             <Button type="button" variant="outline" size="sm" onclick={reload}>Neu laden</Button>

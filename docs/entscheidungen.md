@@ -5318,3 +5318,10 @@ influenced; no exception was decided.
   unsubscribe link stands next to the footer or the field being edited.
 - **Still fixed (named on the card):** mails for resetting a sign-in (security mails, not part of the card), the fallback
   pages without JavaScript (one-click unsubscribe), and messages of form checks and the bot check.
+
+## 2027-01-02 – A correction of a paused send names its version too (card 9FD8D37F)
+
+- **„Outdated saving is rejected (409)“ (2026-12-20, card 75584588) applies to paused sends as well.** The page sends
+  `base` there too; the message says „diesen Versand“. **Reason:** the second correction silently replaced the first.
+- **„Meine Fassung behalten“ on a paused send saves once, like „Speichern“.** **Reason:** a paused send never saves or
+  retries by itself.
