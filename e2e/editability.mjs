@@ -216,10 +216,8 @@ await conflict(m).filter({ hasText: 'Clara Chef hat diesen Versand inzwischen ge
 assert.equal(await stored(), 'Ab Montag ist geöffnet.', 'the first correction was overwritten');
 await images('edit-paused-conflict', null, m);
 assert.equal(await (await plainVersion(m)).inputValue(), 'Ab Dienstag ist geöffnet.');
-// The test mail button must not get past it either.
-await button('Test-Mail an mich', m.getByRole('region', { name: 'Test und Fortsetzen' })).click();
-await conflict(m).waitFor();
-assert.equal(await stored(), 'Ab Montag ist geöffnet.', 'the test mail overwrote the first correction');
+// The test mail cannot get past it: it stays locked while the own text is not stored.
+assert.ok(await button('Test-Mail an mich', m.getByRole('region', { name: 'Test und Fortsetzen' })).isDisabled(), 'test mail offered over a conflict');
 // Keeping the own version is a decision of the person.
 await button('Meine Fassung behalten', m).click();
 await message('Gespeichert. Vor dem Fortsetzen bitte eine neue Test-Mail schicken.', m);
