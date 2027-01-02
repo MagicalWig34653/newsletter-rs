@@ -5338,3 +5338,6 @@ influenced; no exception was decided.
   `base` there too; the message says „diesen Versand“. **Reason:** the second correction silently replaced the first.
 - **„Meine Fassung behalten“ on a paused send saves once, like „Speichern“.** **Reason:** a paused send never saves or
   retries by itself.
+- **After „Speichern“ the message is scrolled into view (paused send only).** It stays the one message above the mail.
+  **Reason:** on a phone it stood a screen above the button. **Discarded:** a second copy above the test mail bar.
+  A draft saves by itself while someone types, so its page does not jump.
