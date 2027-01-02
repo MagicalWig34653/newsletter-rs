@@ -56,7 +56,7 @@
   </div>
 {/if}
 
-{#if list}<StorageBar storage={list} canEdit={list.can_edit} />{/if}
+{#if !error}<StorageBar storage={list} canEdit={list?.can_edit} />{/if}
 
 <div class="page-scroll">
   {#if error}

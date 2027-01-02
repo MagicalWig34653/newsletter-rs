@@ -629,9 +629,8 @@ impl Storage {
         if after <= self.limit_bytes || after <= self.used_bytes {
             return Ok(());
         }
-        let remedy = "Löschen Sie unter „Medien“ Bilder oder PDFs, die in keinem Newsletter stecken \
-                      („Noch nicht verwendet“), dann geht das Hochladen wieder. Mehr \
-                      Speicher gibt, wer alle Newsletter verwaltet.";
+        let remedy = "Löschen Sie unter „Medien“ Bilder oder PDFs, die „Noch nicht verwendet“ sind. Mehr Speicher \
+                      gibt, wer alle Newsletter verwaltet.";
         Err(Refusal::Invalid(if self.used_bytes >= self.limit_bytes {
             format!(
                 "Der Speicher ist voll ({} von {} belegt). {remedy}",
