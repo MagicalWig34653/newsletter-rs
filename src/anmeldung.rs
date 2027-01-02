@@ -306,12 +306,14 @@ pub async fn replace_access(
     Ok(())
 }
 
-/// New password: all sessions except `behalten`, all devices and open sign-ins are dropped.
+/// New or removed password: all sessions except `behalten`, all devices, open sign-ins, open links and connected
+/// assistants are dropped.
 pub async fn passwort_speichern(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     user_id: u64,
     hash: Option<&str>,
     behalten: Option<u64>,
+    now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
     sqlx::query("UPDATE users SET passwort_hash = ? WHERE id = ?")
         .bind(hash)
@@ -321,6 +323,7 @@ pub async fn passwort_speichern(
     let sitzungen = crate::benutzer::Sitzungen::Person { user_id, behalten };
     crate::benutzer::sitzungen_loeschen(&mut **tx, sitzungen).await?;
     offene_wege_schliessen(tx, user_id).await?;
+    assistenten_trennen(tx, user_id, now).await?;
     alles_vergessen(tx, user_id).await
 }
 
@@ -340,12 +343,33 @@ pub async fn offene_wege_schliessen(
     Ok(())
 }
 
-/// Disconnects connected assistants: whoever had access before is to keep nothing.
+/// Names of the connected assistants.
+pub async fn connected_assistants(
+    st: &Store,
+    user_id: u64,
+    now: DateTime<Utc>,
+) -> Result<Vec<String>, StoreError> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT c.name FROM oauth_tokens t JOIN oauth_clients c ON c.id = t.client_id \
+         WHERE t.user_id = ? AND t.revoked_at IS NULL AND t.expires_at >= ? ORDER BY c.name",
+    )
+    .bind(user_id)
+    .bind(millis(now))
+    .fetch_all(st.pool())
+    .await?)
+}
+
+/// Disconnects connected assistants: whoever had access before is to keep nothing. Holds the row of the person, as
+/// issuing tokens does (`oauth::ausstellen`), so the two never run at the same time.
 pub async fn assistenten_trennen(
     tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
     user_id: u64,
     now: DateTime<Utc>,
 ) -> Result<(), StoreError> {
+    sqlx::query("SELECT id FROM users WHERE id = ? FOR UPDATE")
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
     sqlx::query("UPDATE oauth_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL")
         .bind(millis(now))
         .bind(user_id)
@@ -395,8 +419,7 @@ pub async fn passwort_per_link(
         return Err(StoreError::NotFound);
     }
     replace_access(&mut tx, link_id, user_id, None).await?;
-    passwort_speichern(&mut tx, user_id, Some(hash), None).await?;
-    assistenten_trennen(&mut tx, user_id, now).await?;
+    passwort_speichern(&mut tx, user_id, Some(hash), None, now).await?;
     let mandant = crate::benutzer::konto_mandant(&mut *tx, user_id).await?;
     crate::benutzer::protokollieren(
         &mut *tx,

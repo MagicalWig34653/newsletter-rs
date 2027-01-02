@@ -761,7 +761,7 @@ async fn beendete_sitzungen_stehen_nicht_mehr_in_der_tabelle() {
         .await
         .unwrap();
     let mut tx = st.pool().begin().await.unwrap();
-    newsletter::anmeldung::passwort_speichern(&mut tx, b, None, Some(behalten))
+    newsletter::anmeldung::passwort_speichern(&mut tx, b, None, Some(behalten), t0())
         .await
         .unwrap();
     tx.commit().await.unwrap();
