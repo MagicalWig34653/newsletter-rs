@@ -924,7 +924,8 @@ if (!LAYOUT_REPORT_ONLY) {
     await page.setViewportSize(size);
     for (const path of pages) {
       await open(path);
-      check(await page.getByText('gibt es nicht').count() === 0, `${path}: the page was not found`);
+      // The list of reader mails shows page titles such as „Diese Liste gibt es nicht mehr“.
+      check(path === 'reader-mails' || await page.getByText('gibt es nicht').count() === 0, `${path}: the page was not found`);
       const bad = await page.evaluate(() => {
         const list = [];
         for (const e of document.querySelectorAll('.app-main :is(button, a[data-slot="button"], a.border, select, input, [role="tab"]), .app-topbar :is(button, select)')) {

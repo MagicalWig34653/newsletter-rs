@@ -2146,7 +2146,7 @@ await visitor.getByRole('button', { name: 'Link an mich schicken' }).waitFor();
   };
 
   await p.goto(`${BASE}/admin/reader-mails`);
-  const card = p.getByRole('link', { name: /Meldungen im Formular/ });
+  const card = p.getByRole('region', { name: 'Meldungen im Formular' }).getByRole('link');
   await card.waitFor();
   await p.getByText('Für die ganze Installation').first().waitFor();
   await shoot(p, 'fixed-list', { sizes: EVERY });

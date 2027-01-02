@@ -243,7 +243,7 @@ async fn signup_mails_tags_have_no_own_texts_and_keep_the_standard_mail() {
             .as_array()
             .unwrap()
             .iter()
-            .all(|m| m["scope"] == "newsletter"),
+            .all(|m| m["scope"] != "tag"),
         "{list}"
     );
 
