@@ -335,7 +335,7 @@ pub async fn published_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> Opt
     });
     let first = store.newsletter_liste().await.ok()?.into_iter().next()?;
     let several = p.newsletter.unwrap_or(&first);
-    let stored = if kind.is_state() || kind.is_installation() {
+    let stored = if kind.is_state() || kind.is_plain_page() || kind.is_installation() {
         first.id
     } else {
         several.id

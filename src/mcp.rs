@@ -207,6 +207,7 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "media_get"
         | "audit_log"
         | "signup_mails"
+        | "reader_messages"
         | "signup_mail_read"
         | "draft_read"
         | "template_list" => Some("assistent.lesen"),
@@ -305,7 +306,8 @@ pub fn scope(werkzeug: &str) -> Option<&'static str> {
         | "signup_mail_publish"
         | "signup_mail_reset"
         | "signup_mail_restore"
-        | "signup_mail_welcome" => Some("assistent.versenden"),
+        | "signup_mail_welcome"
+        | "reader_message_save" => Some("assistent.versenden"),
         _ => None,
     }
 }
@@ -367,7 +369,9 @@ fn admin_right(tool: &str) -> Option<&'static str> {
         }
         "tag_speichern" | "tag_loeschen" | "optin_way_save" | "optin_way_delete"
         | "optin_way_test" | "optin_way_publish" => Some("newsletter.verwalten"),
-        t if t.starts_with("signup_mail") => Some("newsletter.verwalten"),
+        t if t.starts_with("signup_mail") || t.starts_with("reader_message") => {
+            Some("newsletter.verwalten")
+        }
         // It shows what whoever may look sees anyway, and changes nothing for visitors.
         "form_template_preview_link" => Some("kontakte.lesen"),
         t if t.starts_with("form_template_") => Some(crate::benutzer::EDIT_FORM_HTML),
@@ -1029,6 +1033,8 @@ impl Server {
             "form_template_look" => s.form_template_look(args, &z, user).await,
             "form_template_preview_link" => s.form_template_preview_link(args, &z, user).await,
             "signup_mails" => s.signup_mails(args, &u, user).await,
+            "reader_messages" => s.reader_messages().await,
+            "reader_message_save" => s.reader_message_save(args, user).await,
             "signup_mail_read" => s.signup_mail_read(args, &u, user).await,
             "signup_mail_save" => s.signup_mail_save(args, &u, user).await,
             "signup_mail_test" => s.signup_mail_test(args, &u, user).await,

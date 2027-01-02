@@ -200,6 +200,11 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/admin/api/contact-groups/{id}/members",
             post(contact_groups::members),
         )
+        .route("/admin/api/reader-messages", get(signup_mails::messages))
+        .route(
+            "/admin/api/reader-messages/{key}",
+            post(signup_mails::save_message),
+        )
         .route("/admin/api/signup-mails", get(signup_mails::list))
         .route(
             "/admin/api/signup-mails/{key}",

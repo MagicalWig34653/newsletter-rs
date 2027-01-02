@@ -303,6 +303,9 @@ impl App {
         } else {
             customer::by_key(&self.o.store, kennung).await
         };
+        if let Ok(c) = &gefunden {
+            crate::reader_messages::note(c.id);
+        }
         gefunden.map_err(|e| match e {
             StoreError::NotFound => (StatusCode::NOT_FOUND, "Nicht gefunden").into_response(),
             e => failure("read newsletter", e),
@@ -466,6 +469,10 @@ pub fn router(o: Options) -> Router {
         .layer(axum::middleware::from_fn_with_state(
             app.clone(),
             crate::reader_symbol::head_links,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            crate::reader_messages::layer,
         ))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(axum::middleware::map_response(security_headers))
@@ -1406,6 +1413,12 @@ async fn settings(
     // Confirmation and unsubscribe pages use this too; they must not lead to a page that is switched off.
     if !m.signup_page {
         v["signup_page"] = json!(false);
+    }
+    // Own words for what the form says by itself.
+    match a.o.store.fuer(m.id).reader_messages().await {
+        Ok(own) if !own.in_form().is_empty() => v["messages"] = json!(own.in_form()),
+        Ok(_) => {}
+        Err(e) => return failure("Read own messages", e),
     }
     // The page shows "no sign-up at the moment" instead of the form.
     if m.archived_at.is_some() {

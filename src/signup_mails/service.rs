@@ -555,6 +555,7 @@ fn has_mail(first: u64, several: bool, newsletter: u64, kind: Kind) -> bool {
     }
     // An invitation leads to all newsletters of the customer, and a state of the reader pages is the same for all.
     !(kind.is_state()
+        || kind.is_plain_page()
         || kind.is_installation()
         || matches!(
             kind,
@@ -978,7 +979,9 @@ mod tests {
     #[test]
     fn keys_round_trip_and_tags_have_none() {
         for kind in Kind::ALL {
-            assert_eq!(parse_key(&key(3, kind)), Some((3, kind)));
+            // Texts of the whole installation belong to no newsletter.
+            let newsletter = if kind.is_installation() { 0 } else { 3 };
+            assert_eq!(parse_key(&key(3, kind)), Some((newsletter, kind)));
         }
         assert_eq!(parse_key("tag-7-confirm"), None);
         assert_eq!(parse_key("kunde-1-confirm"), None);

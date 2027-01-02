@@ -115,6 +115,62 @@ impl Server {
         ))
     }
 
+    pub(super) async fn reader_messages(&self) -> Ergebnis {
+        let l = self
+            .store
+            .reader_message_list()
+            .await
+            .map_err(|e| e.to_string())?;
+        let lines: Vec<String> = l
+            .iter()
+            .map(|m| {
+                let text = m["text"]
+                    .as_str()
+                    .or(m["usual"].as_str())
+                    .unwrap_or_default();
+                let own = if m["text"].is_null() {
+                    "Standardtext"
+                } else {
+                    "eigener Text"
+                };
+                format!(
+                    "- {} ({}, {own}): {text}",
+                    m["key"].as_str().unwrap_or_default(),
+                    m["label"].as_str().unwrap_or_default()
+                )
+            })
+            .collect();
+        Ok((
+            format!(
+                "Meldungen im Formular (ändern: reader_message_save):\n{}",
+                lines.join("\n")
+            ),
+            json!({"messages": l}),
+        ))
+    }
+
+    pub(super) async fn reader_message_save(&self, a: &Value, user: Option<u64>) -> Ergebnis {
+        let key = text(a, "key")?;
+        let new = a["text"]
+            .as_str()
+            .ok_or("text fehlt (leer = Standardtext).")?;
+        self.store
+            .save_reader_message(key, new, "Assistent", chrono::Utc::now())
+            .await
+            .map_err(|e| match e {
+                crate::store::StoreError::NotFound => {
+                    "Diese Meldung gibt es nicht (siehe reader_messages).".to_string()
+                }
+                e => e.to_string(),
+            })?;
+        self.protokoll(user, "reader_message.save", ("newsletter", 0), key)
+            .await;
+        Ok((
+            "Gespeichert; Leser sehen ab sofort diese Meldung.".into(),
+            json!({"key": key, "saved": true}),
+        ))
+    }
+
     pub(super) async fn signup_mail_read(
         &self,
         a: &Value,
@@ -502,6 +558,18 @@ pub(super) fn tools() -> Vec<Value> {
                             keine eigenen Mails.",
             "inputSchema": {"type": "object", "properties": {"newsletter": {"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletters); ohne Angabe alle"}}},
             "annotations": read}),
+        json!({"name": "reader_messages", "title": "Meldungen im Formular auflisten",
+            "description": "Die Meldungen, die Leser am Anmeldeformular und bei der Bot-Prüfung sehen, mit Standardtext und eigenem Text.",
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter}},
+            "annotations": read}),
+        json!({"name": "reader_message_save", "title": "Meldung im Formular ändern",
+            "description": "Eigener Text für eine Meldung, gilt sofort für alle Leser. Nur auf ausdrücklichen Wunsch der Person. \
+                            Leerer text: wieder Standardtext. Bei in_form=true zeigt das Formular selbst den Text: auf Websites mit kopiertem Code muss der Code dann neu kopiert werden.",
+            "inputSchema": {"type": "object", "properties": {"newsletter": newsletter,
+                "key": {"type": "string", "description": "Kennung aus reader_messages"},
+                "text": {"type": "string", "description": "Eine Zeile; {{domain}} steht für die eingegebene Domain"}},
+                "required": ["key", "text"]},
+            "annotations": change(false)}),
         json!({"name": "signup_mail_read", "title": "Mail oder Seite an Leser lesen",
             "description": "Eine Mail oder Seite: gültige Fassung, offene Änderung, Standardtext, Platzhalter und die festen \
                             Teile, die das Programm immer anhängt. Bei Mails (nicht bei Seiten) stehen Logo und Fußzeilen \

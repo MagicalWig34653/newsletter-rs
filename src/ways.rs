@@ -419,6 +419,7 @@ impl Store {
             .await?
             .ok_or(StoreError::NotFound)?;
         let customer = sqlx::Row::try_get(&row, "mandant_id")?;
+        crate::reader_messages::note(customer);
         Ok((customer, sqlx::FromRow::from_row(&row)?))
     }
 
@@ -737,13 +738,14 @@ pub(crate) const CONSENT_TEXT: &str =
     "Ja, ich möchte den Newsletter erhalten. Ich kann mich jederzeit abmelden.";
 pub(crate) const BUTTON_TEXT: &str = "Eintragen";
 pub(crate) const EMPTY_EMAIL_TEXT: &str = "Bitte geben Sie Ihre E-Mail-Adresse ein.";
-const IMMEDIATE_TEXT: &str = "Danke, Sie sind eingetragen.";
+pub(crate) const IMMEDIATE_TEXT: &str = "Danke, Sie sind eingetragen.";
 pub(crate) const PENDING_TEXT: &str = "Danke! Bitte schauen Sie in Ihr Postfach.";
 /// Room for three lines under the button, so a message never pushes the page (the second value where `lh` is known).
 /// The box of the protection's widget shows nothing, from the first moment on: nothing moves when it starts.
 const HIDDEN_STYLE: &str = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
 const LINE_STYLE: &str = "min-height:4.5em;min-height:3lh";
-const RETRY_TEXT: &str = "Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal.";
+pub(crate) const RETRY_TEXT: &str =
+    "Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal.";
 
 /// The checks of the fields, shared by both embed codes.
 const FIELD_CHECK: &str = r#"  const status = form.querySelector(".nl-status");
@@ -772,8 +774,11 @@ const FIELD_CHECK: &str = r#"  const status = form.querySelector(".nl-status");
     unmark();
     const field = [form.elements.email, form.elements.consent].find((f) => !f.checkValidity());
     if (!field) return true;
-    say(field.type === "checkbox" ? "Bitte setzen Sie das Häkchen."
-      : field.value ? "Bitte prüfen Sie Ihre E-Mail-Adresse." : "Bitte geben Sie Ihre E-Mail-Adresse ein.", true);
+    // Own words of the newsletter travel with the form (data-nl-…), the usual ones are here.
+    const words = form.dataset;
+    say(field.type === "checkbox" ? words.nlCheckboxMissing || "Bitte setzen Sie das Häkchen."
+      : field.value ? words.nlEmailCheck || "Bitte prüfen Sie Ihre E-Mail-Adresse."
+      : words.nlEmailMissing || "Bitte geben Sie Ihre E-Mail-Adresse ein.", true);
     mark(field);
     return false;
   };
@@ -1096,12 +1101,12 @@ const SUBMIT_TEMPLATE: &str = r#"  form.addEventListener("submit", async (event)
       });
       const result = await response.json();
       say(response.ok
-        ? (result.immediate ? "__IMMEDIATE__" : "__PENDING__")
-        : (result.message || "__RETRY__"), !response.ok);
+        ? (result.thanks || (result.immediate ? "__IMMEDIATE__" : "__PENDING__"))
+        : (result.message || form.dataset.nlNotSent || "__RETRY__"), !response.ok);
       if (response.ok) form.reset();
       else if (result.field === "email") mark(form.elements.email);
     } catch {
-      say("__RETRY__", true);
+      say(form.dataset.nlNotSent || "__RETRY__", true);
     } finally {__RESET__
       submit.disabled = false;
     }

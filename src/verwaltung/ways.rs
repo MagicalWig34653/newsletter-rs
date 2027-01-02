@@ -103,6 +103,8 @@ pub(crate) struct CodeContext {
     pub protection: Option<String>,
     /// The signup page, if it is on.
     signup: Option<String>,
+    /// The newsletter's own words for what the forms show by themselves.
+    words: crate::reader_messages::Own,
     /// Height of the published fields, for the forms that get them from here.
     heights: std::collections::HashMap<u64, (f64, f64)>,
 }
@@ -120,6 +122,7 @@ pub(crate) async fn code_context(
     }
     Ok(CodeContext {
         heights,
+        words: store.reader_messages().await?,
         public_url: public_url.to_string(),
         protection: crate::signup_guard::forms_sitekey(store, public_url, store.mandant()).await,
         signup: customer
@@ -137,7 +140,9 @@ pub(crate) fn way_with_snippet(context: &CodeContext, w: &Way) -> Value {
             let height = context.heights.get(&w.id).copied().unwrap_or((22.0, 22.0));
             crate::ways::system_snippet(public_url, w, context.signup.as_deref(), height)
         }
-        FieldSource::Website => crate::ways::snippet(public_url, w, protection),
+        FieldSource::Website => context
+            .words
+            .in_code(&crate::ways::snippet(public_url, w, protection)),
     });
     // As they stand now, also where nothing is entered.
     v["button_label"] = json!(w.button_text());

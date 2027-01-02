@@ -271,6 +271,7 @@ impl Kind {
                 | Kind::PageFormFailed
                 | Kind::PageTestMail
         ) || self.is_state()
+            || self.is_plain_page()
     }
 
     /// A page that exists once per customer and stands for one state of the reader app (`states`).
@@ -295,8 +296,6 @@ impl Kind {
                 | Kind::PageTagLeave
                 | Kind::PageTagLeft
                 | Kind::PageTagInvalid
-                | Kind::PageFormLimit
-                | Kind::PageFormPartial
         )
     }
 
@@ -355,7 +354,7 @@ impl Kind {
             Kind::Invitation | Kind::SendReport | Kind::AccessNotice => "team",
             k if k.is_account() => "account",
             k if k.is_installation() => "installation",
-            k if k.is_state() => "states",
+            k if k.is_state() || k.is_plain_page() => "states",
             _ => "pages",
         }
     }
@@ -4087,7 +4086,7 @@ mod tests {
         }
         let pages: Vec<Kind> = Kind::ALL
             .into_iter()
-            .filter(|k| k.is_page() && !k.is_state())
+            .filter(|k| k.is_page() && !k.is_state() && !k.is_plain_page())
             .collect();
         assert_eq!(
             pages,

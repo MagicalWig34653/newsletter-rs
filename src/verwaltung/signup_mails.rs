@@ -7,7 +7,7 @@ use super::{fehler, kein_mailserver, koerper, log, ok, store_fehler, tor};
 use crate::benutzer::Sitzung;
 use crate::signup_mails::Kind;
 use crate::signup_mails::service::{self, Ctx, Error, Input};
-use crate::store::Store;
+use crate::store::{Store, StoreError};
 use crate::web::{App, St, api, failure};
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -565,5 +565,44 @@ pub(super) async fn branding_preview(State(a): St, h: HeaderMap, body: Bytes) ->
     match url {
         Ok(url) => ok(json!({"url": url})),
         Err(r) => r,
+    }
+}
+
+/// The messages of the forms and the bot check, in the words of this newsletter (card 7B2A7130).
+pub(super) async fn messages(State(a): St, h: HeaderMap) -> Response {
+    let s = tor!(a, h, false, Some(RIGHT));
+    match a.o.store.fuer(s.mandant).reader_message_list().await {
+        Ok(l) => ok(json!({"messages": l})),
+        Err(e) => store_fehler("Read messages", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct MessageBody {
+    text: String,
+}
+
+/// Saves own words for a message; empty: the program's words again. Takes effect at once.
+pub(super) async fn save_message(
+    State(a): St,
+    h: HeaderMap,
+    Path(key): Path<String>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some(RIGHT));
+    let b: MessageBody = koerper!(body);
+    let store = a.o.store.fuer(s.mandant);
+    match store
+        .save_reader_message(&key, &b.text, &s.benutzer.name, (a.o.clock)())
+        .await
+    {
+        Ok(()) => {
+            log(&a, &s, "reader_message.save", ("newsletter", None), &key).await;
+            ok(json!({"result": "saved"}))
+        }
+        Err(StoreError::NotFound) => fehler(StatusCode::NOT_FOUND, "Diese Meldung gibt es nicht."),
+        Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        Err(e) => store_fehler("Save message", e),
     }
 }
