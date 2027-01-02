@@ -31,6 +31,7 @@ const CAPTIONS = {
   'paused-unchanged': 'Angehaltener Versand · Hier prüfen: Neben „Fortsetzen“ steht „Text ändern“; „Zugestellt 1“ und „Offen 2“ zeigen, wer die Mail schon hat.',
   'edit-paused': 'Angehaltener Versand, Text ändern · Hier prüfen: Der Hinweis sagt, wer die Mail schon hat und wer die Änderung noch bekommt.',
   'edit-paused-saved': 'Angehaltener Versand, gespeichert · Hier prüfen: Drei nummerierte Schritte bis zum Fortsetzen; „Fortsetzen“ ist noch gesperrt.',
+  'edit-paused-conflict': 'Angehaltener Versand, Text ändern, zweite Person · Hier prüfen: Clara Chef hat zuerst gespeichert. Die Meldung sagt das; der eigene Text steht noch da und ist nicht gespeichert.',
   'paused-changed': 'Angehaltener Versand, Text geändert · Hier prüfen: Statt „Fortsetzen“ steht „Testen und fortsetzen“, der Bericht nennt die Änderung.',
   'edit-paused-wrong-code': 'Test und Fortsetzen · Hier prüfen: Ein falscher Code wird in Worten abgelehnt, mit der Zahl der Versuche; es geht nichts raus.',
   'edit-paused-code': 'Test und Fortsetzen · Hier prüfen: Der Code aus der Test-Mail ist eingetragen; „Fortsetzen an …“ nennt die offenen Empfänger.',
@@ -189,9 +190,49 @@ await linkTo('Text ändern').click();
 await h1('Herbstangebot');
 await message('Noch nichts geändert.');
 await images('edit-paused');
+// A second person opens the same paused send in her own window, before the first one saves (card 9FD8D37F).
+await post('roles', { name: 'Redaktion', description: 'Schreibt mit', rights: ['versand.lesen', 'versand.bearbeiten'] });
+const user = (await get('users')).benutzer.find((u) => u.email === 'mia.muster@example.test');
+await post(`users/${user.id}/roles`, { roles: ['Redaktion'] });
+const [, m] = await newPage();
+await passkeyEinrichten(m, MEMBER_LINK);
+await m.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
+await m.goto(p.url());
+await message('Noch nichts geändert.', m);
+const secondText = await plainVersion(m);
+assert.equal(await secondText.inputValue(), 'Ab Montag ist geöfnet.');
 const section = p.getByRole('region', { name: 'Test und Fortsetzen' });
 // The text version moves into this column from 1280 px on and is built anew there. The pictures above just came back
 // from the phone width: typing before the move would go into the field that is about to disappear.
+await (await plainVersion(p)).fill('Ab Montag ist geöffnet.');
+await button('Speichern').click();
+await message('Gespeichert. Vor dem Fortsetzen bitte eine neue Test-Mail schicken.');
+// The second window still holds the earlier text: saving it is refused with who changed it, nothing is overwritten.
+const stored = async () => (await get(`campaigns/${paused}`)).versand.text;
+const conflict = (page) => page.getByRole('alert').filter({ hasText: 'inzwischen geändert' });
+await (await plainVersion(m)).fill('Ab Dienstag ist geöffnet.');
+await button('Speichern', m).click();
+await conflict(m).filter({ hasText: 'Clara Chef hat diesen Versand inzwischen geändert' }).waitFor();
+assert.equal(await stored(), 'Ab Montag ist geöffnet.', 'the first correction was overwritten');
+await images('edit-paused-conflict', null, m);
+assert.equal(await (await plainVersion(m)).inputValue(), 'Ab Dienstag ist geöffnet.');
+// The test mail button must not get past it either.
+await button('Test-Mail an mich', m.getByRole('region', { name: 'Test und Fortsetzen' })).click();
+await conflict(m).waitFor();
+assert.equal(await stored(), 'Ab Montag ist geöffnet.', 'the test mail overwrote the first correction');
+// Keeping the own version is a decision of the person.
+await button('Meine Fassung behalten', m).click();
+await message('Gespeichert. Vor dem Fortsetzen bitte eine neue Test-Mail schicken.', m);
+await conflict(m).waitFor({ state: 'detached' });
+assert.equal(await stored(), 'Ab Dienstag ist geöffnet.');
+// Now the first window is the outdated one; „Neu laden“ takes what is stored.
+await (await plainVersion(p)).fill('Ab Mittwoch ist geöffnet.');
+await button('Speichern').click();
+await conflict(p).filter({ hasText: 'Mia Muster' }).waitFor();
+await button('Neu laden').click();
+await conflict(p).waitFor({ state: 'detached' });
+assert.equal(await (await plainVersion(p)).inputValue(), 'Ab Dienstag ist geöffnet.');
+assert.equal(await stored(), 'Ab Dienstag ist geöffnet.');
 await (await plainVersion(p)).fill('Ab Montag ist geöffnet.');
 await button('Speichern').click();
 await message('Gespeichert. Vor dem Fortsetzen bitte eine neue Test-Mail schicken.');
@@ -273,15 +314,11 @@ await images('copied-draft');
 assert.equal((await get(`campaigns/${sent}`)).versand.betreff, 'Sommerpause');
 
 // ---------------------------------------------------------------- Without the rights: nothing to change is offered
-const user = (await get('users')).benutzer.find((u) => u.email === 'mia.muster@example.test');
 await post(`users/${user.id}/roles`, { roles: ['Aushilfen Herbst'] });
 sql('UPDATE mailserver SET pro_minute = 1');
 const another = (await post('campaigns', { betreff: 'Winterangebot', text: 'Ab Dezember.' })).id;
 await post(`campaigns/${another}/release`, { code: await testMail(another, 'Winterangebot') });
 await post(`campaigns/${another}/pause`);
-const [, m] = await newPage();
-await passkeyEinrichten(m, MEMBER_LINK);
-await m.getByRole('button', { name: 'Weiter zur Verwaltung' }).click();
 await m.goto(`${BASE}/admin/campaigns/${another}`);
 await m.locator('h1').filter({ hasText: 'Winterangebot' }).waitFor();
 assert.equal(await m.getByRole('link', { name: 'Text ändern' }).count(), 0);
