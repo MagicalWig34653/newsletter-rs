@@ -93,7 +93,7 @@ while read -r pair; do
   diff <(for w in $pair; do echo "node $w newsletter-rs-uicheck-$w-mailpit"; done | sort) <(sort "$WORK/calls") || fail "click-through at $pair"
   for w in $pair; do
     if ui_check "$pair" "FAILING_WIDTH=$w"; then fail "the click-through fails at $w, but '$pair' is green"; fi
-    [[ $(grep -c . "$WORK/calls") == $(wc -w <<<"$pair") ]] || fail "a failure at $w must not stop the other width"
+    [[ $(grep -c . "$WORK/calls") -eq $(wc -w <<<"$pair") ]] || fail "a failure at $w must not stop the other width"
   done
 done <<<"$widths"
 echo "ok    click-through side by side: every width runs, each failure counts"
