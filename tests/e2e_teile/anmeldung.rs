@@ -947,3 +947,243 @@ async fn x_administration_cannot_lock_out_the_superadmin() {
             .unwrap();
     assert_eq!(superadmins, [owner]);
 }
+
+const REDIRECT: &str = "https://claude.example.test/api/mcp/auth_callback";
+const VERIFIER: &str = "dieser-verifier-ist-lang-genug-fuer-pkce-1234567890";
+
+/// An assistant connected through the whole OAuth flow, with its tokens.
+struct Assistant<'a> {
+    app: &'a App,
+    client: String,
+    access: String,
+    refresh: String,
+}
+
+impl Assistant<'_> {
+    /// Status of a tool list over `/mcp`.
+    async fn mcp(&self) -> u16 {
+        let r = self
+            .app
+            .http
+            .post(format!("{}/mcp", self.app.base))
+            .bearer_auth(&self.access)
+            .json(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))
+            .send()
+            .await
+            .unwrap();
+        r.status().as_u16()
+    }
+
+    async fn renew(&self) -> u16 {
+        let r = self
+            .app
+            .http
+            .post(format!("{}/oauth/token", self.app.base))
+            .form(&[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", self.refresh.as_str()),
+                ("client_id", self.client.as_str()),
+            ])
+            .send()
+            .await
+            .unwrap();
+        r.status().as_u16()
+    }
+
+    async fn assert_disconnected(&self, occasion: &str) {
+        assert_eq!(self.mcp().await, 401, "{occasion}: /mcp");
+        assert_eq!(self.renew().await, 400, "{occasion}: renewal");
+    }
+}
+
+/// Connects an assistant with the password; `b` must be a remembered device, so no mail code is asked for.
+async fn connect_assistant<'a>(
+    app: &'a App,
+    b: &Browser<'_>,
+    email: &str,
+    password: &str,
+) -> Assistant<'a> {
+    let client: Value = app
+        .http
+        .post(format!("{}/oauth/register", app.base))
+        .json(&json!({"client_name": "Beispiel-Assistent", "redirect_uris": [REDIRECT]}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let client = client["client_id"].as_str().unwrap().to_string();
+    let resource = format!("{}/mcp", app.base);
+    let challenge = base64::Engine::encode(
+        &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+        Sha256::digest(VERIFIER.as_bytes()),
+    );
+    let form = app
+        .http
+        .post(format!("{}/oauth/authorize", app.base))
+        .form(&[
+            ("response_type", "code"),
+            ("client_id", client.as_str()),
+            ("redirect_uri", REDIRECT),
+            ("code_challenge", challenge.as_str()),
+            ("code_challenge_method", "S256"),
+            ("resource", resource.as_str()),
+            ("entscheidung", "zulassen"),
+            ("email", email),
+            ("passwort", password),
+        ]);
+    let r = b.kopf(form).send().await.unwrap();
+    assert_eq!(r.status(), 303, "connected without a further step");
+    let target = url::Url::parse(r.headers()["location"].to_str().unwrap()).unwrap();
+    let code = target
+        .query_pairs()
+        .find(|(k, _)| k == "code")
+        .unwrap()
+        .1
+        .into_owned();
+    let tokens: Value = app
+        .http
+        .post(format!("{}/oauth/token", app.base))
+        .form(&[
+            ("grant_type", "authorization_code"),
+            ("code", code.as_str()),
+            ("redirect_uri", REDIRECT),
+            ("client_id", client.as_str()),
+            ("code_verifier", VERIFIER),
+            ("resource", resource.as_str()),
+        ])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let a = Assistant {
+        app,
+        client,
+        access: tokens["access_token"].as_str().unwrap().into(),
+        refresh: tokens["refresh_token"].as_str().unwrap().into(),
+    };
+    assert_eq!(a.mcp().await, 200);
+    a
+}
+
+/// Starts a change of the own sign-in address; returns the token from the mail to the new address.
+async fn pending_address(app: &App, b: &mut Browser<'_>) -> String {
+    let new = unique("neue-adresse");
+    let r = b.post("account/address", json!({"email": new})).await;
+    assert_eq!(r.status, 200, "{}", r.v);
+    mail_token(app, &new, "Bitte bestätigen", 1).await
+}
+
+async fn assert_address_link_void(app: &App, ip: &str, token: &str, occasion: &str) {
+    let r = browser(app, ip)
+        .post("address", json!({"token": token}))
+        .await;
+    assert_eq!(r.status, 404, "{occasion}: address link: {}", r.v);
+}
+
+#[tokio::test]
+async fn x_password_change_ends_assistants() {
+    let app = start_anmeldung(&[("NEWSLETTER_MCP_HTTP", "an")]).await;
+    let email = mitarbeiterin(&app).await;
+    let mut b = browser(&app, "10.15.0.1");
+    anmelden_mit_code(&app, &mut b, &email, true).await;
+    let a = connect_assistant(&app, &b, &email, PASSWORT).await;
+    let r = b
+        .post("account/password", json!({"passwort": NEUES_PASSWORT}))
+        .await;
+    assert_eq!(r.status, 200, "{}", r.v);
+    a.assert_disconnected("new password").await;
+    assert!(b.angemeldet().await, "the own session stays");
+}
+
+#[tokio::test]
+async fn x_password_removal_ends_assistants() {
+    let app = start_anmeldung(&[("NEWSLETTER_MCP_HTTP", "an")]).await;
+    let email = mitarbeiterin(&app).await;
+    let mut b = browser(&app, "10.16.0.1");
+    anmelden_mit_code(&app, &mut b, &email, true).await;
+    // Removing the password needs a passkey to remain; its content does not matter here.
+    sqlx::query(
+        "INSERT INTO passkeys (user_id, credential_id, public_key, name, created_at) \
+         SELECT id, UUID(), '', 'Testgerät', NOW(3) FROM users WHERE email = ?",
+    )
+    .bind(&email)
+    .execute(app.store.pool())
+    .await
+    .unwrap();
+    let a = connect_assistant(&app, &b, &email, PASSWORT).await;
+    let r = b.post("account/password/remove", json!({})).await;
+    assert_eq!(r.status, 200, "{}", r.v);
+    a.assert_disconnected("password removed").await;
+}
+
+#[tokio::test]
+async fn x_sign_out_everywhere_ends_assistants_and_open_links() {
+    let app = start_anmeldung(&[("NEWSLETTER_MCP_HTTP", "an")]).await;
+    let email = mitarbeiterin(&app).await;
+    let mut b = browser(&app, "10.17.0.1");
+    anmelden_mit_code(&app, &mut b, &email, true).await;
+    let a = connect_assistant(&app, &b, &email, PASSWORT).await;
+    let address = pending_address(&app, &mut b).await;
+    let (ok, setup) = cli(&app, &["link", "--email", &email]);
+    assert!(ok, "{setup}");
+
+    let r = b.get("account/sessions").await;
+    assert_eq!(r.v["assistants"], json!(["Beispiel-Assistent"]), "{}", r.v);
+    let r = b.post("account/sessions/sign-out-others", json!({})).await;
+    assert_eq!(r.status, 200, "{}", r.v);
+
+    a.assert_disconnected("signed out everywhere").await;
+    assert_address_link_void(&app, "10.17.0.2", &address, "signed out everywhere").await;
+    let r = browser(&app, "10.17.0.3")
+        .get(&format!("setup?token={}", token(&setup)))
+        .await;
+    assert_eq!(r.status, 404, "setup link: {}", r.v);
+    let r = b.get("account/sessions").await;
+    assert_eq!(r.v["assistants"], json!([]), "{}", r.v);
+    assert!(b.angemeldet().await, "the own session stays");
+
+    // Connecting again works.
+    connect_assistant(&app, &b, &email, PASSWORT).await;
+}
+
+#[tokio::test]
+async fn x_block_voids_open_links_for_good() {
+    let app = start_anmeldung(&[("NEWSLETTER_MCP_HTTP", "an")]).await;
+    let email = mitarbeiterin(&app).await;
+    let mut b = browser(&app, "10.18.0.1");
+    anmelden_mit_code(&app, &mut b, &email, true).await;
+    let a = connect_assistant(&app, &b, &email, PASSWORT).await;
+    let address = pending_address(&app, &mut b).await;
+    // Somebody invited who has not set up anything yet.
+    let guest = unique("gast");
+    let invitation = einladen(&app, &guest, "Gast Beispiel");
+
+    let now = chrono::Utc::now();
+    for who in [&email, &guest] {
+        let id: u64 = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
+            .bind(who)
+            .fetch_one(app.store.pool())
+            .await
+            .unwrap();
+        newsletter::benutzer::sperren(&app.store, id, None, now)
+            .await
+            .unwrap();
+        newsletter::benutzer::entsperren(&app.store, id, None, now)
+            .await
+            .unwrap();
+    }
+
+    a.assert_disconnected("blocked").await;
+    assert_address_link_void(&app, "10.18.0.2", &address, "blocked").await;
+    let r = browser(&app, "10.18.0.3")
+        .post(
+            "setup/password",
+            json!({"token": invitation, "passwort": PASSWORT}),
+        )
+        .await;
+    assert_eq!(r.status, 404, "invitation: {}", r.v);
+}

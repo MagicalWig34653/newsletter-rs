@@ -439,8 +439,8 @@ await iphone.reload();
 await iphone.getByRole('heading', { name: 'Willkommen zurück.' }).waitFor();
 await iphone.context().close();
 await p.getByRole('button', { name: 'Überall außer hier abmelden' }).click();
-await p.getByText('Alle anderen Geräte sind abgemeldet.').waitFor();
-await p.getByText('Sie sind nur auf diesem Gerät angemeldet.').waitFor();
+await p.getByText('Alle anderen Geräte sind abgemeldet, verbundene Assistenten sind getrennt.').waitFor();
+await p.getByText('Sie sind nur auf diesem Gerät angemeldet, kein Assistent ist verbunden.').waitFor();
 assert.equal(await geraete.getByRole('listitem').count(), 1);
 
 // ---------------------------------------------------------------- Recipients

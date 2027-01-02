@@ -75,7 +75,7 @@
       return;
     }
     passwortOffen = false;
-    passwortMeldung = { art: 'ok', text: 'Passwort gespeichert. Auf anderen Geräten müssen Sie sich neu anmelden.' };
+    passwortMeldung = { art: 'ok', text: 'Passwort gespeichert. Auf anderen Geräten müssen Sie sich neu anmelden, verbundene Assistenten sind getrennt.' };
     await laden();
     geaendert();
   }
@@ -84,7 +84,7 @@
     const r = await aendern('account/password/remove');
     passwortWeg = false;
     if (!r) return;
-    passwortMeldung = r.status === 200 ? { art: 'ok', text: 'Passwort entfernt. Sie melden sich mit Passkey an.' } : { art: 'fehler', text: r.fehler ?? '' };
+    passwortMeldung = r.status === 200 ? { art: 'ok', text: 'Passwort entfernt. Sie melden sich mit Passkey an, verbundene Assistenten sind getrennt.' } : { art: 'fehler', text: r.fehler ?? '' };
     await laden();
     geaendert();
   }
@@ -221,7 +221,7 @@
     <form class="grid gap-4" onsubmit={passwortSpeichern} novalidate>
       <Dialog.Header>
         <Dialog.Title>{stand?.passwort ? 'Passwort ändern' : 'Passwort festlegen'}</Dialog.Title>
-        <Dialog.Description>Danach müssen Sie sich auf anderen Geräten neu anmelden, und gemerkte Geräte werden vergessen.</Dialog.Description>
+        <Dialog.Description>Danach müssen Sie sich auf anderen Geräten neu anmelden. Verbundene Assistenten werden getrennt, gemerkte Geräte vergessen.</Dialog.Description>
       </Dialog.Header>
       <input type="email" name="email" autocomplete="username" value={app.sitzung?.benutzer.email} readonly hidden />
       <div class="flex flex-col"><NeuesPasswort bind:wert={passwort} bind:fehler={passwortFehler} /></div>
@@ -237,7 +237,7 @@
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
       <Dialog.Title>Passwort entfernen?</Dialog.Title>
-      <Dialog.Description>Danach melden Sie sich nur noch mit Passkey an.</Dialog.Description>
+      <Dialog.Description>Danach melden Sie sich nur noch mit Passkey an, auf anderen Geräten müssen Sie sich neu anmelden. Verbundene Assistenten werden getrennt, gemerkte Geräte vergessen.</Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (passwortWeg = false)}>Abbrechen</Button>

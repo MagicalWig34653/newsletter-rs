@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Info, KeyRound, Monitor, Plus, Smartphone } from '@lucide/svelte';
+  import { Bot, Info, KeyRound, Monitor, Plus, Smartphone } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Dialog from '$lib/components/ui/dialog';
@@ -84,14 +84,17 @@
 
   // ---- Signed-in devices
   let geraete = $state<Angemeldet[] | null>(null);
+  let assistants = $state<string[]>([]);
   let geraeteFehler = $state<string | null>(null);
   let geraeteMeldung = $state<Meldetext | null>(null);
 
   async function geraeteLaden() {
     geraeteFehler = null;
-    const r = await anfrage<{ sitzungen: Angemeldet[] }>('GET', 'account/sessions');
-    if (r.status === 200) geraete = r.daten.sitzungen;
-    else geraeteFehler = r.fehler;
+    const r = await anfrage<{ sitzungen: Angemeldet[]; assistants: string[] }>('GET', 'account/sessions');
+    if (r.status === 200) {
+      geraete = r.daten.sitzungen;
+      assistants = r.daten.assistants;
+    } else geraeteFehler = r.fehler;
   }
 
   async function geraetAbmelden(pfad: string, ok: string) {
@@ -255,10 +258,22 @@
           </li>
         {/each}
       </ul>
-      {#if geraete.length > 1}
-        <Button class="mt-3" variant="outline" disabled={laeuft} onclick={() => geraetAbmelden('sign-out-others', 'Alle anderen Geräte sind abgemeldet.')}>Überall außer hier abmelden</Button>
+      {#if assistants.length}
+        <h3 class="mt-4 mb-2 text-sm">Verbundene Assistenten</h3>
+        <ul class="m-0 flex list-none flex-col gap-2 p-0" aria-label="Verbundene Assistenten">
+          {#each assistants as name (name)}
+            <li class="flex min-w-0 items-center gap-2.5 rounded-lg border px-3.5 py-2.5">
+              <Bot size={16} class="shrink-0 text-muted-foreground" aria-hidden="true" />
+              <div class="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{name}</div>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if geraete.length > 1 || assistants.length}
+        <p class="mt-3 mb-2 text-sm text-muted-foreground">„Überall außer hier abmelden“ trennt auch verbundene Assistenten. Ein offener Link für eine neue Anmelde-Adresse gilt dann nicht mehr.</p>
+        <Button variant="outline" disabled={laeuft} onclick={() => geraetAbmelden('sign-out-others', 'Alle anderen Geräte sind abgemeldet, verbundene Assistenten sind getrennt.')}>Überall außer hier abmelden</Button>
       {:else}
-        <p class="mt-3 mb-0 text-sm text-muted-foreground">Sie sind nur auf diesem Gerät angemeldet.</p>
+        <p class="mt-3 mb-0 text-sm text-muted-foreground">Sie sind nur auf diesem Gerät angemeldet, kein Assistent ist verbunden.</p>
       {/if}
     {/if}
   </section>
