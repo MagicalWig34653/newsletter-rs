@@ -150,7 +150,7 @@ async fn customer(a: &App, mut c: CustomerHost, mut req: Request, next: Next) ->
             Ok(r) => r,
             // A person sent the button: they get a page, not the answer of the API.
             Err(r) if form && r.status() == StatusCode::NOT_FOUND => {
-                return crate::web::dead_link_page();
+                return crate::web::dead_link_page(a, crate::mailserver::MANDANT).await;
             }
             Err(r) => return r,
         };

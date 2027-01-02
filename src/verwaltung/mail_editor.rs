@@ -48,6 +48,7 @@ pub(super) async fn render(State(a): St, h: HeaderMap, body: Bytes) -> Response 
             store: &store,
             public_url: &a.o.public_url,
             newsletters: &own,
+            installation: false,
         };
         // Contact and legal lines are what every reader of this newsletter gets; an unknown one shows none.
         if kind.is_page() {

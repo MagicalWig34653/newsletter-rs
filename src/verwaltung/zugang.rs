@@ -139,7 +139,8 @@ pub(crate) async fn passwort_anmelden(
     let (vorgang, code) = anmeldung::vorgang_anlegen(st, z.id, true, now)
         .await
         .map_err(Anmeldefehler::Store)?;
-    let mail = code_mail(&ms.absender_name, &z.email, &code.unwrap_or_default());
+    let code = code.unwrap_or_default();
+    let mail = code_mail(st, &ms.absender_name, &z.email, &code).await;
     // Not via the outbox: the person has to learn if the code does not go out.
     let sendung = tokio::time::timeout(
         std::time::Duration::from_secs(20),
@@ -252,34 +253,28 @@ async fn hinweis_neues_geraet(a: &App, uid: u64, art: &str) {
     };
     let sender = ms.absender_name.clone();
     let wann = german_time((a.o.clock)()).format("%d.%m.%Y um %H:%M Uhr");
-    let mail = crate::mailer::Mail {
-        to: z.email,
-        subject: format!("Neue Anmeldung in der Newsletter-Verwaltung ({sender})"),
-        body: format!(
-            "Guten Tag,\n\nam {wann} hat sich jemand auf einem neuen Gerät ({art}) mit Ihrem Zugang angemeldet.\n\n\
-             Waren Sie das, ist nichts zu tun. Wenn nicht, wählen Sie auf der Anmeldeseite „Passwort vergessen“: \
-             Ein neues Passwort beendet alle Anmeldungen.\n\nFreundliche Grüße\n{sender}\n"
-        ),
-        headers: vec![],
-        html: None,
-        inline: vec![],
-    };
+    use crate::signup_mails::installation::{DEVICE, TIME};
+    let values = vec![
+        (TIME.code, wann.to_string()),
+        (DEVICE.code, art.to_string()),
+    ];
+    let kind = crate::signup_mails::Kind::NewDevice;
+    let mail = crate::signup_mails::account_mail(&a.o.store, kind, &sender, values, &z.email).await;
     a.outbox.send("New device notice", ms, mail);
 }
 
-fn code_mail(sender: &str, to: &str, code: &str) -> crate::mailer::Mail {
-    crate::mailer::Mail {
-        to: to.to_string(),
-        subject: format!("Ihr Anmelde-Code ({sender})"),
-        body: format!(
-            "Guten Tag,\n\nIhr Anmelde-Code: {code}\n\nDer Code gilt 10 Minuten und nur für die Anmeldung, \
-             die Sie gerade begonnen haben.\n\nWenn Sie sich nicht gerade anmelden, kennt jemand Ihr \
-             Passwort. Wählen Sie dann auf der Anmeldeseite „Passwort vergessen“.\n\nFreundliche Grüße\n{sender}\n"
-        ),
-        headers: vec![],
-        html: None,
-        inline: vec![],
-    }
+async fn code_mail(
+    st: &crate::store::Store,
+    sender: &str,
+    to: &str,
+    code: &str,
+) -> crate::mailer::Mail {
+    let values = vec![(
+        crate::signup_mails::installation::CODE.code,
+        code.to_string(),
+    )];
+    let kind = crate::signup_mails::Kind::SignInCode;
+    crate::signup_mails::account_mail(st, kind, sender, values, to).await
 }
 
 #[derive(Deserialize, Default)]

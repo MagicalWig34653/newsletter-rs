@@ -18,7 +18,9 @@ use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Serialize;
 use std::collections::HashMap;
 
+pub mod installation;
 pub mod team;
+pub use installation::account_mail;
 pub use team::TeamValues;
 pub mod service;
 pub mod states;
@@ -68,6 +70,26 @@ pub enum Kind {
     Invitation,
     /// Report to the people of a newsletter after sending.
     SendReport,
+    /// Mails about sign-in and accounts (`installation`): one for the whole installation.
+    SignInReset,
+    SignInRecovery,
+    SignInCode,
+    NewDevice,
+    AccountLocked,
+    AddressConfirm,
+    AddressChanged,
+    DeleteCode,
+    SenderProbe,
+    ServerTest,
+    /// Pages of the installation (`installation`): behind links of a deleted newsletter or of a test mail, and
+    /// answers to a form without JavaScript where no newsletter can be told.
+    PageListGone,
+    PageFormGone,
+    PageFormFailed,
+    PageTestMail,
+    /// Answers to a form sent without JavaScript; once per customer.
+    PageFormLimit,
+    PageFormPartial,
 }
 
 /// Written out as its key, so lists, MCP and the database name a kind alike.
@@ -79,7 +101,7 @@ impl Serialize for Kind {
 
 impl Kind {
     /// Every kind, in the order of the page "Mails an Leser".
-    pub const ALL: [Kind; 30] = [
+    pub const ALL: [Kind; 46] = [
         Kind::Confirm,
         Kind::Welcome,
         Kind::UnsubscribeLink,
@@ -110,6 +132,22 @@ impl Kind {
         Kind::Invitation,
         Kind::AccessNotice,
         Kind::SendReport,
+        Kind::PageFormLimit,
+        Kind::PageFormPartial,
+        Kind::SignInReset,
+        Kind::SignInRecovery,
+        Kind::SignInCode,
+        Kind::NewDevice,
+        Kind::AccountLocked,
+        Kind::AddressConfirm,
+        Kind::AddressChanged,
+        Kind::DeleteCode,
+        Kind::SenderProbe,
+        Kind::ServerTest,
+        Kind::PageListGone,
+        Kind::PageFormGone,
+        Kind::PageFormFailed,
+        Kind::PageTestMail,
     ];
 
     pub fn key(self) -> &'static str {
@@ -144,6 +182,22 @@ impl Kind {
             Kind::AccessNotice => "access_notice",
             Kind::Invitation => "invitation",
             Kind::SendReport => "send_report",
+            Kind::SignInReset => "signin_reset",
+            Kind::SignInRecovery => "signin_recovery",
+            Kind::SignInCode => "signin_code",
+            Kind::NewDevice => "new_device",
+            Kind::AccountLocked => "account_locked",
+            Kind::AddressConfirm => "address_confirm",
+            Kind::AddressChanged => "address_changed",
+            Kind::DeleteCode => "delete_code",
+            Kind::SenderProbe => "sender_probe",
+            Kind::ServerTest => "server_test",
+            Kind::PageListGone => "page_list_gone",
+            Kind::PageFormGone => "page_form_gone",
+            Kind::PageFormFailed => "page_form_failed",
+            Kind::PageTestMail => "page_test_mail",
+            Kind::PageFormLimit => "page_form_limit",
+            Kind::PageFormPartial => "page_form_partial",
         }
     }
 
@@ -184,6 +238,22 @@ impl Kind {
             Kind::AccessNotice => "Hinweis bei vorhandenem Konto",
             Kind::Invitation => "Einladung",
             Kind::SendReport => "Versandbericht",
+            Kind::SignInReset => "Zugang zurücksetzen",
+            Kind::SignInRecovery => "Passwort vergessen",
+            Kind::SignInCode => "Anmelde-Code",
+            Kind::NewDevice => "Neue Anmeldung",
+            Kind::AccountLocked => "Anmeldung gesperrt",
+            Kind::AddressConfirm => "Neue Anmelde-Adresse bestätigen",
+            Kind::AddressChanged => "Anmelde-Adresse geändert",
+            Kind::DeleteCode => "Code zum Löschen",
+            Kind::SenderProbe => "Test-Mail eines Absenders",
+            Kind::ServerTest => "Test-Mail eines Mailservers",
+            Kind::PageListGone => "Newsletter gibt es nicht mehr",
+            Kind::PageFormGone => "Formular gibt es nicht mehr",
+            Kind::PageFormFailed => "Formular: Störung",
+            Kind::PageTestMail => "Link aus einer Test-Mail",
+            Kind::PageFormLimit => "Formular: zu viele Versuche",
+            Kind::PageFormPartial => "Formular: nicht angekommen",
         }
     }
 
@@ -196,6 +266,10 @@ impl Kind {
                 | Kind::PageConfirmed
                 | Kind::PageUnsubscribed
                 | Kind::PageLinkExpired
+                | Kind::PageListGone
+                | Kind::PageFormGone
+                | Kind::PageFormFailed
+                | Kind::PageTestMail
         ) || self.is_state()
     }
 
@@ -221,6 +295,47 @@ impl Kind {
                 | Kind::PageTagLeave
                 | Kind::PageTagLeft
                 | Kind::PageTagInvalid
+                | Kind::PageFormLimit
+                | Kind::PageFormPartial
+        )
+    }
+
+    /// Belongs to no newsletter: one version for the whole installation, edited by who manages all newsletters.
+    pub fn is_installation(self) -> bool {
+        self.is_account()
+            || matches!(
+                self,
+                Kind::PageListGone | Kind::PageFormGone | Kind::PageFormFailed | Kind::PageTestMail
+            )
+    }
+
+    /// A mail about sign-in and accounts (`installation`).
+    pub fn is_account(self) -> bool {
+        matches!(
+            self,
+            Kind::SignInReset
+                | Kind::SignInRecovery
+                | Kind::SignInCode
+                | Kind::NewDevice
+                | Kind::AccountLocked
+                | Kind::AddressConfirm
+                | Kind::AddressChanged
+                | Kind::DeleteCode
+                | Kind::SenderProbe
+                | Kind::ServerTest
+        )
+    }
+
+    /// A page only the server shows, never the reader app.
+    pub fn is_plain_page(self) -> bool {
+        matches!(
+            self,
+            Kind::PageListGone
+                | Kind::PageFormGone
+                | Kind::PageFormFailed
+                | Kind::PageTestMail
+                | Kind::PageFormLimit
+                | Kind::PageFormPartial
         )
     }
 
@@ -229,7 +344,7 @@ impl Kind {
         matches!(
             self,
             Kind::Invitation | Kind::SendReport | Kind::AccessNotice
-        )
+        ) || self.is_account()
     }
 
     /// Section of the page "Mails an Leser": signup, system, pages or team.
@@ -238,6 +353,8 @@ impl Kind {
             Kind::Confirm | Kind::Welcome => "signup",
             Kind::UnsubscribeLink | Kind::AlreadySubscribed => "system",
             Kind::Invitation | Kind::SendReport | Kind::AccessNotice => "team",
+            k if k.is_account() => "account",
+            k if k.is_installation() => "installation",
             k if k.is_state() => "states",
             _ => "pages",
         }
@@ -332,6 +449,8 @@ pub fn placeholders(kind: Kind) -> Vec<Placeholder> {
         Kind::PageTagConfirmed | Kind::PageTagLeft | Kind::PageTagInvalid => vec![CUSTOMER],
         Kind::PageSignedUp => vec![CUSTOMER, NEWSLETTER, TOPIC],
         Kind::PagePendingSeveral => vec![CUSTOMER, VALID_DAYS],
+        k if k.is_account() => installation::placeholders(k),
+        Kind::PageFormPartial => vec![CUSTOMER, NEWSLETTER, SIGNUP_LINK],
         Kind::SendReport => vec![
             CUSTOMER,
             team::CAMPAIGN,
@@ -547,6 +666,10 @@ pub fn validate(kind: Kind, t: &Template) -> Result<(), (&'static str, String)> 
                 "Ohne ihn findet niemand zur Verwaltung."
             } else if p.code == team::SETUP_LINK.code {
                 "Ohne ihn kann sich niemand anmelden."
+            } else if p.code == installation::CODE.code {
+                "Ohne ihn kann niemand den Code eingeben."
+            } else if p.code == installation::ADDRESS_LINK.code {
+                "Ohne ihn lässt sich die Adresse nicht bestätigen."
             } else {
                 "Ohne ihn kann niemand bestätigen."
             };
@@ -624,6 +747,8 @@ pub fn default_template(kind: Kind, several: bool, has_topic: bool) -> Template 
     }
     match kind {
         Kind::Invitation | Kind::SendReport | Kind::AccessNotice => team::default_template(kind),
+        k if k.is_account() => installation::mail_template(k),
+        k if k.is_plain_page() => installation::page_template(k),
         Kind::Confirm => mail(
             if several {
                 "Bitte bestätigen Sie Ihre Anmeldung: {{newsletter}}"
@@ -3168,6 +3293,8 @@ pub struct PageInput<'a> {
     pub sender: &'a str,
     /// The newsletter's signup page (`Mandant::signup_url`), for the link back to it.
     pub signup_url: &'a str,
+    /// Name of the tag a preregistration page is about; empty elsewhere.
+    pub tag: &'a str,
 }
 
 /// The newsletter's own published version of a page, otherwise the default, with its placeholder values.
@@ -3235,16 +3362,20 @@ pub(crate) async fn page_settings(
     PageSettings { ctx, logo }
 }
 
+fn without_signup_link(t: &mut Template) {
+    if let Some(blocks) = t.blocks.as_mut() {
+        blocks.retain(|b| {
+            !serde_json::to_string(b).is_ok_and(|json| json.contains(SIGNUP_LINK.code))
+        });
+    }
+}
+
 /// A confirmation page as readers get it now.
 pub async fn reader_page(store: &Store, kind: Kind, p: &PageInput<'_>) -> Page {
     let (mut t, values) = live_page(store, kind, p).await;
     // No signup page, no way back to it: blocks that link there are left out.
-    if !p.customer.signup_page
-        && let Some(blocks) = t.blocks.as_mut()
-    {
-        blocks.retain(|b| {
-            !serde_json::to_string(b).is_ok_and(|json| json.contains(SIGNUP_LINK.code))
-        });
+    if !p.customer.signup_page {
+        without_signup_link(&mut t);
     }
     render_page(&t, &values, &page_settings(store, &t, p.customer).await)
 }
@@ -3331,6 +3462,7 @@ pub fn sample(
             Kind::Invitation => TeamValues::invitation(&test, "48 Stunden"),
             Kind::SendReport => TeamValues::report(&team::sample_report(&test)),
             Kind::AccessNotice => TeamValues::access(&test),
+            k if k.is_account() => TeamValues::of(installation::sample_values(k, &test)),
             _ => TeamValues::default(),
         },
         ..values
@@ -3343,6 +3475,7 @@ pub fn sample(
             welcome_footer(customer, sender, newsletter.liste(), test, vec![])
         }
         Kind::Invitation | Kind::SendReport | Kind::AccessNotice => team::footer(customer),
+        k if k.is_account() => installation::bare_footer(),
         // Pages bring their frame in the reader app; they have no mail footer.
         _ => Footer::default(),
     };

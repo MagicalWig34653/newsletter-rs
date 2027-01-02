@@ -983,12 +983,14 @@ impl Store {
 
 /// Sends a test mail over every configuration to the person who changes the server; the first failure stops.
 pub async fn test_configs(
+    store: &Store,
     mailer: &dyn crate::mailer::Mailer,
     configs: &[Mailserver],
     to: &str,
 ) -> Result<(), StoreError> {
     for m in configs {
-        mailer.send(m, test_mail(m, to)).await.map_err(|e| {
+        let probe = test_mail(store, m, to).await;
+        mailer.send(m, probe).await.map_err(|e| {
             ungueltig(&format!(
                 "Nicht gespeichert: Die Test-Mail über die neuen Angaben ging nicht raus. {}",
                 fehler_einfach(&e.to_string())
@@ -1007,20 +1009,14 @@ pub fn no_sender(label: &str) -> String {
 }
 
 /// Test mail of a mail server to the signed-in person.
-pub fn test_mail(m: &Mailserver, an: &str) -> crate::mailer::Mail {
-    crate::mailer::Mail {
-        to: an.to_string(),
-        subject: format!("Test-Mail über „{}“", m.bezeichnung),
-        body: format!(
-            "Guten Tag,\n\ndiese Test-Mail kommt über den Mailserver „{}“.\n\
-             Absender: {} <{}>\n\n\
-             Ist sie angekommen, ist der Mailserver richtig eingerichtet.\n",
-            m.bezeichnung, m.absender_name, m.absender_adresse
-        ),
-        headers: vec![],
-        html: None,
-        inline: vec![],
-    }
+pub async fn test_mail(store: &Store, m: &Mailserver, an: &str) -> crate::mailer::Mail {
+    use crate::signup_mails::installation::{SENDER_ADDRESS, SERVER};
+    let values = vec![
+        (SERVER.code, m.bezeichnung.clone()),
+        (SENDER_ADDRESS.code, m.absender_adresse.clone()),
+    ];
+    let kind = crate::signup_mails::Kind::ServerTest;
+    crate::signup_mails::account_mail(store, kind, &m.absender_name, values, an).await
 }
 
 /// Input for tests: mail server without authentication and encryption, generous limits (never in production).

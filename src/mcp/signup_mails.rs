@@ -6,6 +6,7 @@ use super::{Ergebnis, Server, text, zeit_de};
 use crate::permissions::Scope;
 use crate::signup_mails::Kind;
 use crate::signup_mails::service::{self, Ctx, Input};
+use crate::store::Store;
 use serde_json::{Value, json};
 
 impl Server {
@@ -18,8 +19,14 @@ impl Server {
             .collect())
     }
 
-    /// Which mail: `newsletter` (or the only/standard one) and `kind` confirm or welcome. Tags have none.
-    async fn signup_target(&self, a: &Value, u: &Scope) -> Result<(u64, Kind), String> {
+    /// Which mail: `kind`, and for the texts of a newsletter `newsletter` (or the only/standard one). Tags have none;
+    /// the texts of the whole installation belong to no newsletter and only a superadmin reads or changes them.
+    async fn signup_target(
+        &self,
+        a: &Value,
+        u: &Scope,
+        user: Option<u64>,
+    ) -> Result<Target, String> {
         if !a["tag"].is_null() {
             return Err(
                 "Tags haben keine eigenen Anmelde-Mails; es gibt sie nur je Newsletter (newsletter, kind)."
@@ -32,17 +39,52 @@ impl Server {
                 Kind::ALL.map(Kind::key).join(", ")
             )
         })?;
-        Ok((self.newsletter_waehlen(u, a).await?, kind))
+        if kind.is_installation() {
+            self.only_superadmin(user).await?;
+            return self.installation_target(kind).await;
+        }
+        Ok(Target {
+            newsletter: self.newsletter_waehlen(u, a).await?,
+            newsletters: self.signup_newsletters(u).await?,
+            store: self.store.clone(),
+            public_url: self.settings.public_url.clone(),
+            installation: false,
+            kind,
+        })
     }
 
-    pub(super) async fn signup_mails(&self, a: &Value, u: &Scope) -> Ergebnis {
+    async fn installation_target(&self, kind: Kind) -> Result<Target, String> {
+        let store = self.store.fuer(crate::mailserver::MANDANT);
+        let first = service::first_newsletter(&store)
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or("Diese Mail gibt es nicht.")?;
+        Ok(Target {
+            newsletter: first,
+            newsletters: vec![first],
+            store,
+            public_url: self.settings.public_url.clone(),
+            installation: true,
+            kind,
+        })
+    }
+
+    pub(super) async fn signup_mails(&self, a: &Value, u: &Scope, user: Option<u64>) -> Ergebnis {
         let n = self.signup_newsletters(u).await?;
-        let ctx = self.signup_ctx(&n);
+        let ctx = Ctx {
+            store: &self.store,
+            public_url: &self.settings.public_url,
+            newsletters: &n,
+            installation: false,
+        };
         let mut l = service::list(&ctx).await.map_err(|e| e.to_string())?;
         // Optional: only one newsletter, chosen like everywhere else.
         if a.get("newsletter").is_some_and(|v| !v.is_null()) {
             let only = self.newsletter_waehlen(u, a).await?;
             l.retain(|m| m["newsletter_id"].as_u64() == Some(only));
+        } else if self.only_superadmin(user).await.is_ok() {
+            let all = self.installation_target(Kind::ServerTest).await?;
+            l.extend(service::list(&all.ctx()).await.map_err(|e| e.to_string())?);
         }
         let lines: Vec<String> = l
             .iter()
@@ -73,18 +115,14 @@ impl Server {
         ))
     }
 
-    fn signup_ctx<'a>(&'a self, newsletters: &'a [u64]) -> Ctx<'a> {
-        Ctx {
-            store: &self.store,
-            public_url: &self.settings.public_url,
-            newsletters,
-        }
-    }
-
-    pub(super) async fn signup_mail_read(&self, a: &Value, u: &Scope) -> Ergebnis {
-        let (newsletter, kind) = self.signup_target(a, u).await?;
-        let n = self.signup_newsletters(u).await?;
-        let v = service::read(&self.signup_ctx(&n), newsletter, kind)
+    pub(super) async fn signup_mail_read(
+        &self,
+        a: &Value,
+        u: &Scope,
+        user: Option<u64>,
+    ) -> Ergebnis {
+        let t = self.signup_target(a, u, user).await?;
+        let v = service::read(&t.ctx(), t.newsletter, t.kind)
             .await
             .map_err(|e| e.to_string())?;
         let current = &v["current"];
@@ -160,8 +198,9 @@ impl Server {
         u: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
-        let (newsletter, kind) = self.signup_target(a, u).await?;
-        let t = Input {
+        let t = self.signup_target(a, u, user).await?;
+        let (newsletter, kind) = (t.newsletter, t.kind);
+        let input = Input {
             subject: text(a, "subject")?.to_string(),
             text: a["text"].as_str().unwrap_or_default().to_string(),
             html: a["html"].as_str().map(str::to_string),
@@ -169,12 +208,11 @@ impl Server {
             text_manual: a["blocks"].is_null() || a["text"].is_string(),
             revision: None,
         };
-        let n = self.signup_newsletters(u).await?;
         let v = service::save(
-            &self.signup_ctx(&n),
+            &t.ctx(),
             newsletter,
             kind,
-            t,
+            input,
             a["revision"].as_str(),
             "Assistent",
             chrono::Utc::now(),
@@ -184,7 +222,7 @@ impl Server {
         self.protokoll(
             user,
             "signup_mail.save",
-            object(newsletter),
+            t.object(),
             &service::key(newsletter, kind),
         )
         .await;
@@ -202,11 +240,11 @@ impl Server {
         u: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
-        let (newsletter, kind) = self.signup_target(a, u).await?;
+        let t = self.signup_target(a, u, user).await?;
+        let (newsletter, kind) = (t.newsletter, t.kind);
         if kind.is_page() {
-            let n = self.signup_newsletters(u).await?;
             let (v, title) = service::test(
-                &self.signup_ctx(&n),
+                &t.ctx(),
                 &*self.mailer,
                 newsletter,
                 kind,
@@ -239,9 +277,8 @@ impl Server {
                 self.pruefadressen.join(", ")
             ));
         }
-        let n = self.signup_newsletters(u).await?;
         let (v, subject) = service::test(
-            &self.signup_ctx(&n),
+            &t.ctx(),
             &*self.mailer,
             newsletter,
             kind,
@@ -253,7 +290,7 @@ impl Server {
         self.protokoll(
             user,
             "signup_mail.test",
-            object(newsletter),
+            t.object(),
             &service::key(newsletter, kind),
         )
         .await;
@@ -272,21 +309,15 @@ impl Server {
         u: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
-        let (newsletter, kind) = self.signup_target(a, u).await?;
-        let n = self.signup_newsletters(u).await?;
-        let v = service::publish(
-            &self.signup_ctx(&n),
-            newsletter,
-            kind,
-            "Assistent",
-            chrono::Utc::now(),
-        )
-        .await
-        .map_err(|e| e.to_string())?;
+        let t = self.signup_target(a, u, user).await?;
+        let (newsletter, kind) = (t.newsletter, t.kind);
+        let v = service::publish(&t.ctx(), newsletter, kind, "Assistent", chrono::Utc::now())
+            .await
+            .map_err(|e| e.to_string())?;
         self.protokoll(
             user,
             "signup_mail.publish",
-            object(newsletter),
+            t.object(),
             &service::key(newsletter, kind),
         )
         .await;
@@ -307,7 +338,8 @@ impl Server {
         u: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
-        let (newsletter, kind) = self.signup_target(a, u).await?;
+        let t = self.signup_target(a, u, user).await?;
+        let (newsletter, kind) = (t.newsletter, t.kind);
         if a["confirm"] != true {
             return Err(
                 "Danach bekommen neue Anmeldungen den Standardtext; der eigene Text und eine offene Änderung bleiben \
@@ -315,14 +347,13 @@ impl Server {
                     .into(),
             );
         }
-        let n = self.signup_newsletters(u).await?;
-        let v = service::reset(&self.signup_ctx(&n), newsletter, kind, chrono::Utc::now())
+        let v = service::reset(&t.ctx(), newsletter, kind, chrono::Utc::now())
             .await
             .map_err(|e| e.to_string())?;
         self.protokoll(
             user,
             "signup_mail.reset",
-            object(newsletter),
+            t.object(),
             &service::key(newsletter, kind),
         )
         .await;
@@ -335,15 +366,15 @@ impl Server {
         u: &Scope,
         user: Option<u64>,
     ) -> Ergebnis {
-        let (newsletter, kind) = self.signup_target(a, u).await?;
+        let t = self.signup_target(a, u, user).await?;
+        let (newsletter, kind) = (t.newsletter, t.kind);
         let Some(version) = a["version"].as_u64() else {
             return Err(
                 "version fehlt: die Nummer einer früheren Fassung aus signup_mail_read.".into(),
             );
         };
-        let n = self.signup_newsletters(u).await?;
         let v = service::restore(
-            &self.signup_ctx(&n),
+            &t.ctx(),
             newsletter,
             kind,
             version,
@@ -355,7 +386,7 @@ impl Server {
         self.protokoll(
             user,
             "signup_mail.restore",
-            object(newsletter),
+            t.object(),
             &service::key(newsletter, kind),
         )
         .await;
@@ -378,7 +409,13 @@ impl Server {
         };
         let id = self.newsletter_waehlen(u, a).await?;
         let n = self.signup_newsletters(u).await?;
-        let v = service::enable(&self.signup_ctx(&n), id, on)
+        let ctx = Ctx {
+            store: &self.store,
+            public_url: &self.settings.public_url,
+            newsletters: &n,
+            installation: false,
+        };
+        let v = service::enable(&ctx, id, on)
             .await
             .map_err(|e| e.to_string())?;
         let what = if on { "an" } else { "aus" };
@@ -401,6 +438,35 @@ impl Server {
     }
 }
 
+/// Where a mail the assistant works on lives.
+struct Target {
+    store: Store,
+    public_url: String,
+    newsletters: Vec<u64>,
+    installation: bool,
+    newsletter: u64,
+    kind: Kind,
+}
+
+impl Target {
+    fn ctx(&self) -> Ctx<'_> {
+        Ctx {
+            store: &self.store,
+            public_url: &self.public_url,
+            newsletters: &self.newsletters,
+            installation: self.installation,
+        }
+    }
+
+    fn object(&self) -> (&'static str, u64) {
+        if self.installation {
+            ("installation", 0)
+        } else {
+            object(self.newsletter)
+        }
+    }
+}
+
 fn object(newsletter: u64) -> (&'static str, u64) {
     ("newsletter", newsletter)
 }
@@ -418,7 +484,7 @@ fn state_text(v: &Value) -> &'static str {
 
 pub(super) fn tools() -> Vec<Value> {
     let newsletter = json!({"type": "string", "description": "Kennung oder Name des Newsletters (siehe newsletters); ohne Angabe der einzige oder der Standard-Newsletter"});
-    let kind = json!({"type": "string", "enum": Kind::ALL.map(Kind::key), "description": "confirm (Vorgabe) = Bestätigungs-Mail, welcome = Willkommens-Mail, unsubscribe_link = Systemmail „Neuer Abmelde-Link“, already_subscribed = Systemmail „Schon angemeldet“ (wer den Newsletter schon abonniert hat und sich erneut einträgt: Formular mit Tag immer, sonst je nach already_subscribed_mail in den Einstellungen; {{topic}} = Name des neuen Tags); Seiten im Browser: page_pending = „Bitte bestätigen“, page_confirmed = „Anmeldung bestätigt“, page_unsubscribed = „Abgemeldet“, page_link_expired = „Link abgelaufen“; weitere Zustände der Leserseiten (einmal für alle Newsletter; der Baustein controls mit Knopf, Feldbeschriftung und fallabhängigen Sätzen lässt sich ändern und verschieben, nicht entfernen): page_pending_all, page_signed_up, page_confirm, page_already, page_unsub, page_unsub_request, page_unsub_sent, page_unsub_invalid, page_closed, page_busy, page_busy_unsub, page_error, page_not_found, page_tag_confirm, page_tag_confirmed, page_tag_leave, page_tag_left, page_tag_invalid; access_notice = Hinweis an Personen mit vorhandenem Konto ({{admin_link}} Pflicht); Mails ans Team: invitation = Einladung in die Verwaltung ({{setup_link}} Pflicht), send_report = Bericht nach dem Versand (Bausteine send_numbers und unreachable nur dort)"});
+    let kind = json!({"type": "string", "enum": Kind::ALL.map(Kind::key).to_vec(), "description": "confirm (Vorgabe) = Bestätigungs-Mail, welcome = Willkommens-Mail, unsubscribe_link = Systemmail „Neuer Abmelde-Link“, already_subscribed = Systemmail „Schon angemeldet“ (wer den Newsletter schon abonniert hat und sich erneut einträgt: Formular mit Tag immer, sonst je nach already_subscribed_mail in den Einstellungen; {{topic}} = Name des neuen Tags); Seiten im Browser: page_pending = „Bitte bestätigen“, page_confirmed = „Anmeldung bestätigt“, page_unsubscribed = „Abgemeldet“, page_link_expired = „Link abgelaufen“; weitere Zustände der Leserseiten (einmal für alle Newsletter; der Baustein controls mit Knopf, Feldbeschriftung und fallabhängigen Sätzen lässt sich ändern und verschieben, nicht entfernen): page_pending_all, page_signed_up, page_confirm, page_already, page_unsub, page_unsub_request, page_unsub_sent, page_unsub_invalid, page_closed, page_busy, page_busy_unsub, page_error, page_not_found, page_tag_confirm, page_tag_confirmed, page_tag_leave, page_tag_left, page_tag_invalid; access_notice = Hinweis an Personen mit vorhandenem Konto ({{admin_link}} Pflicht); Texte der ganzen Installation (nur Superadmin, ohne newsletter): signin_reset, signin_recovery, signin_code, new_device, account_locked, address_confirm, address_changed, delete_code, sender_probe, server_test (Mails zur Anmeldung an der Verwaltung und Prüf-Mails), page_list_gone, page_form_gone, page_form_failed, page_test_mail (Seiten ohne Newsletter); page_form_limit und page_form_partial = Antworten auf ein ohne Skript gesendetes Formular; Mails ans Team: invitation = Einladung in die Verwaltung ({{setup_link}} Pflicht), send_report = Bericht nach dem Versand (Bausteine send_numbers und unreachable nur dort)"});
     let target = json!({"newsletter": newsletter, "kind": kind});
     let with = |extra: Value| {
         let mut p = target.clone();

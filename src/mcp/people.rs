@@ -262,7 +262,7 @@ impl Server {
         let Ok(Some(ms)) = self.store.mailserver_standard(customer).await else {
             return "Kein Hinweis an die alte Adresse, es ist kein Mailserver eingerichtet.".into();
         };
-        let mail = address_changed_mail(&ms.absender_name, old, new);
+        let mail = address_changed_mail(&self.store, &ms.absender_name, old, new).await;
         match self.mailer.send(&ms, mail).await {
             Ok(()) => "Die alte Adresse bekommt einen Hinweis.".into(),
             Err(e) => {

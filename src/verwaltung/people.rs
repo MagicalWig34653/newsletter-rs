@@ -85,6 +85,8 @@ pub(super) async fn email(
         && !person.blocked
         && let Some(ms) = konto_mailserver(&a, id).await
     {
+        let prompt_subject =
+            crate::verwaltung::address_changed_subject(&a.o.store, &ms.absender_name).await;
         let click = mail_prompt!(
             a,
             s,
@@ -95,7 +97,7 @@ pub(super) async fn email(
                 kind: "Hinweis",
                 content: format!("Ein Hinweis an die bisherige Adresse, dass ab jetzt {new} gilt."),
                 to: person.email.clone(),
-                subject: address_changed_subject(&ms.absender_name),
+                subject: prompt_subject,
                 sender: MailPrompt::sender_of(&ms),
                 valid_for: None,
                 note: None,
@@ -109,7 +111,8 @@ pub(super) async fn email(
             let sent = mail.is_some();
             if let Some((click, ms)) = mail {
                 click.done();
-                let m = address_changed_mail(&ms.absender_name, &before.email, &new);
+                let m =
+                    address_changed_mail(&a.o.store, &ms.absender_name, &before.email, &new).await;
                 a.outbox.send("Notice to the old sign-in address", ms, m);
             }
             ok(json!({"result": "saved", "mail": sent}))

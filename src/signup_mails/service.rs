@@ -131,14 +131,26 @@ pub struct Ctx<'a> {
     pub public_url: &'a str,
     /// Newsletter IDs within the person's right.
     pub newsletters: &'a [u64],
+    /// The texts of the installation instead of the customer's: `store` is then the installation's and
+    /// `newsletters` holds its first one.
+    pub installation: bool,
 }
 
 /// Key of a mail in addresses and tools: `newsletter-<id>-<kind>`.
 pub fn key(newsletter: u64, kind: Kind) -> String {
+    if kind.is_installation() {
+        return format!("installation-{}", kind.key());
+    }
     format!("newsletter-{newsletter}-{}", kind.key())
 }
 
 pub fn parse_key(s: &str) -> Option<(u64, Kind)> {
+    // The installation's texts name no newsletter; `0` stands for the one they are stored at.
+    if let Some(kind) = s.strip_prefix("installation-") {
+        return Kind::parse(kind)
+            .filter(|k| k.is_installation())
+            .map(|k| (0, k));
+    }
     let rest = s.strip_prefix("newsletter-")?;
     let (id, kind) = rest.split_once('-')?;
     Some((id.parse().ok()?, Kind::parse(kind)?))
@@ -277,6 +289,12 @@ impl Target {
 
     /// Logo and footer lines from the settings, for showing them as blocks: a page has no reason line.
     fn settings_lines(&self, public_url: &str) -> Footer {
+        if self.kind.is_installation() {
+            return Footer {
+                images: self.images.clone(),
+                ..super::installation::bare_footer()
+            };
+        }
         if !self.kind.is_page() {
             return self.sample_values(public_url).1;
         }
@@ -298,6 +316,10 @@ impl Target {
     /// The mail as it goes out while nobody changed it, with sample values.
     fn usual_team_mail(&self, link: &str, to: &str) -> Mail {
         let accent = self.customer.color();
+        if self.kind.is_account() {
+            let values = super::installation::sample_values(self.kind, link);
+            return super::installation::usual_mail(self.kind, &self.sender, &values, to);
+        }
         if self.kind == Kind::Invitation {
             return crate::verwaltung::invitation_mail(&self.sender, accent, to, link);
         }
@@ -329,7 +351,9 @@ impl Target {
 
     /// The frame around the blocks: for mails the footer of the sent mail, for pages contact and legal links.
     async fn canvas_frame(&self, store: &Store, public_url: &str) -> CanvasFrame {
-        let footer = if self.kind.is_page() {
+        let footer = if self.kind.is_installation() {
+            super::installation::bare_footer()
+        } else if self.kind.is_page() {
             Footer::for_customer(&self.customer)
         } else {
             sample(
@@ -343,7 +367,11 @@ impl Target {
             .1
         };
         CanvasFrame {
-            logo: store.newsletter_page_logo(&self.customer).await,
+            logo: if self.kind.is_installation() {
+                None
+            } else {
+                store.newsletter_page_logo(&self.customer).await
+            },
             footer: if self.kind.is_page() {
                 footer.page_lines(&reader_look(&self.customer))
             } else {
@@ -358,13 +386,17 @@ impl Target {
     fn summary(&self, public_url: &str) -> Value {
         json!({
             "key": key(self.newsletter.id, self.kind),
-            "scope": "newsletter",
+            "scope": if self.kind.is_installation() { "installation" } else { "newsletter" },
             "newsletter_id": self.newsletter.id,
             "kind": self.kind,
             "label": self.kind.label(),
             "section": self.kind.section(),
             "is_page": self.kind.is_page(),
-            "name": newsletter_name(&self.newsletter),
+            "name": if self.kind.is_installation() {
+                "Für die ganze Installation".to_string()
+            } else {
+                newsletter_name(&self.newsletter)
+            },
             "state": self.state(),
             "enabled": self.enabled(),
             // The switch "Bestätigungs-Mail" stops the two signup mails only; system mail and pages stay.
@@ -445,8 +477,13 @@ impl Target {
     }
 }
 
+/// The newsletter under which the texts of the whole installation are kept: the first one of the customer.
+pub async fn first_newsletter(store: &Store) -> Result<Option<u64>, StoreError> {
+    Ok(store.newsletter_liste().await?.first().map(|n| n.id))
+}
+
 async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Error> {
-    if !ctx.newsletters.contains(&newsletter) {
+    if !ctx.newsletters.contains(&newsletter) || kind.is_installation() != ctx.installation {
         return Err(Error::NotFound);
     }
     let all = ctx.store.newsletter_liste().await?;
@@ -475,7 +512,11 @@ async fn target(ctx: &Ctx<'_>, newsletter: u64, kind: Kind) -> Result<Target, Er
     let topic = newsletter.texte(&customer).topic;
     let row = ctx.store.signup_mail(newsletter.id, kind).await?;
     let sent = ctx.store.signup_mails_sent(newsletter.id).await?;
-    let logo = ctx.store.newsletter_logo(&customer).await;
+    let logo = if kind.is_installation() {
+        None
+    } else {
+        ctx.store.newsletter_logo(&customer).await
+    };
     let versions = ctx.store.signup_mail_versions(newsletter.id, kind).await?;
     let blocks: Vec<Block> = row
         .iter()
@@ -514,6 +555,7 @@ fn has_mail(first: u64, several: bool, newsletter: u64, kind: Kind) -> bool {
     }
     // An invitation leads to all newsletters of the customer, and a state of the reader pages is the same for all.
     !(kind.is_state()
+        || kind.is_installation()
         || matches!(
             kind,
             Kind::UnsubscribeLink | Kind::Invitation | Kind::AccessNotice
@@ -531,10 +573,9 @@ pub async fn list(ctx: &Ctx<'_>) -> Result<Vec<Value>, Error> {
         if !ctx.newsletters.contains(&n.id) {
             continue;
         }
-        for kind in Kind::ALL
-            .into_iter()
-            .filter(|&k| has_mail(first, several, n.id, k))
-        {
+        for kind in Kind::ALL.into_iter().filter(|&k| {
+            k.is_installation() == ctx.installation && has_mail(first, several, n.id, k)
+        }) {
             out.push(target(ctx, n.id, kind).await?.summary(ctx.public_url));
         }
     }
