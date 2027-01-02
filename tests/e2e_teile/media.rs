@@ -1001,9 +1001,7 @@ async fn md_storage_limit_blocks_uploads_and_only_the_operator_changes_it() {
         .await;
     assert_eq!(s, 200, "{m}");
     let id = m["id"].as_u64().unwrap();
-    let (s, v) = app
-        .upload(&chef, "zweite.pdf", &pdf_of(600_000), "")
-        .await;
+    let (s, v) = app.upload(&chef, "zweite.pdf", &pdf_of(600_000), "").await;
     assert_eq!(s, 400, "{v}");
     let message = v["fehler"].as_str().unwrap();
     assert!(
@@ -1016,7 +1014,8 @@ async fn md_storage_limit_blocks_uploads_and_only_the_operator_changes_it() {
 
     // Replacing counts the kept previous version; a smaller file that makes it fit goes through.
     let replace = format!("media/{id}/replace");
-    let file = |size| json!({"filename": "preise.pdf", "data": b64(&pdf_of(size)), "confirm": true});
+    let file =
+        |size| json!({"filename": "preise.pdf", "data": b64(&pdf_of(size)), "confirm": true});
     let (s, v) = app.k_post(&chef, 1, &replace, file(900_000)).await;
     assert_eq!(s, 400, "{v}");
     let (s, v) = app.k_post(&chef, 1, &replace, file(400_000)).await;
@@ -1049,7 +1048,9 @@ async fn md_storage_limit_blocks_uploads_and_only_the_operator_changes_it() {
         )
         .await;
     assert!(!err, "{text}");
-    let (err, text, data) = app.tool(&chef_token, "newsletter_settings", json!({})).await;
+    let (err, text, data) = app
+        .tool(&chef_token, "newsletter_settings", json!({}))
+        .await;
     assert!(!err && data["storage_limit_mb"] == 3, "{text} {data}");
     let (s, v) = app.upload(&chef, "eins.pdf", &pdf_of(100), "").await;
     assert_eq!(s, 200, "{v}");
