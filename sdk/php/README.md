@@ -54,6 +54,7 @@ try {
         (string)($_POST['cf-turnstile-response'] ?? ''),   // only with Turnstile; otherwise ''
         source: 'website',
         honeypot: (string)($_POST['website'] ?? ''),   // hidden field; programs fill it in
+        consentText: 'Ja, ich möchte den Newsletter der Beispielpraxis per E-Mail erhalten.',   // the sentence next to your box
     );
     if ($e->ok && $e->immediate) {
         // “Vielen Dank, Ihre Anmeldung ist eingegangen.” No confirmation is needed (see below).
@@ -127,10 +128,16 @@ abgemeldet, finden Sie eine E-Mail in Ihrem Postfach.” covers this.
 
 All exceptions inherit from `NewsletterException`.
 
+## Consent text
+
+Pass the sentence that stands next to the box on your page as `consentText` (at most 1000 characters). It is stored with
+the sign-up as proof of consent. Calls without it keep working; the administration then shows „Wortlaut nicht
+übermittelt“ at the contact.
+
 ## Protocol
 
 `POST <address>/api/website/subscribe` with JSON
-`{"email", "consent", "website", "source", "reader_ip", "turnstile"}` (plus optionally `"newsletter"` and `"form"`) and
+`{"email", "consent", "website", "source", "reader_ip", "turnstile"}` (plus optionally `"newsletter"`, `"form"` and `"consent_text"`) and
 the headers `X-Newsletter-Time: <Unix seconds>` and `X-Newsletter-Signature: v1=<hex>`, where `<hex>` is HMAC-SHA256
 with the key over `"v1\n<time>\n<content>"`.
 

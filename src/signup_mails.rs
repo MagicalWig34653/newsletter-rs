@@ -167,6 +167,11 @@ const VALID_DAYS: Placeholder = Placeholder {
     label: "Gültigkeit",
     required: false,
 };
+const DELETION_NOTE: Placeholder = Placeholder {
+    code: "{{deletion_note}}",
+    label: "Löschhinweis",
+    required: false,
+};
 const TOPIC: Placeholder = Placeholder {
     code: "{{topic}}",
     label: "Thema",
@@ -191,7 +196,13 @@ const SIGNUP_LINK: Placeholder = Placeholder {
 /// The placeholders a mail or page knows.
 pub fn placeholders(kind: Kind) -> Vec<Placeholder> {
     match kind {
-        Kind::Confirm => vec![CUSTOMER, NEWSLETTER, VALID_DAYS, CONFIRM_LINK],
+        Kind::Confirm => vec![
+            CUSTOMER,
+            NEWSLETTER,
+            VALID_DAYS,
+            DELETION_NOTE,
+            CONFIRM_LINK,
+        ],
         Kind::Welcome => vec![CUSTOMER, NEWSLETTER, TOPIC, UNSUBSCRIBE_LINK],
         Kind::UnsubscribeLink => vec![CUSTOMER, NEWSLETTER, UNSUBSCRIBE_LINK],
         Kind::AlreadySubscribed => vec![CUSTOMER, NEWSLETTER, TOPIC, UNSUBSCRIBE_LINK],
@@ -426,6 +437,22 @@ fn codes(s: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// The sentence after which the confirmation mail says when the address goes.
+const DO_NOTHING: &str = "Dann tun Sie einfach nichts.";
+
+/// The default confirmation mail of a newsletter with deletion periods: it says when the address goes. As a
+/// placeholder, so that an own text made from it says nothing once the periods are switched off.
+pub(crate) fn with_deletion_note(mut t: Template) -> Template {
+    let note = format!("{DO_NOTHING} {}", DELETION_NOTE.code);
+    for b in t.blocks.iter_mut().flatten() {
+        if let Block::Text { text, .. } = b {
+            *text = text.replace(DO_NOTHING, &note);
+        }
+    }
+    t.text = t.text.replace(DO_NOTHING, &note);
+    t
 }
 
 /// The program's default: one bold line with the point, one or two short sentences, one button, then the note.
@@ -983,6 +1010,9 @@ fn newsletter_of(sender: &str) -> String {
 #[derive(Debug, Clone, Default)]
 pub struct Footer {
     pub reason: String,
+    /// Under a mail to a tag: the link that ends only the tag. The mailer writes it, so it is never part of words that
+    /// are offered for changing.
+    pub only_tag: Option<(String, String)>,
     pub link: Option<(String, String)>,
     pub imprint: Option<String>,
     pub privacy: Option<String>,
@@ -1045,8 +1075,9 @@ impl Footer {
         let lines: Vec<String> = match part {
             Part::Reason => std::iter::once(self.reason.clone())
                 .chain(
-                    self.link
+                    self.only_tag
                         .iter()
+                        .chain(&self.link)
                         .map(|(label, url)| format!("{label}: {url}")),
                 )
                 .collect(),
@@ -1112,10 +1143,15 @@ impl Footer {
         match part {
             Part::Reason => {
                 let reason = html_escape(&self.reason);
-                match &self.link {
-                    Some((label, url)) => format!("{reason} {}", a(url, label)),
-                    None => reason,
-                }
+                let links: Vec<String> = self
+                    .only_tag
+                    .iter()
+                    .chain(&self.link)
+                    .map(|(label, url)| a(url, label))
+                    .collect();
+                format!("{reason} {}", links.join(" · "))
+                    .trim_end()
+                    .to_string()
             }
             Part::Contact => {
                 let mut address: Vec<String> = [&c.name, &c.street, &c.city]
@@ -1162,15 +1198,19 @@ impl Footer {
     /// The usual footer of a newsletter written out, for a mail of pasted HTML whose footer is to be changed: every
     /// line in plain words, the unsubscribe link as its code. HTML and text.
     pub fn newsletter_written_out(&self) -> (String, String) {
+        let footer = Footer {
+            only_tag: None,
+            ..self.clone()
+        };
         let html: String = [Part::Reason, Part::Legal]
             .into_iter()
-            .map(|p| self.newsletter_html(p))
+            .map(|p| footer.newsletter_html(p))
             .filter(|l| !l.is_empty())
             .map(|l| format!("<p style=\"margin:0 0 12px\">{l}</p>\n"))
             .collect();
         let text: Vec<String> = [Part::Reason, Part::Legal]
             .into_iter()
-            .filter_map(|p| self.part_text(p))
+            .filter_map(|p| footer.part_text(p))
             .collect();
         (
             format!("{}{html}</div>\n", crate::mailer::FOOTER_OPEN),
@@ -1306,6 +1346,8 @@ pub struct Values {
     pub newsletter: String,
     pub tag: String,
     pub topic: String,
+    /// When an address goes that nobody confirms; empty without deletion periods.
+    pub deletion_note: String,
     pub confirm_link: String,
     pub unsubscribe_link: String,
     /// (newsletter name, address) per subscribed newsletter; only with several, each then gets its own button.
@@ -1351,6 +1393,16 @@ fn fill(s: &str, v: &Values, escape: bool) -> String {
         .replace(TAG.code, &e(&v.tag))
         .replace(TOPIC.code, &e(&v.topic))
         .replace(VALID_DAYS.code, &e(&valid_days()))
+        // Without a period the space before it goes, too.
+        .replace(
+            &format!(" {}", DELETION_NOTE.code),
+            &if v.deletion_note.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", e(&v.deletion_note))
+            },
+        )
+        .replace(DELETION_NOTE.code, &e(&v.deletion_note))
         .replace(CONFIRM_LINK.code, &e(&v.confirm_link))
         .replace(UNSUBSCRIBE_LINK.code, &e(&v.unsubscribe_link))
         .replace(SIGNUP_LINK.code, &e(&v.signup_link));
@@ -2625,13 +2677,20 @@ pub async fn newsletter_confirm(
     link: &str,
 ) -> Mail {
     let several = n.liste().is_some();
+    let note = crate::retention::note_for(&store.fuer(customer.id), to).await;
+    let default = || {
+        let t = default_template(Kind::Confirm, several, false);
+        match note {
+            Some(_) => with_deletion_note(t),
+            None => t,
+        }
+    };
     let t = store
-        .signup_mail_live(n.id, Kind::Confirm, || {
-            default_template(Kind::Confirm, several, false)
-        })
+        .signup_mail_live(n.id, Kind::Confirm, default)
         .await
-        .unwrap_or_else(|| default_template(Kind::Confirm, several, false));
+        .unwrap_or_else(default);
     let values = Values {
+        deletion_note: note.clone().unwrap_or_default(),
         customer: sender.into(),
         newsletter: newsletter_name(n),
         confirm_link: link.into(),
@@ -2781,14 +2840,22 @@ pub async fn already_subscribed(
 }
 
 /// The confirmation mail of an entry for a tag, always the standard text; `links` are (confirm, "Austragen").
-pub fn tag_confirm(
+pub async fn tag_confirm(
+    store: &Store,
     customer: &Customer,
     tag: &crate::tags::Tag,
     sender: &str,
     to: &str,
     links: (String, String),
 ) -> Mail {
-    let t = tag_template();
+    let mut t = tag_template();
+    let note = crate::retention::note_for(&store.fuer(customer.id), to).await;
+    if let Some(note) = &note {
+        t.text = t.text.replace(
+            "müssen Sie nichts tun.",
+            &format!("müssen Sie nichts tun. {note}"),
+        );
+    }
     let (confirm, leave) = links;
     let values = Values {
         customer: sender.into(),
@@ -3164,7 +3231,7 @@ mod tests {
         // Quotes what was typed, lists the others by name.
         assert!(msg.contains("„{{name}}“"), "{msg}");
         assert!(
-            msg.contains("Absender, Newsletter, Gültigkeit, Bestätigungslink"),
+            msg.contains("Absender, Newsletter, Gültigkeit, Löschhinweis, Bestätigungslink"),
             "{msg}"
         );
         assert_eq!(msg.matches("{{").count(), 1, "{msg}");

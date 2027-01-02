@@ -598,40 +598,91 @@ impl Store {
     /// stay. Repeated calls do not change the time. A link from a mail to several tags (`token.campaign`) removes the
     /// tags of that mail the person entered themselves.
     pub async fn austragen(&self, link: &str, now: DateTime<Utc>) -> Result<(), StoreError> {
-        let (token, campaign) = split_link(link);
         let mut tx = self.pool().begin().await?;
-        let a: Anfrage = sqlx::query_as(sqlx::AssertSqlSafe(format!("{ANFRAGE} FOR UPDATE")))
-            .bind(token)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(StoreError::NotFound)?;
-        // The link's own entry is withdrawn even if its tag was deleted meanwhile.
-        // nl-frei: Öffentlicher Weg (fixed marker of tests/rechte.rs): unsubscribe, not a view of the administration
-        sqlx::query(
+        leave_tags(&mut tx, link, now).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Whether the person behind this link still has a newsletter it could end, too.
+    pub async fn tag_link_subscribed(&self, link: &str) -> Result<bool, StoreError> {
+        let mut c = self.pool().acquire().await?;
+        let Some((contact, newsletter)) = person_of_link(&mut c, link).await? else {
+            return Ok(false);
+        };
+        // nl-frei: Öffentlicher Weg: the person's own link
+        let n: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM abos WHERE contact_id = ? AND status = 'subscribed' \
+             AND newsletter_id = COALESCE(?, newsletter_id)",
+        )
+        .bind(contact)
+        .bind(newsletter)
+        .fetch_one(&mut *c)
+        .await?;
+        Ok(n > 0)
+    }
+}
+
+/// The person behind the link of a tag mail and the newsletter that mail belonged to (`None`: a link from before the
+/// campaign was named). `None` for an unknown link, or an entry that never became a person.
+pub(crate) async fn person_of_link(
+    connection: &mut sqlx::MySqlConnection,
+    link: &str,
+) -> Result<Option<(u64, Option<u64>)>, StoreError> {
+    let (token, campaign) = split_link(link);
+    // nl-frei: Öffentlicher Weg: the person's own link; the newsletter only selects among their own subscriptions
+    Ok(sqlx::query_as(
+        "SELECT c.id, (SELECT k.newsletter_id FROM campaigns k JOIN abos a ON a.newsletter_id = k.newsletter_id \
+           AND a.contact_id = c.id WHERE k.id = ?) \
+         FROM tag_anmeldungen e JOIN contacts c ON c.id = COALESCE(e.contact_id, \
+           (SELECT x.id FROM contacts x WHERE x.mandant_id = e.mandant_id AND x.email_norm = e.email_norm)) \
+         WHERE e.token = ?",
+    )
+    .bind(campaign)
+    .bind(token)
+    .fetch_optional(connection)
+    .await?)
+}
+
+/// The work of [`Store::austragen`] inside the caller's transaction.
+pub(crate) async fn leave_tags(
+    tx: &mut sqlx::MySqlConnection,
+    link: &str,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let (token, campaign) = split_link(link);
+    let a: Anfrage = sqlx::query_as(sqlx::AssertSqlSafe(format!("{ANFRAGE} FOR UPDATE")))
+        .bind(token)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(StoreError::NotFound)?;
+    // The link's own entry is withdrawn even if its tag was deleted meanwhile.
+    // nl-frei: Öffentlicher Weg (fixed marker of tests/rechte.rs): unsubscribe, not a view of the administration
+    sqlx::query(
             "UPDATE tag_anmeldungen SET widerrufen_at = ?, offen = NULL WHERE id = ? AND widerrufen_at IS NULL",
         )
         .bind(millis(now))
         .bind(a.id)
         .execute(&mut *tx)
         .await?;
-        let mut tags: Vec<u64> = a.tag_id.into_iter().collect();
-        if let Some(campaign) = campaign {
-            let more = mail_tags(&mut tx, &a, campaign).await?;
-            tags.extend(more.into_iter().map(|(tag, _)| tag));
-        }
-        for tag in tags {
-            // nl-frei: Öffentlicher Weg: withdrawal, not a view of the administration
-            sqlx::query(
-                "DELETE ct FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id \
+    let mut tags: Vec<u64> = a.tag_id.into_iter().collect();
+    if let Some(campaign) = campaign {
+        let more = mail_tags(&mut *tx, &a, campaign).await?;
+        tags.extend(more.into_iter().map(|(tag, _)| tag));
+    }
+    for tag in tags {
+        // nl-frei: Öffentlicher Weg: withdrawal, not a view of the administration
+        sqlx::query(
+            "DELETE ct FROM contact_tags ct JOIN contacts c ON c.id = ct.contact_id \
                  WHERE ct.tag_id = ? AND c.mandant_id = ? AND (c.id = ? OR c.email_norm = ?)",
-            )
-            .bind(tag)
-            .bind(a.mandant_id)
-            .bind(a.contact_id)
-            .bind(norm_key(&a.email))
-            .execute(&mut *tx)
-            .await?;
-            sqlx::query(
+        )
+        .bind(tag)
+        .bind(a.mandant_id)
+        .bind(a.contact_id)
+        .bind(norm_key(&a.email))
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
                 "UPDATE tag_anmeldungen SET widerrufen_at = ?, offen = NULL WHERE widerrufen_at IS NULL AND \
                  tag_id = ? AND (contact_id = ? OR email_norm = ?)",
             )
@@ -641,10 +692,8 @@ impl Store {
             .bind(norm_key(&a.email))
             .execute(&mut *tx)
             .await?;
-        }
-        tx.commit().await?;
-        Ok(())
     }
+    Ok(())
 }
 
 /// The person behind a preregistration, as far as it is needed to create the contact.

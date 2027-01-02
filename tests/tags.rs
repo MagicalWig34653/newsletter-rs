@@ -2771,46 +2771,72 @@ async fn send_to_a_tag_without_subscription_needs_an_own_entry() {
         ["both@example.test", "interested@example.test"]
     );
 
+    // Two links that say what they end; the button of the mail program ends both.
     let m = mails.iter().find(|m| m.to == "both@example.test").unwrap();
-    assert!(m.body.contains("Austragen: "), "{}", m.body);
+    let t = format!("{}.{id}", token(&m.body, "unsubscribe"));
+    let only = format!("{PUBLIC}/preregistration/unsubscribe?token={t}");
+    let all = format!("{PUBLIC}/unsubscribe?token={t}");
     assert!(
-        !m.body.contains("/unsubscribe?token=")
-            || m.body.contains("/preregistration/unsubscribe?token=")
+        m.body.contains(&format!(
+            "Nur „Shop“ beenden: {only}\nVom Newsletter abmelden: {all}\n"
+        )),
+        "{}",
+        m.body
     );
-    let t = token(&m.body, "unsubscribe");
+    let html = m.html.as_deref().unwrap();
+    assert!(
+        html.contains(&format!(
+            "<a href=\"{only}\">Nur „Shop“ beenden</a> · <a href=\"{all}\">Vom Newsletter abmelden</a>"
+        )),
+        "{html}"
+    );
     let header = &m
         .headers
         .iter()
         .find(|(k, _)| k == "List-Unsubscribe")
         .unwrap()
         .1;
-    assert_eq!(
-        header,
-        &format!("<{PUBLIC}/preregistration/unsubscribe?token={t}>")
-    );
-    let html = m.html.as_deref().unwrap();
-    assert!(
-        html.contains(&format!("{PUBLIC}/preregistration/unsubscribe?token={t}")),
-        "{html}"
-    );
+    assert_eq!(header, &format!("<{all}>"));
 
-    // One-click removal of mail programs (RFC 8058): leaves the list, keeps the newsletter.
-    let r = e
-        .send(
-            Request::builder()
-                .method("POST")
-                .uri(format!("/preregistration/unsubscribe?token={t}"))
-                .header("content-type", "application/x-www-form-urlencoded")
-                .body(Body::from("List-Unsubscribe=One-Click"))
-                .unwrap(),
-        )
-        .await;
+    // The page behind the first link offers the second way, too.
+    let page = e
+        .get(None, &format!("/api/preregistration/unsubscribe?token={t}"))
+        .await
+        .ok();
+    assert_eq!(page["tag"], "Shop");
+    assert_eq!(page["subscribed"], true);
+    e.get(None, &format!("/api/unsubscribe?token={t}"))
+        .await
+        .ok();
+
+    // One-click of mail programs (RFC 8058): tag and newsletter end. Mails sent before carry the other address.
+    let r = one_click(&e, format!("/unsubscribe?token={t}")).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    assert!(r.body.contains("ausgetragen"), "{}", r.body);
-    let c = e.st.contact_by_email("both@example.test").await.unwrap();
-    assert_eq!(c.status, "subscribed");
+    assert!(r.body.contains("Sie sind abgemeldet"), "{}", r.body);
+    assert_eq!(
+        gone(&e, "both@example.test").await,
+        ("unsubscribed".into(), 0)
+    );
+    let earlier = mails
+        .iter()
+        .find(|m| m.to == "interested@example.test")
+        .unwrap();
+    let t = token(&earlier.body, "unsubscribe");
+    let r = one_click(&e, format!("/preregistration/unsubscribe?token={t}")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(
+        r.body.contains("Sie sind abgemeldet")
+            && r.body
+                .contains("Sie bekommen keine weiteren Mails von uns."),
+        "{}",
+        r.body
+    );
+    assert_eq!(
+        gone(&e, "interested@example.test").await,
+        ("unsubscribed".into(), 0)
+    );
     let choices = e.get(Some(&w), "/admin/api/campaigns/tags").await.ok();
-    assert_eq!(choices["tags"][0]["recipients"], 1);
+    assert_eq!(choices["tags"][0]["recipients"], 0);
 
     // The list shows whom the mail went to.
     let l = e.get(Some(&w), "/admin/api/campaigns").await.ok();
@@ -3486,7 +3512,7 @@ async fn assigning_without_confirmation_reaches_only_permitted_addresses_and_is_
     assert_eq!(done["queued"], 0, "{done}");
     assert_eq!(e.delivered().await.len(), before, "no mail");
     assert_eq!(
-        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.tag_ohne_bestaetigung' AND details LIKE '%ohne Bestätigung zugeordnet%Shop%ok@example.test%'").await,
+        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.tag_ohne_bestaetigung' AND details LIKE '%ohne Bestätigung zugeordnet%Shop%' AND details NOT LIKE '%@%'").await,
         1
     );
     let again = e.post(Some(&w), ASSIGN, body).await.ok();
@@ -3953,6 +3979,17 @@ fn newsletter_token(body: &str) -> String {
     rest.split_whitespace().next().unwrap().to_string()
 }
 
+/// Status of the person and how many tags they still have.
+async fn gone(e: &Env, email: &str) -> (String, i64) {
+    sqlx::query_as(
+        "SELECT c.status, (SELECT COUNT(*) FROM contact_tags ct WHERE ct.contact_id = c.id) FROM contacts c WHERE c.email = ?",
+    )
+    .bind(email)
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap()
+}
+
 async fn one_click(e: &Env, path: String) -> Resp {
     e.send(
         Request::builder()
@@ -4170,7 +4207,13 @@ async fn leaving_a_tag_mail_removes_every_tag_that_would_bring_it_again() {
                 .ok();
             assert_eq!(page["tag"], "Kurse und Shop");
         }
-        let r = one_click(&e, format!("/preregistration/unsubscribe?token={link}")).await;
+        let r = e
+            .post(
+                None,
+                "/api/preregistration/unsubscribe",
+                json!({"token": link}),
+            )
+            .await;
         assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     }
     assert!(
@@ -4191,6 +4234,102 @@ async fn leaving_a_tag_mail_removes_every_tag_that_would_bring_it_again() {
         .await,
         0
     );
+}
+
+/// With several newsletters the way out of a tag mail ends the newsletter that mail belongs to; the others stay and are
+/// named, on the page, for mail programs and on the customer's website.
+#[tokio::test]
+async fn the_way_out_of_a_tag_mail_ends_the_newsletter_it_belongs_to() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let tag = e.tag(&w, "Kurse").await;
+    let people = [
+        "page@example.test",
+        "program@example.test",
+        "site@example.test",
+    ];
+    for who in people {
+        e.subscriber(who).await;
+        e.eingetragen(who, "kurse").await;
+    }
+    for sql in [
+        "INSERT INTO newsletters (mandant_id, kennung, name, standard, akzentfarbe, ueberschrift, einleitung, knopf, thema, \
+         rueckmeldung_an, pruefadressen) SELECT mandant_id, 'zweiter', 'Zweiter', NULL, akzentfarbe, ueberschrift, einleitung, \
+         knopf, thema, rueckmeldung_an, pruefadressen FROM newsletters WHERE standard = 1",
+        "INSERT INTO abos (contact_id, newsletter_id, status, unsubscribe_token) SELECT c.id, n.id, 'subscribed', \
+         CONCAT('second-', c.id) FROM contacts c JOIN newsletters n ON n.kennung = 'zweiter'",
+    ] {
+        sqlx::query(sql).execute(e.st.pool()).await.unwrap();
+    }
+    let id =
+        e.st.create_campaign("Shop offen", "Text", None, e.t())
+            .await
+            .unwrap();
+    sqlx::query("UPDATE campaigns SET newsletter_id = (SELECT id FROM newsletters WHERE kennung = 'zweiter') WHERE id = ?")
+        .bind(id)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    e.st.set_campaign_tags(id, &newsletter::versand::TagSet::legacy(&[tag], false))
+        .await
+        .unwrap();
+    e.st.approve_campaign(id, e.t()).await.unwrap();
+    let mails = e.delivered().await;
+    let link = |who: &str| {
+        let m = mails
+            .iter()
+            .find(|m| m.to == who && m.subject == "Shop offen")
+            .unwrap();
+        assert!(m.body.contains("Von „Zweiter“ abmelden: "), "{}", m.body);
+        format!("{}.{id}", token(&m.body, "unsubscribe"))
+    };
+
+    let t = link(people[0]);
+    let page = e
+        .get(None, &format!("/api/unsubscribe?token={t}"))
+        .await
+        .ok();
+    assert_eq!(page["newsletter"], "Zweiter");
+    let r = e
+        .post(None, "/api/unsubscribe", json!({"token": t}))
+        .await
+        .ok();
+    assert_eq!(r["newsletter"], "Zweiter");
+    assert_eq!(r["weitere"].as_array().unwrap().len(), 1, "{r}");
+
+    let r = one_click(
+        &e,
+        format!("/preregistration/unsubscribe?token={}", link(people[1])),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(
+        r.body
+            .contains("Von „Zweiter“ bekommen Sie keine E-Mails mehr."),
+        "{}",
+        r.body
+    );
+
+    for run in [false, true] {
+        let r = e
+            .signiert(
+                "/api/website/link",
+                json!({"action": "unsubscribe", "token": link(people[2]), "run": run, "reader_ip": "192.0.2.9"}),
+            )
+            .await;
+        assert_eq!(r.ok()["result"], if run { "unsubscribed" } else { "valid" });
+    }
+    for who in people {
+        assert_eq!(gone(&e, who).await, ("subscribed".into(), 0), "{who}");
+        let ended: String = sqlx::query_scalar(
+            "SELECT GROUP_CONCAT(a.status ORDER BY a.newsletter_id) FROM abos a JOIN contacts c ON c.id = a.contact_id WHERE c.email = ?",
+        )
+        .bind(who)
+        .fetch_one(e.st.pool())
+        .await
+        .unwrap();
+        assert_eq!(ended, "subscribed,unsubscribed", "{who}");
+    }
 }
 
 #[tokio::test]
@@ -4698,6 +4837,124 @@ async fn assistant_asks_before_switching_off_the_confirmation_mail() {
 
 const RESUBSCRIBE: &str = "/admin/api/resubscribe";
 
+/// Card 934BA115: people who left come back only when they asked for it, on both ways and in both places, and only
+/// one by one. The log says who confirmed that.
+#[tokio::test]
+async fn resubscribing_needs_the_request_of_the_person() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let _ = mixed(&e).await;
+    let left = e.id("left@example.test").await;
+    e.weiter(Duration::minutes(16));
+    let untouched = "SELECT (SELECT COUNT(*) FROM confirmation_queue) \
+                     + (SELECT COUNT(*) FROM audit_log WHERE action LIKE 'kontakt.wieder_anmelden%')";
+    for confirmation in ["email", "none"] {
+        let body = json!({"confirmation": confirmation, "contacts": [left]});
+        let r = e.post(Some(&w), RESUBSCRIBE, body.clone()).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+        assert!(r.body.contains("gebeten"), "{}", r.body);
+        // The numbers in the dialog come before the tick.
+        let preview = e
+            .post(Some(&w), &format!("{RESUBSCRIBE}/preview"), body)
+            .await
+            .ok();
+        assert_eq!(preview["eligible"], 1, "{preview}");
+        let (error, _, text) = e
+            .mcp(
+                Some(w.id),
+                "contact_resubscribe",
+                json!({"email": "left@example.test", "confirmation": confirmation}),
+            )
+            .await;
+        assert!(error && text.contains("requested_by_person"), "{text}");
+    }
+    // Everybody a filter finds is nobody's request.
+    for path in [RESUBSCRIBE.to_string(), format!("{RESUBSCRIBE}/preview")] {
+        let r = e
+            .post(
+                Some(&w),
+                &path,
+                json!({"confirmation": "email", "filter": {}, "requested": true}),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+        assert!(r.body.contains("einzeln"), "{}", r.body);
+    }
+    let many: Vec<String> = (0..21).map(|i| format!("p{i}@example.test")).collect();
+    let (error, _, text) = e
+        .mcp(
+            Some(w.id),
+            "contact_resubscribe",
+            json!({"addresses": many, "requested_by_person": true}),
+        )
+        .await;
+    assert!(error && text.contains("20"), "{text}");
+    assert_eq!(e.zahl(untouched).await, 0, "nothing happened so far");
+
+    e.post(
+        Some(&w),
+        RESUBSCRIBE,
+        json!({"confirmation": "email", "contacts": [left], "requested": true}),
+    )
+    .await
+    .ok();
+    let (user, details): (Option<u64>, String) = sqlx::query_as(
+        "SELECT user_id, details FROM audit_log WHERE action = 'kontakt.wieder_anmelden_bestaetigung'",
+    )
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(user, Some(w.id));
+    assert!(details.contains("auf Bitte der Person"), "{details}");
+}
+
+/// Card 934BA115: the person never saw the wording of the signup form when the administration asks again, so the
+/// proof says how the consent came about instead of naming that wording.
+#[tokio::test]
+async fn resubscribing_does_not_claim_the_wording_of_the_form() {
+    let e = env().await;
+    let w = e.verwalter().await;
+    let _ = mixed(&e).await;
+    let left = e.id("left@example.test").await;
+    sqlx::query("UPDATE contacts c JOIN abos a ON a.contact_id = c.id SET c.consent_text_version = 'v1', a.consent_text_version = 'v1' WHERE c.id = ?")
+        .bind(left)
+        .execute(e.st.pool())
+        .await
+        .unwrap();
+    e.weiter(Duration::minutes(16));
+    e.post(
+        Some(&w),
+        RESUBSCRIBE,
+        json!({"confirmation": "email", "contacts": [left], "requested": true}),
+    )
+    .await
+    .ok();
+    let mails = e.delivered().await;
+    let mail = mails.iter().find(|m| m.to == "left@example.test").unwrap();
+    e.st.confirm(&confirm_token(&mail.body), e.t(), "192.0.2.9")
+        .await
+        .unwrap();
+    let versions: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT consent_text_version FROM contacts WHERE id = ? \
+         UNION ALL SELECT consent_text_version FROM abos WHERE contact_id = ? AND status = 'subscribed'",
+    )
+    .bind(left)
+    .bind(left)
+    .fetch_all(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(versions, vec![None, None]);
+    let page = e
+        .get(Some(&w), &format!("/admin/api/recipients/{left}"))
+        .await
+        .ok();
+    assert!(
+        page.to_string()
+            .contains("Bestätigung per Mail nach Wiederanmeldung durch die Verwaltung"),
+        "{page:#}"
+    );
+}
+
 #[tokio::test]
 async fn resubscribing_asks_by_mail_and_only_the_click_subscribes() {
     let e = env().await;
@@ -4711,7 +4968,7 @@ async fn resubscribing_asks_by_mail_and_only_the_click_subscribes() {
     let mut all = ids.clone();
     all.push(left2);
     e.weiter(Duration::minutes(16));
-    let body = json!({"confirmation": "email", "contacts": all});
+    let body = json!({"confirmation": "email", "contacts": all, "requested": true});
 
     let preview = e
         .post(Some(&w), &format!("{RESUBSCRIBE}/preview"), body.clone())
@@ -4751,7 +5008,8 @@ async fn resubscribing_asks_by_mail_and_only_the_click_subscribes() {
         .unwrap();
     assert_eq!(status, "subscribed");
     assert_eq!(
-        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_bestaetigung' AND details LIKE '%left@example.test%'").await,
+        e.zahl("SELECT COUNT(*) FROM audit_log a JOIN contacts c ON c.id = a.object_id WHERE a.action = 'kontakt.wieder_anmelden_bestaetigung' \
+                AND c.email = 'left@example.test' AND a.details NOT LIKE '%@%'").await,
         1
     );
     // The one that did not click is still unsubscribed; asking again at once sends nothing new.
@@ -4769,7 +5027,7 @@ async fn resubscribing_without_confirmation_needs_its_own_right_and_is_logged() 
     let ids = mixed(&e).await;
     let left = e.id("left@example.test").await;
     e.weiter(Duration::minutes(16));
-    let body = json!({"confirmation": "none", "contacts": ids});
+    let body = json!({"confirmation": "none", "contacts": ids, "requested": true});
 
     let refused = e.post(Some(&plain), RESUBSCRIBE, body.clone()).await;
     assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
@@ -4813,7 +5071,7 @@ async fn resubscribing_without_confirmation_needs_its_own_right_and_is_logged() 
     // The person confirmed before, so that stays the proof: it is not turned into "without confirmation".
     assert_eq!((status.as_str(), without), ("subscribed", false));
     assert_eq!(
-        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_ohne_bestaetigung' AND details LIKE '%ohne Bestätigung%left@example.test%'").await,
+        e.zahl("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_ohne_bestaetigung' AND details LIKE '%ohne Bestätigung%' AND details NOT LIKE '%@%'").await,
         1
     );
 }
@@ -4828,7 +5086,7 @@ async fn assistant_resubscribes_with_mail_by_default_and_never_a_deleted_address
         .mcp(
             Some(w.id),
             "contact_resubscribe",
-            json!({"addresses": ["left@example.test", "gone@example.test"]}),
+            json!({"addresses": ["left@example.test", "gone@example.test"], "requested_by_person": true}),
         )
         .await;
     assert!(!error, "{text}");
@@ -4839,7 +5097,7 @@ async fn assistant_resubscribes_with_mail_by_default_and_never_a_deleted_address
         .mcp(
             Some(w.id),
             "contact_resubscribe",
-            json!({"addresses": ["dead@example.test"], "confirmation": "none"}),
+            json!({"addresses": ["dead@example.test"], "confirmation": "none", "requested_by_person": true}),
         )
         .await;
     assert!(!error, "{text}");
@@ -4862,7 +5120,7 @@ async fn pending_resubscribe_shows_as_waiting_mark() {
     e.post(
         Some(&w),
         RESUBSCRIBE,
-        json!({"confirmation": "email", "contacts": ids}),
+        json!({"confirmation": "email", "contacts": ids, "requested": true}),
     )
     .await;
     let marks =
@@ -4916,7 +5174,7 @@ async fn resubscribing_with_several_newsletters_follows_the_newsletter_the_addre
         .post(
             Some(&w),
             RESUBSCRIBE,
-            json!({"confirmation": "email", "contacts": [left]}),
+            json!({"confirmation": "email", "contacts": [left], "requested": true}),
         )
         .await
         .ok();
@@ -4948,7 +5206,7 @@ async fn resubscribing_without_confirmation_with_several_newsletters() {
         .post(
             Some(&w),
             RESUBSCRIBE,
-            json!({"confirmation": "none", "contacts": [left]}),
+            json!({"confirmation": "none", "contacts": [left], "requested": true}),
         )
         .await
         .ok();
@@ -4980,7 +5238,7 @@ async fn resubscribing_works_in_every_newsletter_of_the_installation() {
         .mcp(
             Some(w.id),
             "contact_resubscribe",
-            json!({"newsletter": "Zweitpraxis", "email": "two@example.test"}),
+            json!({"newsletter": "Zweitpraxis", "email": "two@example.test", "requested_by_person": true}),
         )
         .await;
     assert!(!error, "{text}");

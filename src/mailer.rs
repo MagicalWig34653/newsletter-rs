@@ -112,15 +112,18 @@ impl Legal {
     }
 }
 
-/// Footer of a campaign mail: why the reader gets it and the link that stops it.
+/// Footer of a campaign mail: why the reader gets it and the links that stop it.
 pub struct ReaderFooter {
+    /// Only in a mail to a tag: label and link that end this tag and keep the newsletter.
+    pub only_tag: Option<(String, String)>,
     pub link: String,
     pub headers: Vec<(String, String)>,
     pub label: String,
     pub reason: String,
 }
 
-/// For tag campaigns `token` belongs to the entry for the tag, otherwise to the subscription.
+/// For tag campaigns `token` belongs to the entry for the tag, otherwise to the subscription. The link of the
+/// newsletter and the button of the mail program end the newsletter, with a tag's token also the tag.
 pub fn reader_footer(
     sender_name: &str,
     list: Option<&str>,
@@ -128,12 +131,14 @@ pub fn reader_footer(
     public_url: &str,
     token: &str,
 ) -> ReaderFooter {
+    let (link, headers) = crate::links::unsubscribe(public_url, token);
     if c.tag_id.is_some() {
-        let (link, headers) = crate::links::preregistration_unsubscribe(public_url, token);
+        let only = crate::links::preregistration_unsubscribe(public_url, token);
         ReaderFooter {
+            only_tag: Some((c.end_tags_label(), only)),
             link,
             headers,
-            label: "Austragen".into(),
+            label: abmelde_text(list),
             reason: format!(
                 "Sie erhalten diese E-Mail, weil Sie sich {} {} eingetragen haben.",
                 crate::signup_mails::after_bei(sender_name),
@@ -141,8 +146,8 @@ pub fn reader_footer(
             ),
         }
     } else {
-        let (link, headers) = crate::links::unsubscribe(public_url, token);
         ReaderFooter {
+            only_tag: None,
             link,
             headers,
             label: abmelde_text(list),
@@ -165,6 +170,7 @@ impl ReaderFooter {
     pub fn lines(&self, legal: &Legal) -> crate::signup_mails::Footer {
         crate::signup_mails::Footer {
             reason: self.reason.clone(),
+            only_tag: self.only_tag.clone(),
             link: Some((self.label.clone(), self.link.clone())),
             imprint: legal.imprint.clone(),
             privacy: legal.privacy.clone(),
@@ -181,16 +187,17 @@ pub const FOOTER_OPEN: &str = "<style>.nl-footer a{color:#1d4ed8}</style>\
      <div class=\"nl-footer\" style=\"max-width:600px;margin:0 auto;padding:16px 12px 24px;background:#ffffff;\
      font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#5f6670\">";
 
-/// Fills the codes of a newsletter's own footer (`mail_blocks::footer`). Returns whether the unsubscribe link and the
-/// legal lines are in it.
+/// Fills the codes of a newsletter's own footer (`mail_blocks::footer`). Returns whether the line from the settings that
+/// says why the mail comes, any unsubscribe link and the legal lines are in it.
 fn fill_own_footer(
     s: &str,
     html: bool,
     link: &str,
     line: impl Fn(crate::mail_blocks::Part) -> String,
-) -> (String, bool, bool) {
+) -> (String, bool, bool, bool) {
     use crate::mail_blocks::{Part, UNSUBSCRIBE_CODE, code_of};
-    let has_link = s.contains(UNSUBSCRIBE_CODE) || s.contains(code_of(Part::Reason));
+    let has_reason = s.contains(code_of(Part::Reason));
+    let has_link = has_reason || s.contains(UNSUBSCRIBE_CODE);
     let has_legal = s.contains(code_of(Part::Legal));
     let mut out = s.replace(UNSUBSCRIBE_CODE, link);
     for part in [Part::Reason, Part::Contact, Part::Legal] {
@@ -214,7 +221,7 @@ fn fill_own_footer(
         }
         out = out.replace(code, &words);
     }
-    (out, has_link, has_legal)
+    (out, has_reason, has_link, has_legal)
 }
 
 /// Newsletter mail to a contact: subject and texts from the newsletter with its own footer, or the usual one with a
@@ -237,32 +244,39 @@ pub fn campaign_mail(
     );
     let lines = footer.lines(legal);
     let ReaderFooter {
+        only_tag,
         link,
         headers,
         label,
         reason,
     } = footer;
-    let (own_text, text_link, text_legal) = fill_own_footer(&c.body_text, false, &link, |p| {
-        lines.part_text(p).unwrap_or_default()
-    });
+    let (own_text, text_reason, text_link, text_legal) =
+        fill_own_footer(&c.body_text, false, &link, |p| {
+            lines.part_text(p).unwrap_or_default()
+        });
     let legal_text: String = legal
         .links()
         .iter()
         .map(|(l, u)| format!("{l}: {u}\n"))
         .collect();
-    let body = if text_link {
-        own_text
-    } else {
-        format!(
-            "{}\n\n-- \n{reason}\n{label}: {link}\n{}",
+    let only_text = only_tag
+        .as_ref()
+        .map(|(label, link)| format!("{label}: {link}\n"))
+        .unwrap_or_default();
+    let body = match (text_link, only_text.is_empty() || text_reason) {
+        (true, true) => own_text,
+        // Own words with the way out of the newsletter: the one out of the tag comes below them.
+        (true, false) => format!("{}\n\n{only_text}", own_text.trim_end()),
+        (false, _) => format!(
+            "{}\n\n-- \n{reason}\n{only_text}{label}: {link}\n{}",
             own_text.trim_end(),
             if text_legal { "" } else { &legal_text }
-        )
+        ),
     };
     let html = c.body_html.as_deref().map(|h| {
-        let (h, has_link, has_legal) =
+        let (h, has_reason, has_link, has_legal) =
             fill_own_footer(h, true, &crate::util::html_escape(&link), |p| lines.newsletter_html(p));
-        if has_link {
+        if has_link && (only_tag.is_none() || has_reason) {
             return h;
         }
         let legal_html: String = legal
@@ -277,14 +291,33 @@ pub fn campaign_mail(
                 )
             })
             .collect();
+        let only_html = only_tag
+            .as_ref()
+            .map(|(label, link)| {
+                format!(
+                    "<a href=\"{}\">{}</a>",
+                    crate::util::html_escape(link),
+                    crate::util::html_escape(label)
+                )
+            })
+            .unwrap_or_default();
+        let words = if has_link {
+            // Own words with the way out of the newsletter: only the one out of the tag is missing.
+            only_html
+        } else {
+            let only = only_html + if only_tag.is_some() { " · " } else { "" };
+            format!(
+                "{} {only}<a href=\"{}\">{}</a>{legal_html}",
+                crate::util::html_escape(&reason),
+                crate::util::html_escape(&link),
+                crate::util::html_escape(&label)
+            )
+        };
         let fuss = format!(
             // Its own surface and link colour: what is below it is the person's design, maybe a dark one.
             "<style>.nl-footer a{{color:#1d4ed8}}</style>\
              <hr style=\"max-width:600px;border:none;border-top:1px solid #cccccc;margin:32px auto 0\">\
-             <p class=\"nl-footer\" style=\"max-width:600px;margin:0 auto;padding:16px 12px 24px;background:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#5f6670\">{} <a href=\"{}\">{}</a>{legal_html}</p>",
-            crate::util::html_escape(&reason),
-            crate::util::html_escape(&link),
-            crate::util::html_escape(&label)
+             <p class=\"nl-footer\" style=\"max-width:600px;margin:0 auto;padding:16px 12px 24px;background:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#5f6670\">{words}</p>"
         );
         match h.to_ascii_lowercase().rfind("</body>") {
             Some(i) => format!("{}{fuss}{}", &h[..i], &h[i..]),
@@ -819,6 +852,58 @@ mod tests {
             &Legal::default(),
         );
         assert!(!plain.body.contains("Impressum"), "{}", plain.body);
+    }
+
+    /// A mail to a tag names both ways out, whoever wrote its footer: the line from the settings has the two links, and
+    /// under words of one's own the link that ends only the tag comes by itself.
+    #[test]
+    fn a_tag_mail_with_its_own_footer_keeps_both_links() {
+        let all = "https://n.example.test/unsubscribe?token=t";
+        let only = "https://n.example.test/preregistration/unsubscribe?token=t";
+        let mail = |html: &str, text: &str, tag: bool| {
+            let mut c = kampagne(Some(html));
+            c.body_text = text.into();
+            if tag {
+                c.set_tags(vec![crate::versand::CampaignTag {
+                    id: 3,
+                    name: Some("Kurse".into()),
+                    bucket: "any".into(),
+                }]);
+            }
+            let m = campaign_mail(
+                "Beispielpraxis",
+                None,
+                &c,
+                &kontakt(),
+                "https://n.example.test",
+                &Legal::default(),
+            );
+            (m.html.unwrap(), m.body)
+        };
+        for (html, text) in [
+            ("<p>Hallo</p>", "Hallo"),
+            (
+                "<p>Hallo</p><p>{{footer_reason}}</p>",
+                "Hallo\n\n{{footer_reason}}",
+            ),
+            (
+                "<p>Hallo</p><p><a href=\"{{unsubscribe_link}}\">Genug</a></p>",
+                "Hallo\n\nGenug: {{unsubscribe_link}}",
+            ),
+        ] {
+            let (h, t) = mail(html, text, true);
+            for m in [&h, &t] {
+                assert_eq!(m.matches(all).count(), 1, "{m}");
+                assert_eq!(m.matches(only).count(), 1, "{m}");
+                assert_eq!(m.matches("Nur „Kurse“ beenden").count(), 1, "{m}");
+                assert!(!m.contains("{{"), "{m}");
+            }
+            let (h, t) = mail(html, text, false);
+            for m in [&h, &t] {
+                assert_eq!(m.matches(all).count(), 1, "{m}");
+                assert!(!m.contains("beenden"), "{m}");
+            }
+        }
     }
 
     #[test]

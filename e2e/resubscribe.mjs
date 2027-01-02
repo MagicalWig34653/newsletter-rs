@@ -38,6 +38,11 @@ const dialog = (s = p) => s.getByRole('dialog');
 const button = (name, scope = p) => scope.getByRole('button', { name, exact: true }).filter({ visible: true }).first();
 const tick = (s, email) => s.getByRole('checkbox', { name: `${email} auswählen`, exact: true }).filter({ visible: true });
 const bar = (s = p) => s.getByTestId('selection-bar');
+/** The tick that the people asked for it; without it nothing goes out. */
+const asked = async (send, s = p) => {
+  assert.equal(await button(send, dialog(s)).isDisabled(), true, 'nothing without the tick');
+  await dialog(s).getByRole('checkbox', { name: /ha(t|ben) mich gebeten, sie wieder anzumelden/ }).click();
+};
 const status = (email) => sql(`SELECT status FROM contacts WHERE email_norm = '${email}'`);
 
 /** The current state in four versions; also checks that nothing scrolls sideways. */
@@ -103,7 +108,11 @@ await dialog().getByRole('heading', { name: 'Wieder anmelden: 3 Adressen' }).wai
 assert.equal(await dialog().getByRole('radio', { name: /Mit Bestätigungs-Mail/ }).isChecked(), true, 'mail is the default');
 await dialog().getByText('Beim Absenden gehen 3 Mails raus. Angemeldet sind die Personen erst nach dem Klick auf den Link.').waitFor();
 await dialog().getByRole('radio', { name: /Ohne Bestätigung/ }).waitFor();
+assert.equal(await dialog().getByText('empfohlen', { exact: false }).count(), 0, 'no way is recommended');
+await dialog().getByText('Ohne diese Bitte kann schon die Mail unerlaubte Werbung sein.', { exact: false }).waitFor();
 await images('dialog-with-mail');
+await asked('3 Mails senden');
+await images('dialog-with-mail-ticked');
 const known = await Promise.all([anna, bernd].map((e) => postfach(API).bekannte(e, 'Bitte bestätigen Sie')));
 await button('3 Mails senden', dialog()).click();
 await dialog().waitFor({ state: 'detached' });
@@ -120,7 +129,18 @@ await confirm.locator('h1').filter({ hasText: 'Sie sind angemeldet' }).waitFor()
 for (let i = 0; i < 50 && status(anna) !== 'subscribed'; i++) await p.waitForTimeout(100);
 assert.equal(status(anna), 'subscribed', 'the click subscribes');
 assert.equal(status(bernd), 'unsubscribed', 'who did not click stays unsubscribed');
-assert.equal(Number(sql("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_bestaetigung'")), 3);
+assert.equal(Number(sql("SELECT COUNT(*) FROM audit_log WHERE action = 'kontakt.wieder_anmelden_bestaetigung' AND details LIKE '%auf Bitte der Person%'")), 3);
+// The proof does not claim the text of the form: the person never saw it again.
+assert.equal(sql(`SELECT consent_text_version IS NULL FROM contacts WHERE email_norm = '${anna}'`), '1');
+await p.goto(`${BASE}/admin/recipients`);
+await p.getByRole('link', { name: new RegExp(`^${anna.replace(/[.]/g, '\\.')}`) }).filter({ visible: true }).click();
+await h1(p, anna);
+await p.getByText('Bestätigung per Mail nach Wiederanmeldung durch die Verwaltung', { exact: false }).first().waitFor();
+const kept = p.getByTestId('confirmation-mail').first();
+await kept.locator('summary').click();
+await kept.getByText('/confirm?token=…', { exact: false }).waitFor();
+assert.equal((await kept.innerText()).includes(new URL(link(text, '/confirm')).searchParams.get('token')), false, 'no secret in the kept mail');
+await images('person-confirmed-again');
 
 // ---------------------------------------------------------------- One person, without confirmation (with the right)
 await p.goto(`${BASE}/admin/recipients`);
@@ -132,6 +152,8 @@ await button('Wieder anmelden').click();
 await dialog().getByRole('heading', { name: `Wieder anmelden: ${bernd}` }).waitFor();
 await dialog().getByRole('radio', { name: /Ohne Bestätigung/ }).check();
 await dialog().getByText('Es wird protokolliert:', { exact: false }).waitFor();
+await dialog().getByText('mit Datum.', { exact: false }).waitFor();
+await asked('Ohne Mail wieder anmelden');
 await images('dialog-without-confirmation');
 await button('Ohne Mail wieder anmelden', dialog()).click();
 await dialog().waitFor({ state: 'detached' });
@@ -190,6 +212,7 @@ await tick(p, gina).click();
 assert.equal(await tick(p, anna).count(), 0, 'only the addresses of the chosen newsletter');
 await button('Wieder anmelden', bar()).click();
 await dialog().getByText('Beim Absenden', { exact: false }).waitFor();
+await asked('1 Mail senden');
 await images('second-newsletter-dialog');
 const knownGina = await postfach(API).bekannte(gina, 'Bitte bestätigen Sie');
 await button('1 Mail senden', dialog()).click();

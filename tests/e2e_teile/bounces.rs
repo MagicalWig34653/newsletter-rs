@@ -291,7 +291,7 @@ async fn bn_returned_confirmation_mail_marks_the_address() {
         .v_post(
             &t.chef,
             "resubscribe",
-            json!({"contacts": [left_id], "confirmation": "email"}),
+            json!({"contacts": [left_id], "confirmation": "email", "requested": true}),
         )
         .await;
     assert_eq!(s, 200, "{r}");

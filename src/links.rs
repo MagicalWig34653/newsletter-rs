@@ -65,12 +65,9 @@ pub fn unsubscribe(public_url: &str, token: &str) -> (String, Vec<(String, Strin
     with_one_click(link(public_url, "/unsubscribe", token))
 }
 
-/// The same for a mail to a tag: the link removes the entry for the tag.
-pub fn preregistration_unsubscribe(
-    public_url: &str,
-    token: &str,
-) -> (String, Vec<(String, String)>) {
-    with_one_click(link(public_url, "/preregistration/unsubscribe", token))
+/// The link in a mail to a tag that ends only the tag.
+pub fn preregistration_unsubscribe(public_url: &str, token: &str) -> String {
+    link(public_url, "/preregistration/unsubscribe", token)
 }
 
 fn with_one_click(l: String) -> (String, Vec<(String, String)>) {

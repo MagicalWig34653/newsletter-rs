@@ -313,7 +313,8 @@ impl Store {
                 actor.channel,
                 action,
                 ("contact", Some(person.id)),
-                &format!("{how}: {kind} „{name}“, {}", person.email),
+                // Never the address: the entry names the recipient by number.
+                &format!("{how}: {kind} „{name}“"),
                 now,
             )
             .await?;
@@ -325,7 +326,8 @@ impl Store {
     /// Subscribes people who unsubscribed again, at the newsletter they left (the latest one within `scope`). With a
     /// confirmation mail only the click subscribes (a mail is queued, nothing else changes); without one the person
     /// is subscribed at once and the entry says so. Undeliverable addresses and anybody who did not unsubscribe are
-    /// left out; deleted addresses are not in the list at all.
+    /// left out; deleted addresses are not in the list at all. The caller has asked whether every one of these people
+    /// requested it; the log entry says so.
     pub async fn resubscribe(
         &self,
         confirmation: Confirmation,
@@ -428,14 +430,13 @@ impl Store {
                 action,
                 ("contact", Some(person.id)),
                 &format!(
-                    "{how}: Newsletter „{name}“{}, {}",
+                    "{how}, auf Bitte der Person: Newsletter „{name}“{}",
                     left.unsubscribed_at
                         .map(|d| format!(
                             " (abgemeldet seit {})",
                             german_time(d.and_utc()).format("%d.%m.%Y")
                         ))
-                        .unwrap_or_default(),
-                    person.email
+                        .unwrap_or_default()
                 ),
                 now,
             )
@@ -445,7 +446,9 @@ impl Store {
         Ok(outcome)
     }
 
-    /// Opens the request to subscribe again at the newsletter the person left and queues its confirmation mail.
+    /// Opens the request to subscribe again at the newsletter the person left and queues its confirmation mail. The
+    /// person saw no signup form, so the request names no version of its text (see
+    /// [`crate::abos::SubscriptionRecord::consent_note`]).
     async fn request_again(
         &self,
         tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
@@ -456,25 +459,19 @@ impl Store {
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
         let token = crate::links::new_token();
-        let version: Option<String> =
-            sqlx::query_scalar("SELECT einwilligung_version FROM newsletters WHERE id = ?")
-                .bind(left.newsletter_id)
-                .fetch_one(&mut **tx)
-                .await?;
-        let version = version.unwrap_or_else(|| crate::newsletter::STANDARD_EINWILLIGUNG.into());
         let expires = millis(now + confirm_ttl());
         // nl-frei: the newsletter was chosen within the caller's scope
         for (query, id) in [
             (
                 // nl-frei: the caller filtered the ids by its scope (`Scope::contacts_sql`)
-                "UPDATE abos SET request_source = ?, request_consent_version = ?, request_at = ?, request_ip = NULL, \
+                "UPDATE abos SET request_source = ?, request_consent_version = NULL, request_at = ?, request_ip = NULL, \
                  request_consent_wording = NULL, confirm_token = ?, confirm_expires_at = ?, unsubscribe_token = COALESCE(unsubscribe_token, ?) \
                  WHERE id = ?",
                 left.id,
             ),
             (
                 // nl-frei: the caller filtered the ids by its scope (`Scope::contacts_sql`)
-                "UPDATE contacts SET request_source = ?, request_consent_version = ?, request_at = ?, \
+                "UPDATE contacts SET request_source = ?, request_consent_version = NULL, request_at = ?, \
                  request_ip = NULL, request_email = NULL, confirm_token = ?, confirm_expires_at = ?, \
                  unsubscribe_token = COALESCE(unsubscribe_token, ?) WHERE id = ?",
                 p.id,
@@ -482,7 +479,6 @@ impl Store {
         ] {
             sqlx::query(query)
                 .bind(actor.channel)
-                .bind(&version)
                 .bind(millis(now))
                 .bind(&token)
                 .bind(expires)

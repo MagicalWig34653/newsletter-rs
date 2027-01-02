@@ -40,9 +40,7 @@
     button: string;
     consent: string;
     consent_hint: string;
-    choice_title?: string;
     choice_more?: string;
-    choice_hint?: string;
     whole?: Whole;
   };
   // A page changed with all its lines: logo and footer are part of it, the frame here adds none of its own.
@@ -69,8 +67,8 @@
     geschlossen: 'Zurzeit keine Anmeldung',
     'vormerkung-bestaetigen': 'Eintrag bestätigen',
     'vormerkung-bestaetigt': 'Ihr Eintrag ist bestätigt.',
-    'vormerkung-austragen': 'Austragen',
-    'vormerkung-ausgetragen': 'Sie sind ausgetragen.',
+    'vormerkung-austragen': 'Nur diese Mails beenden',
+    'vormerkung-ausgetragen': 'Diese Mails sind beendet',
     'vormerkung-ungueltig': 'Dieser Link ist nicht mehr gültig.',
     zuviele: 'Einen Moment bitte',
     stoerung: 'Das hat leider nicht geklappt',
@@ -93,6 +91,14 @@
   type Newsletter = { kennung: string; name: string; beschreibung: string };
   // Public newsletters; with more than one, the form becomes a selection.
   let liste = $state<Newsletter[]>([]);
+  // The words around the list of several newsletters; what the person agrees to goes back with the signup.
+  let several = $state({ legend: '', note: '' });
+  const severalWording = () =>
+    [
+      several.legend,
+      ...liste.filter((n) => gewaehlt.includes(n.kennung)).map((n) => (n.beschreibung ? `${n.name}: ${n.beschreibung}` : n.name)),
+      several.note,
+    ].join('\n');
   let gewaehlt = $state<string[]>(seite ? [seite] : []);
   let weitereZeigen = $state(!seite);
   // Name of the newsletter that confirmation and unsubscribing are about (empty if there is only one).
@@ -128,6 +134,8 @@
   const vormerkung = pfad === '/preregistration/confirm' ? 'bestaetigen' : pfad === '/preregistration/unsubscribe' ? 'abmelden' : null;
   const vormerkungApi = `/api/preregistration/${vormerkung === 'bestaetigen' ? 'confirm' : 'unsubscribe'}`;
   let tag = $state('');
+  // Whether the link of a tag mail could end the newsletter, too.
+  let tagSubscribed = $state(false);
   let email = $state('');
   let einwilligung = $state(false);
   let website = $state('');
@@ -223,6 +231,7 @@
       signup = (r.daten.signup as Signup | undefined) ?? null;
       if (typeof r.daten.thema === 'string') topic = r.daten.thema;
       if (Array.isArray(r.daten.liste)) liste = r.daten.liste as Newsletter[];
+      if (r.daten.several) several = r.daten.several as typeof several;
       contact = (r.daten.contact as Contact | undefined) ?? {};
       logo = (r.daten.logo as Logo | undefined) ?? null;
       const p = r.daten.protection as Schutz | undefined;
@@ -236,6 +245,7 @@
     if (vormerkung) {
       const [r] = await Promise.all([api('GET', `${vormerkungApi}?token=${encodeURIComponent(token)}`), einst]);
       if (typeof r.daten.tag === 'string') tag = r.daten.tag;
+      tagSubscribed = r.daten.subscribed === true;
       if (r.status === 200 && r.daten.already === true) zeige('schon-bestaetigt');
       else if (r.status === 200) {
         if (vormerkung === 'bestaetigen') takeCheck(r.daten);
@@ -385,7 +395,7 @@
       kunde,
       newsletters: mehrere ? gewaehlt : seite ? [seite] : undefined,
       // The sentence next to the box, as the person saw it: it is the record of the consent.
-      consent_wording: mehrere || !signup ? undefined : `${signup.consent} ${signup.consent_hint}`,
+      consent_wording: mehrere ? severalWording() : signup ? `${signup.consent} ${signup.consent_hint}` : undefined,
     });
     sendet = false;
     if (r.status === 200) takePage(r.daten);
@@ -661,7 +671,7 @@
         {#if mehrere}
           <fieldset class="mb-6" aria-describedby={errorField === 'newsletter' ? 'error' : undefined}>
             <legend class="mb-2 font-semibold">
-              {#if signup.choice_title}{@render ungetrennt(signup.choice_title)}{:else}Das möchte ich {absender ? `von ${absender} ` : ''}per <span class="whitespace-nowrap">E-Mail</span> erhalten:{/if}
+              {@render ungetrennt(several.legend)}
             </legend>
             <div class="divide-y divide-border rounded-lg border border-border px-4">
               {#each angezeigt as n (n.kennung)}
@@ -724,8 +734,7 @@
       </form>
       {#if mehrere}
         <p class="mt-5 text-[0.975rem] text-muted-foreground">
-          {#if signup.choice_hint}{@render ungetrennt(signup.choice_hint)}{:else}Für jeden gewählten Newsletter bekommen Sie eine eigene Bestätigungs-Mail. Erst mit dem Klick auf den Link darin sind Sie
-          angemeldet. Von jedem Newsletter können Sie sich jederzeit über den Link in jeder <span class="whitespace-nowrap">E-Mail</span> abmelden.{/if}
+          {@render ungetrennt(several.note)}
         </p>
       {/if}
       {#if signup.below}<div class="reader-page mt-7" data-testid="signup-below">{@html signup.below}</div>{/if}
@@ -784,9 +793,10 @@
     {:else if ansicht === 'geschlossen'}
       <p class={absatz}>Hier ist gerade keine Anmeldung möglich.</p>
     {:else if ansicht === 'vormerkung-bestaetigen' || ansicht === 'vormerkung-austragen'}
-      {#if tag}<p class={absatz}>{tag}</p>{/if}
       {#if ansicht === 'vormerkung-austragen'}
-        <p class={absatz}>Nach dem Austragen bekommen Sie dazu keine Mails mehr. Ein Newsletter-Abo bleibt bestehen.</p>
+        <p class={absatz}>{tag ? `Zu „${tag}“` : 'Dazu'} bekommen Sie dann keine Mails mehr.{tagSubscribed ? ' Ihr Newsletter-Abo bleibt bestehen.' : ''}</p>
+      {:else if tag}
+        <p class={absatz}>{tag}</p>
       {/if}
       {#if ansicht === 'vormerkung-bestaetigen'}
         <p class={absatz} role="status">{manual ? 'Bitte bestätigen Sie Ihren Eintrag mit dem Knopf.' : 'Einen Moment, Ihr Eintrag wird bestätigt …'}</p>
@@ -795,8 +805,14 @@
         <div bind:this={checkBox}></div>
       {:else}
         <form method="post" class="mt-7" onsubmit={vormerken}>
-          <Button type="submit" class={knopf} disabled={sendet}>{ansicht === 'vormerkung-bestaetigen' ? 'Bestätigen' : 'Austragen'}</Button>
+          <Button type="submit" class={knopf} disabled={sendet}>{ansicht === 'vormerkung-bestaetigen' ? 'Bestätigen' : 'Nur diese Mails beenden'}</Button>
         </form>
+        {#if ansicht === 'vormerkung-austragen' && tagSubscribed}
+          <!-- The same link also ends the newsletter; without JavaScript the program answers it. -->
+          <form method="post" action={`${basis}/unsubscribe?token=${encodeURIComponent(token)}`} class="mt-3" onsubmit={abmelden}>
+            <Button type="submit" variant="outline" class={knopf.replace('hover:bg-primary-hover ', '')} disabled={sendet}>Auch vom Newsletter abmelden</Button>
+          </form>
+        {/if}
       {/if}
     {:else if ansicht === 'vormerkung-bestaetigt' || ansicht === 'vormerkung-ausgetragen'}
       <p class={leise}>Sie können diese Seite schließen.</p>

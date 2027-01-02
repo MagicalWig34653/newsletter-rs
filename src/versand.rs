@@ -306,6 +306,14 @@ impl Campaign {
         }
     }
 
+    /// `Nur „A“ beenden` for the link in the reader's footer that keeps the newsletter.
+    pub fn end_tags_label(&self) -> String {
+        match self.footer_tags().strip_prefix("für ") {
+            Some(tags) => format!("Nur {tags} beenden"),
+            None => "Nur diese Mails beenden".into(),
+        }
+    }
+
     /// `Tag „A“`, `Tags „A“ und „B“` or `Tag „A“ oder „B“`; with several buckets
     /// `Tag „A“ sowie mindestens einer der Tags „B“ oder „C“, ohne Tag „D“`.
     pub fn tags_label(&self) -> String {
@@ -2221,22 +2229,26 @@ pub async fn send_test(
         "TEST-MAIL – nur zur Prüfung, noch nicht verschickt.\n{folge}\n\
          Code: {code} – zum {} {enter}. Er gilt nur für \
          genau diese Fassung.\n\
-         Der {} unten steht nur im echten Newsletter.",
+         {} unten nur im echten Newsletter.",
         if paused {
             "Fortsetzen"
         } else {
             "Versand an alle"
         },
         if view.tag_id.is_some() {
-            "Link zum Austragen"
+            "Die Links zum Beenden und Abmelden stehen"
         } else {
-            "Abmelde-Link"
+            "Der Abmelde-Link steht"
         }
     );
     // A notice instead of a link that leads nowhere; no List-Unsubscribe headers.
     let footer =
         crate::mailer::reader_footer(&ms.absender_name, newsletter.liste(), &view, &basis, "test");
-    let (link, label) = (footer.link, footer.label);
+    let links: Vec<(String, String)> = footer
+        .only_tag
+        .into_iter()
+        .chain([(footer.label, footer.link)])
+        .collect();
     let ersatz = "(persönlicher Link – steht nur im echten Newsletter)";
     // In an own footer the link keeps its words and its look and leads to the page "Das war eine Test-Mail".
     let test_page = crate::util::html_escape(&format!(
@@ -2247,22 +2259,21 @@ pub async fn send_test(
     m.body = format!(
         "{hinweis}\n{}\n\n{}",
         "=".repeat(60),
-        m.body.replace(&link, ersatz)
+        // The longer address first: the other one is part of it on some pages.
+        links
+            .iter()
+            .fold(m.body.clone(), |body, (_, link)| body.replace(link, ersatz))
     );
     m.html = m.html.map(|h| {
-        let h = h
-            .replace(
-                &format!(
-                    "<a href=\"{}\">{}</a>",
-                    crate::util::html_escape(&link),
-                    crate::util::html_escape(&label)
-                ),
-                &format!("{} {ersatz}", crate::util::html_escape(&label)),
+        let h = links.iter().fold(h, |h, (label, link)| {
+            let label = crate::util::html_escape(label);
+            let link = crate::util::html_escape(link);
+            h.replace(
+                &format!("<a href=\"{link}\">{label}</a>"),
+                &format!("{label} {ersatz}"),
             )
-            .replace(
-                &format!("\"{}\"", crate::util::html_escape(&link)),
-                &format!("\"{test_page}\""),
-            );
+            .replace(&format!("\"{link}\""), &format!("\"{test_page}\""))
+        });
         let kasten = hinweis_kasten(&hinweis);
         match h.to_ascii_lowercase().find("<body") {
             Some(i) => match h[i..].find('>') {
@@ -2851,14 +2862,9 @@ async fn pass(
                     t.bucket = "all".into();
                 }
                 view.tags = mine;
-                // The link in this mail removes the person from its tags, not from the newsletter. With several tags
-                // it names the campaign, so that one click leaves all of them (base64url has no dot).
-                contact.unsubscribe_token = match token {
-                    Some(t) if campaign.tags.iter().filter(|t| t.bucket != "none").count() > 1 => {
-                        Some(format!("{t}.{cid}"))
-                    }
-                    other => other,
-                };
+                // The links in this mail name the campaign, so that one click leaves all of its tags, or its newsletter
+                // (base64url has no dot).
+                contact.unsubscribe_token = token.map(|t| format!("{t}.{cid}"));
             }
             (!wanted || contact.status == crate::store::STATUS_CLEANED).then_some("ausgetragen")
         };
@@ -3117,6 +3123,16 @@ pub fn spawn(
                 }
                 if let Err(e) = store.purge_previous_media(jetzt).await {
                     tracing::error!("dropping previous media versions: {e}");
+                }
+                // Only newsletters that switched their deletion periods on.
+                match crate::retention::run(&store, jetzt).await {
+                    Ok(d) if d.total() > 0 => tracing::info!(
+                        "Deletion periods: {} unconfirmed and {} unsubscribed addresses deleted",
+                        d.unconfirmed,
+                        d.unsubscribed
+                    ),
+                    Ok(_) => {}
+                    Err(e) => tracing::error!("Deletion periods: {e}"),
                 }
             }
             if jetzt - protokoll_bereinigt >= chrono::Duration::days(1) {

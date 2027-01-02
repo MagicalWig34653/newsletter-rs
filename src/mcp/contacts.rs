@@ -72,6 +72,9 @@ impl Server {
         .fetch_one(self.store.pool())
         .await
         .map_err(|e| e.to_string())?;
+        let confirmation_mails = crate::confirmation_mails::sent(&self.store, id)
+            .await
+            .map_err(|e| e.to_string())?;
         let new_address_failure = match &new_address {
             Some(new) => crate::confirmation_mails::failure(&self.store, id, new)
                 .await
@@ -104,6 +107,15 @@ impl Server {
         if let Some(w) = &wording {
             lines.push(format!("Zugestimmt zu: {w}"));
         }
+        let consent_note = records
+            .iter()
+            .find(|x| x.current == 1)
+            .and_then(|x| x.consent_note());
+        if wording.is_none()
+            && let Some(note) = consent_note
+        {
+            lines.push(format!("Einwilligung: {note}"));
+        }
         for x in &subscriptions {
             let state = status_word(&x.status).unwrap_or_else(|| word("none"));
             let since = x.unsubscribed_at.or(x.confirmed_at).or(x.signed_up_at);
@@ -115,7 +127,7 @@ impl Server {
             .map(|x| {
                 json!({"newsletter": x.newsletter, "status": x.status, "signed_up_at": x.signed_up_at,
                        "confirmed_at": x.confirmed_at, "confirmed_by": x.confirm_method, "unsubscribed_at": x.unsubscribed_at,
-                       "consent_wording": x.consent_wording})
+                       "consent_wording": x.consent_wording, "consent_note": x.consent_note()})
             })
             .collect();
         lines.extend(
@@ -129,7 +141,7 @@ impl Server {
             .collect();
         Ok((
             lines.join("\n"),
-            json!({"id": id, "email": person.email, "status": person.status, "tags": tag_names, "note": note, "entries": history, "subscriptions": subscriptions, "consent_wording": wording,
+            json!({"id": id, "email": person.email, "status": person.status, "tags": tag_names, "note": note, "entries": history, "subscriptions": subscriptions, "consent_wording": wording, "consent_note": consent_note, "confirmation_mails": confirmation_mails,
                 "undeliverable_reason": failure.map(|f| f.reason), "new_address_failure": new_address_failure}),
         ))
     }
@@ -286,6 +298,17 @@ impl Server {
         user: Option<u64>,
     ) -> Ergebnis {
         use crate::assignments::{Actor, Confirmation};
+        if args["requested_by_person"].as_bool() != Some(true) {
+            return Err("Frag zuerst nach: Haben diese Personen darum gebeten, wieder angemeldet zu werden? Ohne diese Bitte kann schon die Mail unerlaubte Werbung sein. Erst nach dem Ja mit requested_by_person=true aufrufen.".into());
+        }
+        if args["addresses"]
+            .as_array()
+            .is_some_and(|l| l.len() > RESUBSCRIBE_LIMIT)
+        {
+            return Err(format!(
+                "Höchstens {RESUBSCRIBE_LIMIT} Adressen auf einmal, und nur Personen, die selbst darum gebeten haben."
+            ));
+        }
         let confirmation = match args["confirmation"].as_str() {
             None | Some("email") => Confirmation::Email,
             Some("none") => Confirmation::None,
@@ -684,16 +707,20 @@ pub(super) fn tool() -> Value {
     })
 }
 
+/// People who asked to come back are few; a long list is a sign that nobody asked.
+const RESUBSCRIBE_LIMIT: usize = 20;
+
 pub(super) fn resubscribe_tool() -> Value {
     json!({
         "name":"contact_resubscribe","title":"Abgemeldete Adressen wieder anmelden",
-        "description":"Meldet Adressen wieder an, die sich abgemeldet haben. Standard: jede Adresse bekommt eine Bestätigungs-Mail und ist erst nach dem Klick darauf wieder angemeldet. confirmation=none meldet sofort an, ohne Mail: nur mit dem Recht dafür und nur, wenn die Einwilligung der Person schon vorliegt (steht im Protokoll). Dauerhaft nicht erreichbare Adressen und Adressen, die nicht in der Liste stehen (auch gelöschte), werden nie angemeldet. Nur auf ausdrücklichen Wunsch.",
+        "description":"Meldet Adressen wieder an, die sich abgemeldet haben. Standard: jede Adresse bekommt eine Bestätigungs-Mail und ist erst nach dem Klick darauf wieder angemeldet. confirmation=none meldet sofort an, ohne Mail: nur mit dem Recht dafür und nur, wenn die Einwilligung der Person schon vorliegt (steht im Protokoll). Dauerhaft nicht erreichbare Adressen und Adressen, die nicht in der Liste stehen (auch gelöschte), werden nie angemeldet. Nur für Personen, die selbst darum gebeten haben: vorher nachfragen und erst nach dem Ja requested_by_person=true setzen.",
         "inputSchema":{"type":"object","properties":{
             "newsletter":{"type":"string","description":"Name des Newsletters; nur nötig, wenn es mehrere gibt (siehe newsletters)"},
-            "addresses":{"type":"array","items":{"type":"string"},"maxItems":200,"description":"Adressen der Empfänger"},
+            "addresses":{"type":"array","items":{"type":"string"},"maxItems":RESUBSCRIBE_LIMIT,"description":"Adressen der Personen, die darum gebeten haben"},
             "email":{"type":"string","description":"Eine Adresse statt addresses"},
+            "requested_by_person":{"type":"boolean","description":"true nur, wenn die Person, für die du arbeitest, bestätigt hat, dass jede dieser Personen um die Wiederanmeldung gebeten hat; steht mit Namen und Datum im Protokoll"},
             "confirmation":{"type":"string","enum":["email","none"],"description":"email (Standard): Bestätigungs-Mail; none: ohne Bestätigung, nur mit Recht"}
-        }},
+        },"required":["requested_by_person"]},
         "annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}
     })
 }

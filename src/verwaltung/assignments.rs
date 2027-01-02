@@ -31,6 +31,8 @@ struct Body {
     contacts: Vec<u64>,
     /// All hits of this filter of the list instead of single ids.
     filter: Option<ContactFilter>,
+    /// Subscribing again: the person at the screen confirmed that everybody here asked for it.
+    requested: bool,
 }
 
 /// The newsletter tag needs the right for that newsletter, every other tag (and groups) for all newsletters.
@@ -152,7 +154,7 @@ fn confirmed_header(h: &HeaderMap) -> bool {
         .is_some_and(|v| v.as_bytes() == b"ja")
 }
 
-/// Resubscribe: only the ticked addresses that unsubscribed; with a mail unless the person may do without.
+/// Resubscribe: only the ticked addresses that unsubscribed, and only after the tick that they asked for it; with a mail unless the person may do without.
 async fn resubscribe_run(a: St, h: HeaderMap, body: Bytes, dry_run: bool) -> Response {
     let State(a) = a;
     let s = tor!(a, h, true, Some(RIGHT));
@@ -173,6 +175,18 @@ async fn resubscribe_run(a: St, h: HeaderMap, body: Bytes, dry_run: bool) -> Res
             "Ohne Bestätigung dürfen nur Personen mit dem Recht „Abgemeldete Adressen ohne Bestätigung wieder anmelden“. Bitte mit Bestätigungs-Mail anmelden.",
         );
     }
+    if b.filter.is_some() {
+        return fehler(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Bitte die Personen einzeln ankreuzen, die darum gebeten haben.",
+        );
+    }
+    if !dry_run && !b.requested {
+        return fehler(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Bitte bestätigen, dass diese Personen Sie gebeten haben, sie wieder anzumelden.",
+        );
+    }
     let st = a.o.store.fuer(s.mandant);
     let scope = s.zugriff.scope(RIGHT);
     match st.newsletter_liste().await {
@@ -191,7 +205,7 @@ async fn resubscribe_run(a: St, h: HeaderMap, body: Bytes, dry_run: bool) -> Res
             "Bitte bestätigen, dass Mails verschickt werden sollen.",
         );
     }
-    let ids = match selected(&st, &s, RIGHT, &b.contacts, b.filter.as_ref()).await {
+    let ids = match selected(&st, &s, RIGHT, &b.contacts, None).await {
         Ok(ids) => ids,
         Err(r) => return r,
     };

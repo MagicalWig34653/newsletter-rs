@@ -5282,3 +5282,24 @@ of both.
   auch für „Personen verwalten“ in einem einzelnen Newsletter nur mit `block: true`. Ohne das ändert sich nichts und die
   Antwort nennt die Folge; danach nennt sie die Sperre. **Grund:** Die Oberfläche sagt die Folge im Dialog, der Assistent
   hat keinen. Damit erfährt diese Person, dass es der letzte Newsletter war; die Oberfläche zeigt das danach ebenso.
+
+## 2027-01-01 – Address lifecycle: unsubscribing, deleting, subscribing again, periods (card 934BA115)
+- **Deletion periods are off until somebody switches them on** (`mandanten.deletion_years`, NULL = off). **Reason:** Lino:
+  an update deletes nothing at once; the period for unsubscribed addresses is set or confirmed by a person. The year is a
+  suggestion (3), not a default that applies by itself.
+- **The yes carries the number seen.** With more addresses due by now nothing changes. **Reason:** like deleting every hit
+  of a filter; nobody agrees to more than they saw.
+- **24 hours before the first address goes,** again after every change. **Reason:** deleting is for good; a wrong click
+  can still be taken back.
+- **One switch for both kinds** (never confirmed, unsubscribed), the 30 days fixed. **Reason:** the confirmation mail
+  names the period; one number in one place keeps the sentence true.
+- **The sentence in the confirmation mail is a placeholder** and only filled for addresses that really go: not for
+  readers and not for people who were subscribed before. **Reason:** a mail must not promise a deletion that does not
+  happen.
+- **Right `kontakte.loeschen` for all recipients,** with a fresh passkey confirmation. **Reason:** it deletes recipients,
+  whatever page it is switched on.
+- **Undeliverable addresses stay.** **Reason:** the mark keeps them from being imported again.
+- **Tag mails:** the one-click header ends tag and newsletter, the footer names both ways. **Reason:** whoever presses the
+  button of the mail program wants no more mail.
+- **Subscribing again** needs the confirmation that the person asked for it, only for people ticked one by one.
+  **Reason:** already the confirmation mail is a mail to somebody who left.

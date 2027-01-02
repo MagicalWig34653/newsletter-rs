@@ -588,7 +588,7 @@ impl Store {
         // nl-frei: Öffentlicher Weg: the person's own confirmation link
         sqlx::query(
             "UPDATE abos SET status = 'subscribed', ohne_bestaetigung = 0, source = COALESCE(request_source, source), \
-             consent_text_version = COALESCE(request_consent_version, consent_text_version), \
+             consent_text_version = IF(request_at IS NULL, consent_text_version, request_consent_version), \
              consent_wording = IF(request_at IS NULL, consent_wording, request_consent_wording), \
              request_consent_wording = NULL, \
              signup_at = COALESCE(request_at, signup_at), signup_ip = COALESCE(request_ip, signup_ip), \
@@ -615,12 +615,13 @@ impl Store {
     /// Checks an unsubscribe token without changing anything and returns the newsletter of the link.
     pub async fn abmeldung(&self, token: &str) -> Result<Option<u64>, StoreError> {
         let mut tx = self.pool().begin().await?;
-        let (_, abo) = abmelde_ziel(&mut tx, token).await?;
+        let (_, abo, _) = abmelde_ziel(&mut tx, token).await?;
         tx.commit().await?;
         Ok(abo.map(|a| a.1))
     }
 
-    /// Unsubscribes from the newsletter of the link, with `alle` from all newsletters of this person.
+    /// Unsubscribes from the newsletter of the link, with `alle` from all newsletters of this person. The link of a
+    /// mail to a tag ends the tags of that mail and the newsletter it belonged to.
     pub async fn abmelden(
         &self,
         token: &str,
@@ -628,7 +629,10 @@ impl Store {
         alle: bool,
     ) -> Result<Abmeldung, StoreError> {
         let mut tx = self.pool().begin().await?;
-        let (id, abo) = abmelde_ziel(&mut tx, token).await?;
+        let (id, abo, of_tag) = abmelde_ziel(&mut tx, token).await?;
+        if of_tag {
+            crate::tags::leave_tags(&mut tx, token, now).await?;
+        }
         // A cleaned person who unsubscribes is unsubscribed afterwards.
         // nl-frei: Öffentlicher Weg: unsubscribe, not a view of the administration
         sqlx::query(
@@ -651,6 +655,11 @@ impl Store {
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
+                person_spiegeln(&mut tx, id).await?;
+            }
+            // Which newsletter an older tag mail belonged to is not known: then nothing more may come at all.
+            None if of_tag => {
+                unsubscribe_abos(&mut tx, id, None, now).await?;
                 person_spiegeln(&mut tx, id).await?;
             }
             None => unsubscribe_contact(&mut tx, id, now).await?,
@@ -850,9 +859,29 @@ pub struct SubscriptionRecord {
     /// `check` or `button`; `None` for confirmations without a page behind them.
     pub confirm_method: Option<String>,
     pub unsubscribed_at: Option<NaiveDateTime>,
-    /// The sentence next to the tick box, where the form sent one.
+    pub source: String,
+    pub consent_version: Option<String>,
+    /// What the person agreed to, where the form sent it.
     pub consent_wording: Option<String>,
     pub current: i64,
+}
+
+impl SubscriptionRecord {
+    /// What stands in place of a missing wording; `None` where staff or an import entered the person.
+    pub fn consent_note(&self) -> Option<&'static str> {
+        if self.consent_wording.is_some() || self.signed_up_at.is_none() {
+            return None;
+        }
+        match self.source.trim() {
+            "verwaltung" | "assistent" => (self.confirmed_at.is_some()
+                && self.consent_version.is_none())
+            .then_some("Bestätigung per Mail nach Wiederanmeldung durch die Verwaltung"),
+            "" | "mitarbeiter" | crate::import::SOURCE | crate::assignments::SOURCE_UNCONFIRMED => {
+                None
+            }
+            _ => Some("Wortlaut nicht übermittelt"),
+        }
+    }
 }
 
 impl Store {
@@ -866,12 +895,13 @@ impl Store {
         // nl-frei: the caller passed `kontakt_gate`; the rows are cut to its scope below
         let rows: Vec<SubscriptionRecord> = sqlx::query_as(
             "SELECT r.newsletter_id, n.name AS newsletter, r.status, r.signed_up_at, r.confirmed_at, r.confirm_ip, \
-                    r.confirm_method, r.unsubscribed_at, r.consent_wording, r.current \
+                    r.confirm_method, r.unsubscribed_at, r.source, r.consent_version, r.consent_wording, r.current \
              FROM (SELECT contact_id, newsletter_id, status, signup_at AS signed_up_at, confirmed_at, confirm_ip, \
-                          confirm_method, unsubscribed_at, consent_wording, 1 AS current FROM abos WHERE contact_id = ? \
+                          confirm_method, unsubscribed_at, source, consent_text_version AS consent_version, consent_wording, \
+                          1 AS current FROM abos WHERE contact_id = ? \
                    UNION ALL \
                    SELECT contact_id, newsletter_id, 'earlier', signup_at, confirmed_at, confirm_ip, confirm_method, unsubscribed_at, \
-                          consent_wording, 0 FROM consent_history WHERE contact_id = ?) r \
+                          source, consent_text_version, consent_wording, 0 FROM consent_history WHERE contact_id = ?) r \
              JOIN newsletters n ON n.id = r.newsletter_id AND n.mandant_id = ? \
              ORDER BY n.standard IS NULL, n.id, r.current DESC",
         )
@@ -1024,11 +1054,11 @@ async fn bestaetigungs_ziel(
 }
 
 /// Person and (subscription, newsletter) for an unsubscribe link, locked. Without a subscription (import with several
-/// newsletters): the link applies to the person.
+/// newsletters): the link applies to the person. The last value says whether it is the link of a mail to a tag.
 async fn abmelde_ziel(
     conn: &mut MySqlConnection,
     token: &str,
-) -> Result<(u64, Option<(u64, u64)>), StoreError> {
+) -> Result<(u64, Option<(u64, u64)>, bool), StoreError> {
     if token.is_empty() {
         return Err(StoreError::NotFound);
     }
@@ -1055,7 +1085,25 @@ async fn abmelde_ziel(
         .fetch_optional(&mut *conn)
         .await?;
     }
-    let id = id.ok_or(StoreError::NotFound)?;
+    let Some(id) = id else {
+        let (id, newsletter) = crate::tags::person_of_link(conn, token)
+            .await?
+            .ok_or(StoreError::NotFound)?;
+        sperren(conn, id).await?;
+        abo_abgleichen(conn, id).await?;
+        // The newsletter of the mail; without it the only one the person has.
+        // nl-frei: Öffentlicher Weg: check of the unsubscribe link, not a view of the administration
+        let mut abos: Vec<(u64, u64)> = sqlx::query_as(
+            "SELECT id, newsletter_id FROM abos WHERE contact_id = ? AND newsletter_id = COALESCE(?, newsletter_id) \
+             FOR UPDATE",
+        )
+        .bind(id)
+        .bind(newsletter)
+        .fetch_all(&mut *conn)
+        .await?;
+        let abo = abos.pop().filter(|_| abos.is_empty());
+        return Ok((id, abo, true));
+    };
     sperren(conn, id).await?;
     abo_abgleichen(conn, id).await?;
     // nl-frei: Öffentlicher Weg: check of the unsubscribe link, not a view of the administration
@@ -1066,7 +1114,7 @@ async fn abmelde_ziel(
     .bind(id)
     .fetch_optional(&mut *conn)
     .await?;
-    Ok((id, abo))
+    Ok((id, abo, false))
 }
 
 /// Writes the person's state to `contacts`: subscribed as soon as one subscription is; otherwise „bereinigt“ stays;
