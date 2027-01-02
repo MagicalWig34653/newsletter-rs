@@ -5,6 +5,14 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Jede Leserseite ändern
+- Neu unter „Mails an Leser“: „Weitere Seiten“ mit allem, was Leser beim Bestätigen, Abmelden, bei der Vormerkung oder
+  bei Störungen sehen, samt Logo, Kontaktzeilen, Knöpfen und Feldbeschriftungen.
+- Neu unter „Mails ans Team“: „Hinweis bei vorhandenem Konto“.
+- Im Editor steht die Fußzeile unter der Mail, so wie sie verschickt wird. Der Hinweis auf einen fehlenden Abmeldelink
+  steht neben dem, was man gerade ändert.
+- Was niemand ändert, geht genau wie vorher raus.
+
 ### Alle Mails und Seiten ganz bearbeiten
 - Fußzeile unter Newslettern: Grund der Mail mit Abmeldelink, Kontakt, Impressum und Datenschutz stehen im Entwurf als
   Bausteine unter der Mail und lassen sich dort ändern, verschieben oder weglassen. Bei eigenem HTML schreibt
