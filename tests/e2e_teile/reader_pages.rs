@@ -408,6 +408,33 @@ async fn reader_pages_the_assistant_takes_the_new_kinds() {
     assert!(!err && text.contains("{{unsubscribe_link}}"), "{text}");
     let (err, text, _) = mcp.werkzeug("signup_mail_read", json!({"kind": "page_other"}));
     assert!(err && text.contains("page_link_expired"), "{text}");
+
+    // A further state of the reader pages and the notice about an account go the same way (card 7B2A7130).
+    for (kind, blocks) in [
+        (
+            "page_error",
+            json!([{"type": "text", "text": "Vom Assistenten: bitte später."}, {"type": "controls", "button": "Noch einmal"}]),
+        ),
+        (
+            "access_notice",
+            json!([{"type": "text", "text": "Vom Assistenten: willkommen."}, {"type": "button", "label": "Los", "url": "{{admin_link}}"}]),
+        ),
+    ] {
+        let (err, text, _) = mcp.werkzeug(
+            "signup_mail_save",
+            json!({"kind": kind, "subject": "Vom Assistenten", "blocks": blocks}),
+        );
+        assert!(!err, "{kind}: {text}");
+        let (err, text, _) = mcp.werkzeug("signup_mail_test", json!({"kind": kind}));
+        assert!(!err && text.contains("Vom Assistenten"), "{kind}: {text}");
+        let (err, text, _) = mcp.werkzeug("signup_mail_publish", json!({"kind": kind}));
+        assert!(!err, "{kind}: {text}");
+    }
+    let settings: Value = app.get("/api/settings").await.json().await.unwrap();
+    assert_eq!(
+        settings["texts"]["page_error"]["controls"]["button"], "Noch einmal",
+        "{settings}"
+    );
 }
 
 #[tokio::test]
