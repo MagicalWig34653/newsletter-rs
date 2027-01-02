@@ -209,18 +209,15 @@ pub(super) fn default_template(kind: Kind) -> Template {
         );
     }
     if kind == Kind::AccessNotice {
+        // The usual notice is a plain text mail (`access_mail`), so the editor shows only its lines.
         return mail(
             "Ihr Zugang zur Newsletter-Verwaltung von {{customer}}",
             vec![
                 whole,
-                small("**{{customer}}**", None),
-                heading_block("Sie haben jetzt auch Zugang"),
                 text_block(
                     "Guten Tag,\n\nSie haben jetzt auch Zugang zum Newsletter von {{customer}}. Sie melden sich \
-                     wie gewohnt an und wählen oben den Newsletter.",
+                     wie gewohnt an und wählen oben den Newsletter:\n{{admin_link}}",
                 ),
-                button_block("Zur Verwaltung", ADMIN_LINK.code),
-                help(),
                 text_block(
                     "Noch keine Anmeldung eingerichtet? Dann auf der Anmeldeseite „Passwort vergessen“ wählen.",
                 ),

@@ -313,6 +313,8 @@ impl Server {
             "already_subscribed_mail": k.already_subscribed_mail,
             "link_mode": k.link_mode,
             "link_url": k.link_url,
+            "storage_limit_mb": k.storage_limit_mb,
+            "storage_used_bytes": self.store.media_bytes().await.map_err(|e| e.to_string())?,
         });
         let lines: Vec<String> = settings
             .as_object()
@@ -342,6 +344,16 @@ impl Server {
         {
             return Err("Die Adresse in E-Mails ändert link_address_set.".into());
         }
+        // Only who manages all newsletters; refused before anything changes.
+        let storage_limit = match &a["storage_limit_mb"] {
+            Value::Null => None,
+            v => {
+                self.only_superadmin(user).await?;
+                Some(customer::check_storage_limit(
+                    v.as_u64().unwrap_or_default(),
+                )?)
+            }
+        };
         let field = |name: &str| a[name].as_str().map(str::to_string);
         let input = CustomerSettings {
             akzentfarbe: field("accent_color"),
@@ -416,6 +428,18 @@ impl Server {
         )
         .await
         .map_err(message)?;
+        if let Some(mb) = storage_limit {
+            customer::set_storage_limit(
+                &self.store,
+                customer.id,
+                mb,
+                "mcp",
+                user,
+                chrono::Utc::now(),
+            )
+            .await
+            .map_err(message)?;
+        }
         Ok((
             format!("Einstellungen von {} gespeichert.", customer.name),
             json!({"changed": true}),
@@ -767,6 +791,7 @@ pub(super) fn tools() -> Vec<Value> {
                 "confirmation_mail": {"type": "boolean", "description": "false: Anmeldungen gelten ohne Bestätigungs-Mail"},
                 "signup_page": {"type": "boolean", "description": "false: keine Anmeldeseite (neutrale Seite); Opt-in-Formulare, Bestätigungs- und Abmelde-Links bleiben. Erst nach dem Ja der Person"},
                 "already_subscribed_mail": {"type": "boolean", "description": "true (Vorgabe): Wer schon angemeldet ist und sich über Anmeldeseite, Website oder ein Formular ohne Tag erneut einträgt, bekommt die Mail „Sie sind bereits angemeldet“ (höchstens eine je Adresse und 24 Stunden). false: keine Mail. Formulare mit Tag schicken sie immer"},
+                "storage_limit_mb": {"type": "integer", "minimum": 1, "description": "Speichergrenze für Bilder und PDFs in MB (Vorgabe 500). Nur für Personen, die alle Newsletter verwalten"},
                 "confirmation_code": code
             }},
             "annotations": writes(false)}),

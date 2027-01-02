@@ -25,6 +25,7 @@
     /** Only for who manages all newsletters, else null. */
     subscribers: number | null;
     access_people: number | null;
+    storage_limit_mb: number | null;
     first: boolean;
     archived_at: string | null;
     group: { id: number; name: string } | null;
@@ -48,6 +49,8 @@
   let address = $state('');
   let addressTouched = $state(false);
   let addressError = $state<string | null>(null);
+  let storageLimit = $state('');
+  let storageError = $state<string | null>(null);
   let systemUrl = $state('');
 
   /** The address the program would take from the name (`mandanten::kennung_aus`). */
@@ -95,6 +98,8 @@
     address = k?.kennung ?? '';
     addressTouched = false;
     addressError = null;
+    storageLimit = String(k?.storage_limit_mb ?? '');
+    storageError = null;
     offen = true;
   }
 
@@ -103,14 +108,20 @@
     laeuft = true;
     namenFehler = null;
     addressError = null;
+    storageError = null;
     const neu = name.trim();
     const before = current;
     // Creating without touching the field leaves the choice to the program (it skips taken addresses).
-    const send = hasAddress && (before ? changesAddress : addressTouched) ? { name: neu, address: address.trim() } : { name: neu };
+    const send: { name: string; address?: string; storage_limit_mb?: number } =
+      hasAddress && (before ? changesAddress : addressTouched) ? { name: neu, address: address.trim() } : { name: neu };
+    // Only for who manages all newsletters, and only when changed. Anything but a whole number is refused by the server.
+    const limit = storageLimit.trim();
+    if (admin && before && limit !== String(before.storage_limit_mb)) send.storage_limit_mb = /^\d{1,9}$/.test(limit) ? Number(limit) : 0;
     const r = await anfrage<{ id?: number; field?: string }>('POST', before ? `customers/${before.id}` : 'customers', send);
     laeuft = false;
     if (r.status !== 200) {
       if (r.daten.field === 'address') addressError = r.fehler;
+      else if (r.daten.field === 'storage_limit_mb') storageError = r.fehler;
       else namenFehler = r.fehler;
       return;
     }
@@ -369,7 +380,7 @@
       <Dialog.Header>
         <Dialog.Title>{current ? (admin ? 'Newsletter bearbeiten' : 'Newsletter umbenennen') : 'Neuer Newsletter'}</Dialog.Title>
         <Dialog.Description>
-          {!admin ? 'Die Adresse der Anmeldeseite bleibt gleich.' : hasAddress ? 'Name des Newsletters und Adresse seiner Anmeldeseite.' : 'Name des Newsletters.'}
+          {!admin ? 'Die Adresse der Anmeldeseite bleibt gleich.' : hasAddress ? 'Name des Newsletters, Adresse seiner Anmeldeseite und Speicher.' : current ? 'Name des Newsletters und Speicher.' : 'Name des Newsletters.'}
         </Dialog.Description>
       </Dialog.Header>
       <Feld id="newsletter-name" titel="Name" fehler={namenFehler}>
@@ -425,6 +436,22 @@
             : 'Der erste Newsletter nutzt die Hauptadresse ohne Zusatz: '}<span class="block"><BreakableAddress url={current.anmeldeseite} /></span>
         </p>
         {#if current.link_mode !== 'subdomain'}{@render ownDomainHint(current)}{/if}
+      {/if}
+      {#if admin && current}
+        <Feld id="newsletter-storage" titel="Speicher für Bilder und PDFs (MB)" hinweis={storageError ? undefined : 'Üblich sind 500. Ist er voll, lässt sich unter „Medien“ nichts mehr hochladen.'} fehler={storageError}>
+          <Input
+            id="newsletter-storage"
+            inputmode="numeric"
+            autocomplete="off"
+            aria-invalid={storageError ? true : undefined}
+            aria-describedby={storageError ? 'newsletter-storage-fehler' : 'newsletter-storage-hinweis'}
+            value={storageLimit}
+            oninput={(e) => {
+              storageLimit = e.currentTarget.value;
+              storageError = null;
+            }}
+          />
+        </Feld>
       {/if}
       <Dialog.Footer>
         <Button type="button" variant="outline" onclick={() => (offen = false)}>Abbrechen</Button>

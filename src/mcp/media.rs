@@ -271,7 +271,11 @@ impl Server {
 
     pub(super) async fn media_list(&self) -> Ergebnis {
         let list = self.store.media().await.map_err(|e| e.to_string())?;
-        let used = self.store.media_bytes().await.map_err(|e| e.to_string())?;
+        let storage = self
+            .store
+            .media_storage_use()
+            .await
+            .map_err(|e| e.to_string())?;
         let fetches = self
             .store
             .media_fetch_totals()
@@ -288,8 +292,15 @@ impl Server {
         if lines.is_empty() {
             lines.push("Noch keine Medien.".into());
         }
-        lines.push(format!("Belegt: {} KB.", used.div_euclid(1000)));
-        Ok((lines.join("\n"), json!({"media": data, "used_bytes": used})))
+        lines.push(format!(
+            "Belegt: {} KB von {} MB.",
+            storage.used_bytes.div_euclid(1000),
+            storage.limit_bytes.div_euclid(crate::media::MB)
+        ));
+        Ok((
+            lines.join("\n"),
+            json!({"media": data, "used_bytes": storage.used_bytes, "storage_limit_bytes": storage.limit_bytes}),
+        ))
     }
 
     async fn with_uses(&self, m: &Medium, z: &Access) -> Result<(String, Value), String> {
@@ -319,6 +330,13 @@ impl Server {
             ),
         };
         data["fetches"] = fetches.json();
+        let storage = self
+            .store
+            .media_storage_use()
+            .await
+            .map_err(|e| e.to_string())?;
+        data["used_bytes"] = json!(storage.used_bytes);
+        data["storage_limit_bytes"] = json!(storage.limit_bytes);
         Ok((format!("{} {used} {fetched}", line(&data)), data))
     }
 

@@ -22,6 +22,10 @@ export type Medium = {
   previous: { bytes: number; width: number; height: number; replaced_at: string; expires_at: string } | null;
 };
 
+/** Storage of the newsletter, previous versions included. */
+export type StorageUse = { used_bytes: number; storage_limit_bytes: number };
+export const isStorageFull = (s: StorageUse) => s.used_bytes >= s.storage_limit_bytes;
+
 /** What the newsletter's appearance uses an image for. */
 export type AppearanceUses = { logo?: boolean; symbol?: boolean; link_preview?: boolean };
 

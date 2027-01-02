@@ -413,6 +413,11 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     ),
     ("newsletter.delete", Area::Settings, "Newsletter gelöscht"),
     (
+        "newsletter.storage_limit",
+        Area::Customers,
+        "Speichergrenze geändert",
+    ),
+    (
         "signup_mail.save",
         Area::Settings,
         "Mail oder Seite an Leser gespeichert",

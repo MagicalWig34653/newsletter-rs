@@ -5317,7 +5317,14 @@ influenced; no exception was decided.
 - **On the canvas the newsletter footer stands below the mail card**, as in the sent mail; the warning about a missing
   unsubscribe link stands next to the footer or the field being edited.
 - **Still fixed (named on the card):** mails for resetting a sign-in (security mails, not part of the card), the fallback
-  pages without JavaScript (one-click unsubscribe), and messages of form checks and the bot check.
+  pages without JavaScript (confirming, one-click unsubscribe, answers to a form sent without script), messages of form
+  checks and the bot check, and „Diese Liste gibt es nicht mehr“ behind links of a deleted newsletter (no newsletter is
+  left whose editor could hold it). Whether these may stay fixed is asked of Lino (2027-01-02).
+- **A switched-off signup page is the page „Seite nicht gefunden“** (status 404, no form, no button to the signup),
+  with the edited words, logo and footer. **Reason:** it was a second, fixed page for the same thing. Replaces the
+  neutral page that named no newsletter: it now looks like every other unknown address.
+- **The usual account notice is three plain lines on the canvas** (no heading, no button), because that is what goes
+  out. **Reason:** canvas and sent mail must match; the sent mail stays as it was.
 
 ## 2027-01-02 – Own access: assistants and open links belong to it (card AE1FEAE0)
 - **A new or removed password and „Überall außer hier abmelden“ disconnect connected assistants,** not only the way by link
@@ -5338,6 +5345,19 @@ influenced; no exception was decided.
   `base` there too; the message says „diesen Versand“. **Reason:** the second correction silently replaced the first.
 - **„Meine Fassung behalten“ on a paused send saves once, like „Speichern“.** **Reason:** a paused send never saves or
   retries by itself.
+
+## 2027-01-02 – Storage display and limit per newsletter (card 18296090)
+
+- **Per newsletter** (`mandanten.storage_limit_mb`, migration 0110, default 500). **Reason:** decided on 20.12.
+  (entry above); the card's "je Kunde" is the newsletter since the rebuild. Only who manages all newsletters changes
+  it (dialog on "Newsletter", `newsletter_settings_save`); not for groups.
+- **1 MB = 1,000,000 bytes**, the unit "Medien" already shows. Previous versions count, as they take space.
+- **A change that does not fit is refused**, not only at 100 %: upload and replace. Whatever frees space passes, as does
+  the way back to the previous version (it swaps). The newsletter row is locked while counting, so parallel uploads
+  cannot both slip through.
+- **Not checked:** media copied along when sends are assigned to another newsletter, and photos taken over from the old
+  table at start. **Reason:** nothing new is uploaded there, and a move must not fail half way.
+
 - **After „Speichern“ the message is scrolled into view (paused send only).** It stays the one message above the mail.
   **Reason:** on a phone it stood a screen above the button. **Discarded:** a second copy above the test mail bar.
   A draft saves by itself while someone types, so its page does not jump.

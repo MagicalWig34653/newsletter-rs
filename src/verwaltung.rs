@@ -6086,6 +6086,8 @@ async fn mandanten_liste(State(a): St, h: HeaderMap) -> Response {
                 "former_addresses": former.get(&m.id).cloned().unwrap_or_default(),
                 "link_mode": m.link_mode,
                 "signup_page": m.signup_page,
+                // For the operator, who alone changes it.
+                "storage_limit_mb": s.benutzer.superadmin.then_some(m.storage_limit_mb),
                 "subscribers": numbers.get(&m.id).map(|n| n.0),
                 "access_people": numbers.get(&m.id).map(|n| n.1),
                 "group": groups.get(&m.id).map(|(id, name)| json!({"id": id, "name": name})),
@@ -6221,6 +6223,7 @@ struct NameAndAddress {
     #[serde(default)]
     name: String,
     address: Option<String>,
+    storage_limit_mb: Option<u64>,
 }
 
 /// A refusal names the input it belongs to, so the dialog can show it there.
@@ -6273,8 +6276,8 @@ async fn mandant_umbenennen(
         Err(e) => return failure("read access", e),
     }
     let b: NameAndAddress = koerper!(body);
-    // The address is changed by who creates newsletters; the name also by who may rename this one.
-    if b.address.is_some() && !s.benutzer.superadmin {
+    // Address and storage limit are changed by who creates newsletters; the name also by who may rename this one.
+    if (b.address.is_some() || b.storage_limit_mb.is_some()) && !s.benutzer.superadmin {
         return api(StatusCode::FORBIDDEN, json!({"fehler": "recht"}));
     }
     if b.address.is_some() {
@@ -6282,6 +6285,16 @@ async fn mandant_umbenennen(
     } else {
         bestaetigt!(a, s, "Sie benennen einen Newsletter um.");
     }
+    // Checked before anything is saved: a refused number changes nothing.
+    let limit = match b.storage_limit_mb.map(customer::check_storage_limit) {
+        Some(Err(text)) => {
+            return api(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"fehler": text, "text": text, "field": "storage_limit_mb"}),
+            );
+        }
+        v => v.and_then(Result::ok),
+    };
     let saved = customer::update(
         &a.o.store,
         id,
@@ -6292,10 +6305,23 @@ async fn mandant_umbenennen(
         (a.o.clock)(),
     )
     .await;
-    match saved {
-        Ok(()) => ok(json!({"ergebnis": "gespeichert"})),
-        Err(e) => input_error("change newsletter", e),
+    if let Err(e) = saved {
+        return input_error("change newsletter", e);
     }
+    if let Some(mb) = limit
+        && let Err(e) = customer::set_storage_limit(
+            &a.o.store,
+            id,
+            mb,
+            "web",
+            Some(s.benutzer.id),
+            (a.o.clock)(),
+        )
+        .await
+    {
+        return store_fehler("Set storage limit", e);
+    }
+    ok(json!({"ergebnis": "gespeichert"}))
 }
 
 fn installation_antwort(a: &App) -> Value {
