@@ -1024,6 +1024,8 @@ async fn md_storage_limit_blocks_uploads_and_only_the_operator_changes_it() {
     // Full to the last byte: nothing more, also through the assistant, with the same sentence.
     let (s, v) = app.upload(&chef, "rest.pdf", &pdf_of(100_000), "").await;
     assert_eq!(s, 200, "{v}");
+    // Never replaced yet: replacing it keeps one more version, so it cannot free space.
+    let rest = v["id"].as_u64().unwrap();
     let (s, v) = app.upload(&chef, "eins.pdf", &pdf_of(100), "").await;
     assert_eq!(s, 400, "{v}");
     assert!(
@@ -1038,6 +1040,27 @@ async fn md_storage_limit_blocks_uploads_and_only_the_operator_changes_it() {
     let (err, text, data) = app.tool(&chef_token, "media_get", json!({"id": id})).await;
     assert!(!err, "{text}");
     assert_eq!(data["storage_limit_bytes"], 2_000_000u64, "{data}");
+
+    // Uploading and replacing through the assistant are refused too and change nothing.
+    let chat = chat_ablage().await;
+    app.foto_quellen(&chat).await;
+    let mut mcp = app.mcp(&[]);
+    let link = format!("{chat}/anhang/flyer.pdf");
+    for (tool, args) in [
+        ("media_upload", json!({"link": link})),
+        (
+            "media_replace",
+            json!({"id": rest, "link": link, "confirm": true}),
+        ),
+    ] {
+        let (err, text, _) = mcp.werkzeug(tool, args);
+        assert!(
+            err && text.contains("Speicher ist voll") && text.contains("Gibt es keine"),
+            "{tool}: {text}"
+        );
+    }
+    let (_, _, data) = app.tool(&chef_token, "media_list", json!({})).await;
+    assert_eq!(data["used_bytes"], 2_000_000u64, "{data}");
 
     // The assistant of the operator raises the limit; then it fits again.
     let (err, text, _) = app
