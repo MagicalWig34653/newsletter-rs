@@ -5358,6 +5358,10 @@ influenced; no exception was decided.
 - **Not checked:** media copied along when sends are assigned to another newsletter, and photos taken over from the old
   table at start. **Reason:** nothing new is uploaded there, and a move must not fail half way.
 
+- **After „Speichern“ the message is scrolled into view (paused send only).** It stays the one message above the mail.
+  **Reason:** on a phone it stood a screen above the button. **Discarded:** a second copy above the test mail bar.
+  A draft saves by itself while someone types, so its page does not jump.
+
 ## 2027-01-02 – The last fixed texts are editable (card 7B2A7130)
 
 Replaces the „Still fixed“ point of the entry „Every state of a reader page …“ above. **Reason:** Lino 29.12.: „Es geht

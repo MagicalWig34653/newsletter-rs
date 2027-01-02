@@ -88,6 +88,7 @@
   let saved = $state<Saved>(null);
   let failure = $state('');
   let conflict = $state<Saved>(null);
+  let conflictBox = $state<HTMLElement>();
   // "Erweitert": the text version and the mail server. Null until the person or the mail decides.
   let advancedOpen = $state<boolean | null>(null);
   let editor = $state<ReturnType<typeof MailEditor>>();
@@ -296,6 +297,8 @@
       if (resume) {
         autosave.state = 'conflict';
         message = null;
+        // „Speichern“ is pressed far from the message, on a phone a screen or more: bring it into view.
+        void tick().then(() => conflictBox?.scrollIntoView({ block: 'center' }));
       }
       return 'conflict';
     }
@@ -607,13 +610,13 @@
         </Meldung>
       </div>
     {:else if autosave.state === 'conflict'}
-      <div class="mb-3">
+      <div class="mb-3" bind:this={conflictBox}>
         <Meldung>
           <strong>{conflict?.by ?? 'Jemand'} hat diesen {resume ? 'Versand' : 'Entwurf'} inzwischen geändert{conflict ? ` (${ago(conflict.at)})` : ''}.</strong>
           Ihre Änderung ist nicht gespeichert.
           <span class="mt-2 flex flex-wrap gap-2">
-            <Button type="button" variant="outline" size="sm" onclick={reload}>Neu laden</Button>
-            <Button type="button" variant="outline" size="sm" onclick={keepMine}>Meine Fassung behalten</Button>
+            <Button type="button" variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={reload}>Neu laden</Button>
+            <Button type="button" variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={keepMine}>Meine Fassung behalten</Button>
           </span>
         </Meldung>
       </div>
