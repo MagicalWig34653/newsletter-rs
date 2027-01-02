@@ -2217,10 +2217,12 @@ await visitor.getByRole('button', { name: 'Link an mich schicken' }).waitFor();
   await readerShot(plain, 'fixed-noscript-done');
   await own('installation-page_form_gone', 'Dieses Formular ist umgezogen', 'Ihre Beispielpraxis');
   await publish('installation-page_form_gone');
-  await plain.setContent(`<form method="post" action="${BASE}/api/ways/abcdefghijklmnopqrstuv"><button>Senden</button></form>`);
-  await plain.getByRole('button', { name: 'Senden' }).click();
-  await plain.getByRole('heading', { name: 'Dieses Formular ist umgezogen' }).waitFor();
-  await readerShot(plain, 'fixed-noscript-gone');
+  // A website's own page: a new tab, so the rules of the reader page above do not hold for its form.
+  const website = await plain.context().newPage();
+  await website.setContent(`<form method="post" action="${BASE}/api/ways/abcdefghijklmnopqrstuv"><button>Senden</button></form>`);
+  await website.getByRole('button', { name: 'Senden' }).click();
+  await website.getByRole('heading', { name: 'Dieses Formular ist umgezogen' }).waitFor();
+  await readerShot(website, 'fixed-noscript-gone');
   await plain.context().close();
 }
 assert.deepEqual(errors, [], `browser errors: ${errors.join('\n')}`);
