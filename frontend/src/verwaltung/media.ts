@@ -26,6 +26,13 @@ export type Medium = {
 export type StorageUse = { used_bytes: number; storage_limit_bytes: number };
 export const isStorageFull = (s: StorageUse) => s.used_bytes >= s.storage_limit_bytes;
 
+/** What helps when the storage is full, also when every file is in use: delete, or a higher limit and who sets it. */
+export function fullStorageText(canEdit: boolean, operator: boolean, where = '') {
+  if (!canEdit) return 'Der Speicher ist voll. Platz schafft, wer Medien ändern darf; mehr Speicher gibt, wer alle Newsletter verwaltet.';
+  const more = operator ? 'Den geben Sie unter „Newsletter“ → „Bearbeiten“.' : 'Den gibt, wer alle Newsletter verwaltet.';
+  return `Der Speicher ist voll. Löschen Sie ${where}Bilder oder PDFs, die „Noch nicht verwendet“ sind. Gibt es keine, hilft nur mehr Speicher: ${more}`;
+}
+
 /** What the newsletter's appearance uses an image for. */
 export type AppearanceUses = { logo?: boolean; symbol?: boolean; link_preview?: boolean };
 
