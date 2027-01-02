@@ -538,7 +538,7 @@
   <h1 class="mb-6">Neuer Newsletter</h1>
   <Meldung art="warnung">Einen Newsletter schreiben darf eine Person mit dem Recht „Versand bearbeiten“.</Meldung>
 {:else}
-  <div class="draft-view" class:has-bar={!!d && !tested} style:--release-bar="{barHeight}px">
+  <div class="draft-view" class:conflicted={resume && autosave.state === 'conflict'} class:has-bar={!!d && !tested} style:--release-bar="{barHeight}px">
     <header class="draft-head mb-3 flex flex-col gap-1">
       <div class="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         {@render back()}

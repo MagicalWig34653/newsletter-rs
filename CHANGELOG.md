@@ -16,7 +16,8 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Korrigieren zwei Personen denselben angehaltenen Versand, erfährt die zweite beim Speichern, wer ihn inzwischen
   geändert hat, und wählt „Neu laden“ oder „Meine Fassung behalten“.
 - Auf dem Handy verdeckt die Leiste für die Test-Mail dort nicht mehr den Knopf „Speichern“.
-- Nach „Speichern“ rückt die Meldung ins Bild, auch auf dem Handy weit unten auf der Seite.
+- Nach „Speichern“ rückt die Meldung ins Bild, auch auf dem Handy weit unten auf der Seite. Solange sie dort steht,
+  kleben „Speichern“ und die Test-Mail nicht am unteren Rand, damit auch auf kleinen Handys nichts verdeckt ist.
 
 ### Jede Leserseite ändern
 - Neu unter „Mails an Leser“: „Weitere Seiten“ mit allem, was Leser beim Bestätigen, Abmelden, bei der Vormerkung oder
