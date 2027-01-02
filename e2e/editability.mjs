@@ -24,7 +24,7 @@ const CAPTIONS = {
   'role-no-rights': 'Rolle ohne Berechtigung · Hier prüfen: Statt eines Knopfs steht der Grund, warum diese Rolle nicht geändert werden darf.',
   'signup-page-unsaved': 'Einstellungen · Hier prüfen: Der Schalter „Anmeldeseite“ ist umgelegt, darunter steht unten „Ungespeicherte Änderungen“ neben „Speichern“.',
   'signup-page-off': 'Einstellungen · Hier prüfen: Der Schalter „Anmeldeseite“ ist aus, der Text darunter sagt, was weiter geht.',
-  'signup-public-off': 'Öffentliche Seite /subscribe bei Schalter aus · Hier prüfen: Ein ruhiger Hinweis „Diese Seite gibt es nicht“, ohne Formular und ohne Namen.',
+  'signup-public-off': 'Öffentliche Seite /subscribe bei Schalter aus · Hier prüfen: Die Seite „Seite nicht gefunden“, ohne Formular und ohne Knopf zur Anmeldung.',
   'rename-only': 'Seite „Newsletter“ mit dem Recht „Name ändern“ · Hier prüfen: Es gibt nur „Umbenennen“, kein Anlegen, Stilllegen oder Löschen.',
   'rename-only-dialog': 'Seite „Newsletter“, umbenennen · Hier prüfen: Das Fenster zum neuen Namen.',
   'rename-only-done': 'Seite „Newsletter“, umbenannt · Hier prüfen: Die Meldung „Umbenannt in …“ und der neue Name.',
@@ -143,8 +143,8 @@ await signup.waitFor();
 assert.equal(await signup.getAttribute('aria-checked'), 'false');
 await images('signup-page-off', signup, p, 'start');
 assert.equal((await visitor.goto(`${BASE}/subscribe`)).status(), 404);
-await visitor.getByRole('heading', { name: 'Diese Seite gibt es nicht' }).waitFor();
-assert.equal(await visitor.locator('form, a').count(), 0);
+await visitor.getByRole('heading', { name: 'Seite nicht gefunden' }).waitFor();
+assert.equal(await visitor.locator('form, a[href$="/subscribe"]').count(), 0);
 await images('signup-public-off', null, visitor, 'center', true);
 await signup.click();
 await button('Speichern').click();

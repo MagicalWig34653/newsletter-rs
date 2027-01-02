@@ -2032,9 +2032,15 @@ for (const kind of STATES) {
   await frame.waitFor();
   await pageFrame().getByText(OWN_LINE).waitFor();
   const label = (await p.locator('h1').first().innerText()).trim();
-  HINTS[`state-${kind}-editor`] = `Editor unter „Mails an Leser“, ${label}. Hier prüfen: die neu ergänzte Zeile „${OWN_LINE}“ auf der Fläche, unten im Bild.`;
+  HINTS[`state-${kind}-editor`] = `Editor unter „Mails an Leser“, ${label}. Hier prüfen: die neu ergänzte Zeile „${OWN_LINE}“ auf der Fläche.`;
   HINTS[`state-${kind}-reader`] = `Handy, Ansicht der Leser: ${label}. Hier prüfen: die Zeile „${OWN_LINE}“ steht auf der Seite.`;
+  const line = shown.getByText(OWN_LINE).first();
   await shoot(p, `state-${kind}-editor`, { sizes: stateEditor, full: false, height: 900 });
+  // The picture shows what its caption asks to check: the line is on screen and nothing lies over it.
+  assert.ok(await line.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  }), `state-${kind}-editor: the own line is not in the picture`);
   await phoneReader.goto(new URL(await frame.getAttribute('src'), BASE).href);
   await phoneReader.getByText(OWN_LINE).waitFor();
   // A subscriber of the newsletter finds the second button to leave it, too.
@@ -2047,6 +2053,23 @@ for (const path of ['/unsubscribe', '/gibt-es-nicht']) {
   await visitor.goto(`${BASE}${path}`);
   await visitor.getByText(OWN_LINE).waitFor();
 }
+// A switched-off signup page is the page „Seite nicht gefunden“ like every other unknown address: own words, no way in.
+await statePost('settings', { signup_page: false });
+const off = await visitor.goto(`${BASE}/subscribe`);
+assert.equal(off.status(), 404);
+await visitor.getByText(OWN_LINE).waitFor();
+assert.equal(await visitor.locator('form').count(), 0, 'a switched-off signup page offers a form');
+assert.equal(await visitor.locator('a[href$="/subscribe"]').count(), 0, 'a switched-off signup page leads to the signup');
+HINTS['signup-off-reader'] = `Handy, /subscribe bei abgeschalteter Anmeldeseite: die Seite „Seite nicht gefunden“. Hier prüfen: Logo, eigene Zeile „${OWN_LINE}“ und Fußzeilen stehen da, kein Formular und kein Knopf zur Anmeldung.`;
+if (IMAGES && ONLY.test('signup-off-reader')) {
+  for (const scheme of ['light', 'dark']) {
+    await visitor.emulateMedia({ colorScheme: scheme });
+    await visitor.waitForTimeout(300);
+    await foto(visitor, `${IMAGES}/signup-off-reader-handy-${scheme === 'light' ? 'hell' : 'dunkel'}.png`, { voll: true, handy: true, caption: HINTS['signup-off-reader'] });
+  }
+}
+await statePost('settings', { signup_page: true });
+
 // The button of a page is a line like any other: renamed in the editor, readers see the new word.
 await p.goto(`${BASE}/admin/reader-mails/${keyOf('page_unsub_request')}`);
 await p.getByTestId('mail-canvas').getByRole('button', { name: /^Knöpfe und Felder, Baustein/ }).click();
@@ -2069,10 +2092,12 @@ await visitor.getByRole('button', { name: 'Link an mich schicken' }).waitFor();
   const detail = await stateGet(`signup-mails/${key}`);
   const blocks = structuredClone(detail.current.blocks);
   blocks.push({ type: 'text', text: OWN_LINE });
+  HINTS['access-notice-unchanged'] = 'Editor der Mail „Hinweis bei vorhandenem Konto“, unverändert. Hier prüfen: dieselben Worte wie in der Mail, die rausgeht: reiner Text mit dem Link, ohne Überschrift und Knopf.';
+  await shoot(p, 'access-notice-unchanged');
   await statePost(`signup-mails/${key}`, { ...detail.current, blocks, html: null, text_manual: false, revision: detail.revision });
   await p.reload();
   await p.getByTestId('mail-canvas').getByText(OWN_LINE).first().waitFor();
-  HINTS['access-notice-editor'] = 'Editor der Mail „Hinweis bei vorhandenem Konto“. Hier prüfen: Jede Zeile samt Knopf ist ein Baustein; unten die ergänzte Zeile, links „Logo“ zum Einfügen.';
+  HINTS['access-notice-editor'] = 'Editor der Mail „Hinweis bei vorhandenem Konto“. Hier prüfen: Jede Zeile ist ein Baustein; unten die ergänzte Zeile, links „Logo“ zum Einfügen.';
   HINTS['access-notice-test-mail'] = 'Test-Mail „Hinweis bei vorhandenem Konto“ im Postfach. Hier prüfen: die ergänzte Zeile kommt so an.';
   await shoot(p, 'access-notice-editor', { sizes: EVERY });
   await p.getByRole('button', { name: 'Test-Mail an mich' }).click();

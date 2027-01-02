@@ -251,9 +251,31 @@ async fn the_notice_about_an_existing_account_is_changed_and_goes_out_like_that(
             .contains("Sie haben jetzt auch Zugang"),
         "{v}"
     );
+    // Unchanged, the editor shows exactly what goes out: a plain text mail, no heading, no button.
     let mut blocks = v["current"]["blocks"].as_array().unwrap().clone();
+    let types: Vec<_> = blocks.iter().map(|b| b["type"].as_str().unwrap()).collect();
+    assert!(
+        types.iter().all(|t| *t == "page" || *t == "text"),
+        "{types:?}"
+    );
+    let words = |s: &str| {
+        s.split_whitespace()
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    let sent = words(v["preview"]["text"].as_str().unwrap());
+    let shown: Vec<_> = blocks
+        .iter()
+        .filter_map(|b| b["text"].as_str())
+        .flat_map(words)
+        .collect();
+    assert_eq!(shown.len(), sent.len(), "{shown:?} {sent:?}");
+    for (shown, sent) in shown.iter().zip(&sent) {
+        // A placeholder stands where the sent mail has its value.
+        assert!(shown == sent || shown.contains("{{"), "{shown} {sent}");
+    }
     let first = blocks.iter().position(|b| b["type"] == "text").unwrap();
-    blocks[first]["text"] = json!("Hallo, ein weiterer Zugang wartet auf Sie.");
+    blocks[first]["text"] = json!("Hallo, ein weiterer Zugang wartet auf Sie.\n{{admin_link}}");
     let subject = format!("Neuer Zugang {}", &unique("n")[..8]);
     app.ok_post(
         &chef,
