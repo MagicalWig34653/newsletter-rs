@@ -5357,3 +5357,7 @@ influenced; no exception was decided.
   cannot both slip through.
 - **Not checked:** media copied along when sends are assigned to another newsletter, and photos taken over from the old
   table at start. **Reason:** nothing new is uploaded there, and a move must not fail half way.
+
+- **After „Speichern“ the message is scrolled into view (paused send only).** It stays the one message above the mail.
+  **Reason:** on a phone it stood a screen above the button. **Discarded:** a second copy above the test mail bar.
+  A draft saves by itself while someone types, so its page does not jump.
