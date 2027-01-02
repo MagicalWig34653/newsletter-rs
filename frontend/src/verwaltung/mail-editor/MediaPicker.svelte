@@ -4,11 +4,11 @@
   import { FilePlus, FileText, ImagePlus } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Dialog from '$lib/components/ui/dialog';
-  import { anfrage } from '../api.svelte';
+  import { anfrage, app } from '../api.svelte';
   import Laden from '../Laden.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import MediaUpload from '../MediaUpload.svelte';
-  import { isPdf, isStorageFull, size, type ListedMedium, type StorageUse } from '../media';
+  import { fullStorageText, isPdf, isStorageFull, size, type ListedMedium, type StorageUse } from '../media';
 
   let { open = $bindable(false), onpick, kind = 'image', flagMissingDescription = true }: {
     open: boolean;
@@ -63,7 +63,7 @@
     <div class="flex">
       <Button type="button" variant="outline" disabled={full} onclick={upload}>{#if pdf}<FilePlus size={16} aria-hidden="true" />{:else}<ImagePlus size={16} aria-hidden="true" />{/if} Hochladen</Button>
     </div>
-    {#if full}<p class="m-0 text-sm text-destructive" role="alert">Der Speicher ist voll. Löschen Sie unter „Medien“ Bilder oder PDFs, die „Noch nicht verwendet“ sind, dann geht das Hochladen wieder.</p>{/if}
+    {#if full}<p class="m-0 text-sm text-destructive" role="alert">{fullStorageText(true, app.sitzung?.superadmin ?? false, 'unter „Medien“ ')}</p>{/if}
     {#if failed}
       <Ladefehler message={failed} retry={load} />
     {:else if !list}

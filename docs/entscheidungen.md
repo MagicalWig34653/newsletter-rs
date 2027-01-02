@@ -5361,6 +5361,11 @@ influenced; no exception was decided.
 - **After „Speichern“ the message is scrolled into view (paused send only).** It stays the one message above the mail.
   **Reason:** on a phone it stood a screen above the button. **Discarded:** a second copy above the test mail bar.
   A draft saves by itself while someone types, so its page does not jump.
+- **While a paused send is in conflict, the test mail bar leaves the lower edge (phone, tablet) and „Speichern“ is
+  hidden on a phone.** „Meine Fassung behalten“ is the save there.
+  **Reason:** at 320 × 568 and 375 × 553 the two bars covered both choices. **Discarded:** scrolling further; there is
+  not enough free height. Neither bar offers anything in that state.
+
 
 ## 2027-01-02 – The last fixed texts are editable (card 7B2A7130)
 

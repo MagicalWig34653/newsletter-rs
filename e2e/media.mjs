@@ -573,7 +573,13 @@ await p.reload();
 await storage.getByText('Der Speicher ist voll.', { exact: false }).waitFor();
 assert.equal(await meter.getAttribute('aria-valuenow'), '100');
 assert.ok(await uploadButton.isDisabled(), 'full locks the upload');
+assert.ok(await storage.getByText('Gibt es keine', { exact: false }).isVisible(), 'says what helps when every file is used');
+assert.ok(await storage.getByText('unter „Newsletter“ → „Bearbeiten“', { exact: false }).isVisible(), 'the operator learns where the limit is');
 await shoot('media-storage-full', { caption: 'Medien. Hier prüfen: „Hochladen“ ist gesperrt, darunter steht, was hilft.' });
+// Without the right to change media the page still says who can help.
+await viewer.goto(`${BASE}/admin/media`);
+await viewer.getByText('wer alle Newsletter verwaltet', { exact: false }).waitFor();
+await shoot('media-storage-full-view-only', { page: viewer, caption: 'Medien ohne Änderungsrecht, Speicher voll. Hier prüfen: Der Satz sagt, wer helfen kann.' });
 // The picker of the mail editor locks its upload the same way.
 await p.goto(`${BASE}/admin/drafts/${next}`);
 await mailBlocks.nth(0).click();

@@ -4,7 +4,8 @@
   import { Skeleton } from '$lib/components/ui/skeleton';
   import Meldung from './Meldung.svelte';
   import StatusIcon from './StatusIcon.svelte';
-  import { isStorageFull, size, type StorageUse } from './media';
+  import { app } from './api.svelte';
+  import { fullStorageText, isStorageFull, size, type StorageUse } from './media';
 
   let { storage, canEdit = false }: { storage: StorageUse | null; canEdit?: boolean } = $props();
   const percent = $derived(storage ? Math.min(100, Math.floor((storage.used_bytes / storage.storage_limit_bytes) * 100)) : 0);
@@ -28,7 +29,7 @@
       <div class="h-full rounded-full {full ? 'bg-(--danger)' : near ? 'bg-amber-400' : 'bg-(--on)'}" style:width="{percent}%" style:min-width={storage.used_bytes ? '0.5rem' : '0'}></div>
     </div>
     {#if full}
-      <Meldung>{canEdit ? `Der Speicher ist voll. ${remedy}, dann geht das Hochladen wieder.` : 'Der Speicher ist voll.'}</Meldung>
+      <Meldung>{fullStorageText(canEdit, app.sitzung?.superadmin ?? false)}</Meldung>
     {:else if near}
       <div role="status" class="flex items-start gap-2.5 rounded-lg border border-amber-400 bg-amber-100 px-3.5 py-2.5 text-sm dark:border-amber-600 dark:bg-amber-950">
         <StatusIcon status="warning" size={16} class="mt-0.5" />
