@@ -610,7 +610,8 @@
     padding-bottom: calc(1rem + env(safe-area-inset-bottom));
     box-shadow: 0 -6px 18px rgb(0 0 0 / 0.1);
   }
-  .release-bar > * {
+  /* Not the screen-reader heading: at full width it sticks out of the page once the bar is not fixed. */
+  .release-bar > :where(:not(.sr-only)) {
     width: 100%;
     max-width: 30rem;
     margin-inline: auto;
@@ -627,6 +628,25 @@
 @media (max-width: 639px) and (min-height: 501px) {
   .draft-view:has(.release-bar) .mail-toolbar .mail-save {
     bottom: calc(var(--release-bar, 10rem) + 0.75rem);
+  }
+}
+
+/* While a paused send is in conflict neither bar has anything to offer (the test mail is locked, saving answers the
+   same): both leave the lower edge, so the message and its two choices are free to see on the smallest phone. */
+@media (max-width: 1023px) {
+  .draft-view.conflicted .release-bar {
+    position: static;
+    max-height: none;
+    box-shadow: none;
+  }
+  .draft-view.conflicted.has-bar {
+    padding-bottom: 0;
+  }
+}
+/* On a phone „Speichern“ steps aside altogether: it has no room in the toolbar, and „Meine Fassung behalten“ saves. */
+@media (max-width: 639px) {
+  .draft-view.conflicted .mail-toolbar .mail-save {
+    display: none;
   }
 }
 

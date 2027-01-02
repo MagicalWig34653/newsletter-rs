@@ -218,29 +218,36 @@ await images('edit-paused-conflict', null, m);
 assert.equal(await (await plainVersion(m)).inputValue(), 'Ab Dienstag ist geöffnet.');
 // The test mail cannot get past it: it stays locked while the own text is not stored.
 assert.ok(await button('Test-Mail an mich', m.getByRole('region', { name: 'Test und Fortsetzen' })).isDisabled(), 'test mail offered over a conflict');
-// On a phone „Speichern“ and the test mail are both bars at the lower edge: neither may cover the other.
-await m.setViewportSize(PHONE);
-// Pressed far down the page: the message and its two choices have to come onto the screen, not only exist.
-await m.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+// On a phone „Speichern“ and the test mail are both bars at the lower edge: neither may cover the other, and after
+// „Speichern“ the message and its two choices are free to see, also on narrow and low screens.
 const onScreen = () => conflict(m).evaluate((e) => [e, ...e.querySelectorAll('button')].every((part) => {
   const box = part.getBoundingClientRect();
   return box.top >= 0 && box.bottom <= innerHeight && part.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
 }));
-assert.ok(!(await onScreen()), 'the check needs a page scrolled away from the message');
-await button('Speichern', m).click({ timeout: 10000 });
-await conflict(m).waitFor();
-for (let i = 0; i < 50 && !(await onScreen()); i++) await m.waitForTimeout(100);
-assert.ok(await onScreen(), 'the message is outside the screen after „Speichern“ on a phone');
-// The screen as it is, not the whole page: on a phone only this is seen.
-if (IMAGES) {
-  for (const mode of ['light', 'dark']) {
-    await setScreenshotColorScheme(m, mode);
-    await foto(m, `${IMAGES}/edit-paused-conflict-screen-${mode}.png`, { voll: false, handy: true, caption: 'Handy, Bildschirm direkt nach „Speichern“ · Hier prüfen: Meldung und beide Knöpfe sind ohne Scrollen zu sehen.' });
+// The first person saves again before each size, so that the second one meets the conflict anew.
+for (const [width, height, first] of [[320, 568, 'Ab Montag ist geöffnet!'], [375, 553, 'Ab Montag ist geöffnet?'], [390, 844, 'Ab Montag ist geöffnet.']]) {
+  const size = `${width}x${height}`;
+  await button('Neu laden', m).click();
+  await conflict(m).waitFor({ state: 'detached' });
+  await (await plainVersion(m)).fill('Ab Dienstag ist geöffnet.');
+  await post(`campaigns/${paused}`, { betreff: 'Herbstangebot', text: first, html: null, blocks: null });
+  await m.setViewportSize({ width, height });
+  await m.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await button('Speichern', m).click({ timeout: 10000 });
+  await conflict(m).waitFor();
+  for (let i = 0; i < 50 && !(await onScreen()); i++) await m.waitForTimeout(100);
+  assert.ok(await onScreen(), `${size}: message or its buttons are not free to see after „Speichern“`);
+  assert.equal(await stored(), first, `${size}: the first correction was overwritten from the phone`);
+  // The screen as it is, not the whole page: on a phone only this is seen.
+  if (IMAGES) {
+    for (const mode of ['light', 'dark']) {
+      await setScreenshotColorScheme(m, mode);
+      await foto(m, `${IMAGES}/edit-paused-conflict-screen-${size}-${mode}.png`, { voll: false, handy: true, caption: `Handy ${width} × ${height}, direkt nach „Speichern“ · Hier prüfen: Meldung und beide Knöpfe sind frei zu sehen.` });
+    }
+    await m.emulateMedia({ colorScheme: 'light' });
   }
-  await m.emulateMedia({ colorScheme: 'light' });
+  await m.setViewportSize(DESKTOP);
 }
-assert.equal(await stored(), 'Ab Montag ist geöffnet.', 'the first correction was overwritten from the phone');
-await m.setViewportSize(DESKTOP);
 // Keeping the own version is a decision of the person.
 await button('Meine Fassung behalten', m).click();
 await message('Gespeichert. Vor dem Fortsetzen bitte eine neue Test-Mail schicken.', m);
