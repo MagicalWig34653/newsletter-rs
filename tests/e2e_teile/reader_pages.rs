@@ -652,3 +652,77 @@ async fn the_list_of_other_newsletters_is_a_block_of_the_page() {
     assert_eq!(words["button"], "Alles abbestellen", "{v}");
     assert_eq!(words["done"], "Nun kommt nichts mehr.", "{v}");
 }
+
+/// Every page with words of its own: (kind, the button text to change, if it has one).
+const STATE_PAGES: [(&str, Option<&str>); 17] = [
+    ("page_signed_up", None),
+    ("page_confirm", Some("Anmeldung bestätigen")),
+    ("page_already", None),
+    ("page_unsub", Some("Abmelden")),
+    ("page_unsub_request", Some("Abmelde-Link senden")),
+    ("page_unsub_sent", None),
+    ("page_unsub_invalid", Some("Abmelde-Link senden")),
+    ("page_closed", None),
+    ("page_busy", Some("Zur Anmeldung")),
+    ("page_busy_unsub", Some("Zurück zum Formular")),
+    ("page_error", Some("Zur Anmeldung")),
+    ("page_not_found", Some("Zur Anmeldung")),
+    ("page_tag_confirm", Some("Bestätigen")),
+    ("page_tag_confirmed", None),
+    ("page_tag_leave", Some("Austragen")),
+    ("page_tag_left", None),
+    ("page_tag_invalid", None),
+];
+
+#[tokio::test]
+async fn every_state_of_a_reader_page_takes_own_words() {
+    // Card 7B2A7130: no element a reader sees that cannot be changed.
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let settings: Value = app.get("/api/settings").await.json().await.unwrap();
+    assert!(settings["texts"].is_null(), "{settings}");
+    for (kind, button) in STATE_PAGES {
+        let key = key_of(&app, &chef, kind).await;
+        let (s, v) = app.v_get(&chef, &format!("signup-mails/{key}")).await;
+        assert_eq!(s, 200, "{v}");
+        assert_eq!(v["section"], "states", "{kind}: {v}");
+        assert_eq!(v["state"], "default", "{kind}: {v}");
+        let mut blocks = v["current"]["blocks"].as_array().unwrap().clone();
+        if let Some(usual) = button {
+            let c = blocks
+                .iter_mut()
+                .find(|b| b["type"] == "controls")
+                .unwrap_or_else(|| panic!("{kind}: no controls: {v}"));
+            assert_eq!(c["button"], usual, "{kind}");
+            c["button"] = json!(format!("Knopf {kind}"));
+        }
+        blocks.insert(2, json!({"type": "text", "text": format!("Eigene Zeile {kind}")}));
+        publish_page(&app, &chef, kind, &format!("Titel {kind}"), json!(blocks)).await;
+        let settings: Value = app.get("/api/settings").await.json().await.unwrap();
+        let page = &settings["texts"][kind];
+        assert_eq!(page["title"], format!("Titel {kind}"), "{kind}: {settings}");
+        assert!(page.to_string().contains(&format!("Eigene Zeile {kind}")), "{page}");
+        if button.is_some() {
+            assert_eq!(page["controls"]["button"], format!("Knopf {kind}"), "{page}");
+        }
+    }
+    // The controls of a page cannot be removed, and no other page takes them.
+    let key = key_of(&app, &chef, "page_unsub").await;
+    let (s, e) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{key}"),
+            json!({"subject": "x", "blocks": [{"type": "text", "text": "nur Text"}]}),
+        )
+        .await;
+    assert_eq!(s, 422, "{e}");
+    let key = key_of(&app, &chef, "page_confirmed").await;
+    let (s, e) = app
+        .v_post(
+            &chef,
+            &format!("signup-mails/{key}"),
+            json!({"subject": "x", "blocks": [{"type": "controls", "button": "Weiter"}]}),
+        )
+        .await;
+    assert_eq!(s, 422, "{e}");
+}
