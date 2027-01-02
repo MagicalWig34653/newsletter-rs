@@ -5317,4 +5317,11 @@ influenced; no exception was decided.
 - **On the canvas the newsletter footer stands below the mail card**, as in the sent mail; the warning about a missing
   unsubscribe link stands next to the footer or the field being edited.
 - **Still fixed (named on the card):** mails for resetting a sign-in (security mails, not part of the card), the fallback
-  pages without JavaScript (one-click unsubscribe), and messages of form checks and the bot check.
+  pages without JavaScript (confirming, one-click unsubscribe, answers to a form sent without script), messages of form
+  checks and the bot check, and „Diese Liste gibt es nicht mehr“ behind links of a deleted newsletter (no newsletter is
+  left whose editor could hold it). Whether these may stay fixed is asked of Lino (2027-01-02).
+- **A switched-off signup page is the page „Seite nicht gefunden“** (status 404, no form, no button to the signup),
+  with the edited words, logo and footer. **Reason:** it was a second, fixed page for the same thing. Replaces the
+  neutral page that named no newsletter: it now looks like every other unknown address.
+- **The usual account notice is three plain lines on the canvas** (no heading, no button), because that is what goes
+  out. **Reason:** canvas and sent mail must match; the sent mail stays as it was.

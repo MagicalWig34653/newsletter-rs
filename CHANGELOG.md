@@ -11,6 +11,7 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Neu unter „Mails ans Team“: „Hinweis bei vorhandenem Konto“.
 - Im Editor steht die Fußzeile unter der Mail, so wie sie verschickt wird. Der Hinweis auf einen fehlenden Abmeldelink
   steht neben dem, was man gerade ändert.
+- Auch bei abgeschalteter Anmeldeseite sehen Leser jetzt die Seite „Seite nicht gefunden“ mit den eigenen Worten.
 - Was niemand ändert, geht genau wie vorher raus.
 
 ### Neu: Löschfristen

@@ -713,16 +713,6 @@ async fn spa() -> Response {
     }
 }
 
-/// Where a switched-off signup page was: names no newsletter and offers nothing.
-fn no_signup_page() -> Response {
-    plain_page(
-        StatusCode::NOT_FOUND,
-        "Diese Seite gibt es nicht",
-        "Bitte prüfen Sie die Adresse.",
-        "",
-    )
-}
-
 /// A page of the first newsletter, with its link preview.
 async fn first_spa(State(a): St, uri: axum::http::Uri) -> Response {
     match a.kunde("").await {
@@ -734,7 +724,7 @@ async fn first_spa(State(a): St, uri: axum::http::Uri) -> Response {
 
 async fn first_signup_spa(state: St, uri: axum::http::Uri) -> Response {
     match state.0.kunde("").await {
-        Ok(m) if !m.signup_page => no_signup_page(),
+        Ok(m) if !m.signup_page => not_found(uri).await,
         Ok(_) => first_spa(state, uri).await,
         Err(r) => r,
     }
@@ -775,7 +765,7 @@ async fn customer_signup_spa(
     Path(kennung): Path<String>,
 ) -> Response {
     match state.0.kunde(&kennung).await {
-        Ok(m) if !m.signup_page => no_signup_page(),
+        Ok(m) if !m.signup_page => not_found(uri).await,
         // Unknown ones are handled there.
         _ => kunden_spa(state, uri, host, Path(kennung)).await,
     }
