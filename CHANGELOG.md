@@ -5,6 +5,13 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Neu: Speicher für Bilder und PDFs
+- „Medien“ zeigt oben, wie viel Speicher belegt ist. Ab 90 % steht dort ein Hinweis; ist er voll, ist Hochladen
+  gesperrt, auch für Assistenten, mit einem Satz, was man löschen kann.
+- Jeder Newsletter hat 500 MB. Wer alle Newsletter verwaltet, ändert das unter „Newsletter“ → „Bearbeiten“.
+- Beim Update ändert sich an vorhandenen Dateien nichts. Wer schon mehr als 500 MB belegt, kann erst nach dem
+  Löschen oder mit höherer Grenze wieder hochladen.
+
 ### Angehaltener Versand: keine Korrektur geht unbemerkt verloren
 - Korrigieren zwei Personen denselben angehaltenen Versand, erfährt die zweite beim Speichern, wer ihn inzwischen
   geändert hat, und wählt „Neu laden“ oder „Meine Fassung behalten“.

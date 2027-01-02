@@ -533,6 +533,73 @@ await picker.getByText('Unter „Medien“ gibt es noch kein PDF.', { exact: fal
 await shoot('pdf-picker-empty');
 await p.keyboard.press('Escape');
 
+// ---------------------------------------------------------------- storage (card 18296090): bar, almost full, full
+const filler = (name, bytes) => {
+  const buffer = Buffer.alloc(bytes, ' ');
+  buffer.write('%PDF-1.4\n');
+  return { filename: name, data: buffer.toString('base64') };
+};
+const storageUse = async () => (await (await p.request.get(`${BASE}/admin/api/media`)).json());
+const firstNewsletter = Number(String(sql('SELECT MIN(id) FROM mandanten')).trim().split('\n').pop());
+sql(`UPDATE mandanten SET storage_limit_mb = 5 WHERE id = ${firstNewsletter}`);
+for (const name of ['preisliste.pdf', 'hausordnung.pdf']) await admin.post('media', filler(name, 1_200_000));
+await p.goto(`${BASE}/admin/media`);
+const storage = p.getByTestId('storage');
+const meter = storage.getByRole('meter', { name: 'Belegter Speicher' });
+const uploadButton = p.getByRole('button', { name: 'Hochladen', exact: true });
+await storage.getByText('von 5 MB belegt', { exact: false }).waitFor();
+assert.ok(Number(await meter.getAttribute('aria-valuenow')) < 90);
+assert.equal(await storage.getByText('fast voll', { exact: false }).count(), 0, 'no hint below 90 %');
+assert.ok(await uploadButton.isEnabled());
+await shoot('media-storage', { caption: 'Medien. Hier prüfen: Der Balken oben zeigt den belegten Speicher.' });
+
+let free = 5_000_000 - (await storageUse()).used_bytes;
+await admin.post('media', filler('jahresprogramm.pdf', free - 300_000));
+await p.reload();
+await storage.getByText('Der Speicher ist fast voll.', { exact: false }).waitFor();
+assert.ok(Number(await meter.getAttribute('aria-valuenow')) >= 90);
+assert.ok(await uploadButton.isEnabled(), 'almost full still takes files');
+await shoot('media-storage-almost-full', { caption: 'Medien. Hier prüfen: Ab 90 % steht ein gelber Hinweis unter dem Balken.' });
+// A file that does not fit is explained in the upload dialog.
+await uploadButton.click();
+await dialog.locator('input[type=file]').setInputFiles({ name: 'fruehlingsfest.pdf', mimeType: 'application/pdf', buffer: Buffer.from(filler('x', 900_000).data, 'base64') });
+await dialog.getByText('Die Datei passt nicht mehr in den Speicher', { exact: false }).waitFor();
+await shoot('media-storage-does-not-fit', { caption: 'Medien → Hochladen. Hier prüfen: Die Meldung sagt, warum die Datei nicht passt und was hilft.' });
+await dialog.getByRole('button', { name: 'Fertig' }).click();
+
+free = 5_000_000 - (await storageUse()).used_bytes;
+await admin.post('media', filler('rest.pdf', free));
+await p.reload();
+await storage.getByText('Der Speicher ist voll.', { exact: false }).waitFor();
+assert.equal(await meter.getAttribute('aria-valuenow'), '100');
+assert.ok(await uploadButton.isDisabled(), 'full locks the upload');
+await shoot('media-storage-full', { caption: 'Medien. Hier prüfen: „Hochladen“ ist gesperrt, darunter steht, was hilft.' });
+// The picker of the mail editor locks its upload the same way.
+await p.goto(`${BASE}/admin/drafts/${next}`);
+await mailBlocks.nth(0).click();
+await blockSettings.getByRole('button', { name: 'PDF aus „Medien“ wählen' }).click();
+await picker.getByText('Der Speicher ist voll.', { exact: false }).waitFor();
+assert.ok(await picker.getByRole('button', { name: 'Hochladen' }).isDisabled());
+await shoot('media-storage-picker-full', { caption: 'Entwurf → PDF wählen. Hier prüfen: Auch hier ist „Hochladen“ gesperrt.' });
+await p.keyboard.press('Escape');
+
+// The limit is set with the newsletter; only who manages all newsletters sees the field.
+await p.goto(`${BASE}/admin/newsletter`);
+await p.getByRole('button', { name: /bearbeiten$/ }).first().click();
+const limit = dialog.getByLabel('Speicher für Bilder und PDFs (MB)');
+assert.equal(await limit.inputValue(), '5');
+await limit.fill('viel');
+await dialog.getByRole('button', { name: 'Speichern' }).click();
+await dialog.getByText('Bitte eine ganze Zahl von 1 bis 1.000.000 (MB) eingeben.').waitFor();
+await shoot('media-storage-limit-error', { caption: 'Newsletter → Bearbeiten. Hier prüfen: Die Meldung beim Speicherfeld.' });
+await limit.fill('500');
+await shoot('media-storage-limit', { caption: 'Newsletter → Bearbeiten. Hier prüfen: Das Feld „Speicher für Bilder und PDFs“.' });
+await dialog.getByRole('button', { name: 'Speichern' }).click();
+await dialog.waitFor({ state: 'hidden' });
+await p.goto(`${BASE}/admin/media`);
+await storage.getByText('von 500 MB belegt', { exact: false }).waitFor();
+assert.ok(await uploadButton.isEnabled());
+
 assert.deepEqual(errors, []);
 await browser.close();
 console.log('Browser E2E (media) green.');

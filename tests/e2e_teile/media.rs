@@ -940,3 +940,138 @@ async fn md_pdf_through_the_assistant_is_linked_never_attached() {
     assert!(!err && text.contains("(PDF, "), "{text}");
     assert_eq!(list["media"].as_array().unwrap().len(), 1, "{list}");
 }
+
+/// A PDF of exactly `bytes` bytes (stored unchanged, so the size of a medium is known).
+fn pdf_of(bytes: usize) -> Vec<u8> {
+    let mut data = b"%PDF-1.4\n".to_vec();
+    data.resize(bytes, b' ');
+    data
+}
+
+/// Card 18296090: storage per newsletter with a limit; only who manages all newsletters changes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn md_storage_limit_blocks_uploads_and_only_the_operator_changes_it() {
+    let app = start_with(None, None, &[("NEWSLETTER_MCP_HTTP", "an")]).await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    let (s, list) = app.customer_get(&chef, 1, "media").await;
+    assert_eq!(s, 200, "{list}");
+    assert_eq!(list["storage_limit_bytes"], 500_000_000u64, "{list}");
+
+    // Who does not manage all newsletters cannot change the limit, neither here nor through the assistant.
+    let staff = app.verwalter(&["Verwaltung"]).await;
+    sqlx::query("UPDATE users SET superadmin = 0 WHERE email = ?")
+        .bind(&staff.email)
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let name = app.store.customer().await.unwrap().name;
+    let change = json!({"name": name, "storage_limit_mb": 2});
+    let (s, v) = app.k_post(&staff, 1, "customers/1", change.clone()).await;
+    assert_eq!(s, 403, "{v}");
+    let token = app.assistant_token(&staff.email).await;
+    let (err, text, _) = app
+        .tool(
+            &token,
+            "newsletter_settings_save",
+            json!({"storage_limit_mb": 2}),
+        )
+        .await;
+    assert!(err && text.contains("alle Newsletter"), "{text}");
+
+    let (s, v) = app.k_post(&chef, 1, "customers/1", change).await;
+    assert_eq!(s, 200, "{v}");
+    for wrong in [0, 1_000_001] {
+        let (s, v) = app
+            .k_post(
+                &chef,
+                1,
+                "customers/1",
+                json!({"name": name, "storage_limit_mb": wrong}),
+            )
+            .await;
+        assert_eq!(s, 422, "{v}");
+        assert_eq!(v["field"], "storage_limit_mb", "{v}");
+    }
+    let (_, list) = app.customer_get(&chef, 1, "media").await;
+    assert_eq!(list["storage_limit_bytes"], 2_000_000u64, "{list}");
+
+    // 1.5 of 2 MB are fine, a second file of that size does not fit and stores nothing.
+    let (s, m) = app
+        .upload(&chef, "preise.pdf", &pdf_of(1_500_000), "")
+        .await;
+    assert_eq!(s, 200, "{m}");
+    let id = m["id"].as_u64().unwrap();
+    let (s, v) = app.upload(&chef, "zweite.pdf", &pdf_of(600_000), "").await;
+    assert_eq!(s, 400, "{v}");
+    let message = v["fehler"].as_str().unwrap();
+    assert!(
+        message.contains("passt nicht mehr") && message.contains("Löschen Sie"),
+        "{message}"
+    );
+    let (_, list) = app.customer_get(&chef, 1, "media").await;
+    assert_eq!(list["media"].as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list["used_bytes"], 1_500_000u64, "{list}");
+
+    // Replacing counts the kept previous version; a smaller file that makes it fit goes through.
+    let replace = format!("media/{id}/replace");
+    let file =
+        |size| json!({"filename": "preise.pdf", "data": b64(&pdf_of(size)), "confirm": true});
+    let (s, v) = app.k_post(&chef, 1, &replace, file(900_000)).await;
+    assert_eq!(s, 400, "{v}");
+    let (s, v) = app.k_post(&chef, 1, &replace, file(400_000)).await;
+    assert_eq!(s, 200, "{v}");
+
+    // Full to the last byte: nothing more, also through the assistant, with the same sentence.
+    let (s, v) = app.upload(&chef, "rest.pdf", &pdf_of(100_000), "").await;
+    assert_eq!(s, 200, "{v}");
+    let (s, v) = app.upload(&chef, "eins.pdf", &pdf_of(100), "").await;
+    assert_eq!(s, 400, "{v}");
+    assert!(
+        v["fehler"].as_str().unwrap().contains("Speicher ist voll"),
+        "{v}"
+    );
+    let chef_token = app.assistant_token(&chef.email).await;
+    let (err, text, data) = app.tool(&chef_token, "media_list", json!({})).await;
+    assert!(!err, "{text}");
+    assert_eq!(data["used_bytes"], 2_000_000u64, "{data}");
+    assert_eq!(data["storage_limit_bytes"], 2_000_000u64, "{data}");
+    let (err, text, data) = app.tool(&chef_token, "media_get", json!({"id": id})).await;
+    assert!(!err, "{text}");
+    assert_eq!(data["storage_limit_bytes"], 2_000_000u64, "{data}");
+
+    // The assistant of the operator raises the limit; then it fits again.
+    let (err, text, _) = app
+        .tool(
+            &chef_token,
+            "newsletter_settings_save",
+            json!({"storage_limit_mb": 3}),
+        )
+        .await;
+    assert!(!err, "{text}");
+    let (err, text, data) = app
+        .tool(&chef_token, "newsletter_settings", json!({}))
+        .await;
+    assert!(!err && data["storage_limit_mb"] == 3, "{text} {data}");
+    let (s, v) = app.upload(&chef, "eins.pdf", &pdf_of(100), "").await;
+    assert_eq!(s, 200, "{v}");
+}
+
+/// Two uploads at the same time do not both slip past the limit.
+#[tokio::test(flavor = "multi_thread")]
+async fn md_parallel_uploads_stay_within_the_storage_limit() {
+    let app = start().await;
+    let chef = app.verwalter(&["Verwaltung"]).await;
+    sqlx::query("UPDATE mandanten SET storage_limit_mb = 1 WHERE id = 1")
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let pdf = pdf_of(600_000);
+    let (a, b, c, d) = tokio::join!(
+        app.upload(&chef, "a.pdf", &pdf, ""),
+        app.upload(&chef, "b.pdf", &pdf, ""),
+        app.upload(&chef, "c.pdf", &pdf, ""),
+        app.upload(&chef, "d.pdf", &pdf, "")
+    );
+    let stored = [a.0, b.0, c.0, d.0].iter().filter(|s| **s == 200).count();
+    assert_eq!(stored, 1, "{} {} {} {}", a.1, b.1, c.1, d.1);
+}

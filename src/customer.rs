@@ -61,6 +61,8 @@ pub struct Customer {
     /// Deactivated since then (see [`crate::customer_lifecycle`]).
     pub archived_at: Option<chrono::NaiveDateTime>,
     pub archived_by: Option<String>,
+    /// What the media may take (1 MB = 1,000,000 bytes), see [`crate::media::Storage`].
+    pub storage_limit_mb: u32,
 }
 
 macro_rules! select_customer {
@@ -70,7 +72,7 @@ macro_rules! select_customer {
             "pruefadressen, website_schluessel, turnstile_secret, datenschutz_url, impressum_url, link_mode, link_url, signup_page, already_subscribed_mail, ",
             "contact_name, contact_street, contact_city, contact_phone, contact_email, contact_website, logo_media_id, logo_dark_media_id, font, symbol_media_id, ",
             "share_title, share_description, share_media_id, ",
-            "archived_at, archived_by FROM mandanten ",
+            "archived_at, archived_by, storage_limit_mb FROM mandanten ",
             $rest
         )
     };
@@ -723,6 +725,52 @@ pub async fn update(
         .map_err(name_error)?;
     }
     tx.commit().await.map_err(name_error)?;
+    Ok(())
+}
+
+/// A storage limit a person can enter.
+pub fn check_storage_limit(mb: u64) -> Result<u32, String> {
+    u32::try_from(mb)
+        .ok()
+        .filter(|n| (1..=crate::media::MAX_STORAGE_MB).contains(n))
+        .ok_or_else(|| "Bitte eine ganze Zahl von 1 bis 1.000.000 (MB) eingeben.".into())
+}
+
+/// Sets how much the media of the newsletter may take. Only for who manages all newsletters (the caller checks).
+pub async fn set_storage_limit(
+    st: &Store,
+    id: u64,
+    mb: u32,
+    way: &str,
+    actor: Option<u64>,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
+    let mut tx = st.pool().begin().await?;
+    let old: u32 =
+        sqlx::query_scalar("SELECT storage_limit_mb FROM mandanten WHERE id = ? FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(StoreError::NotFound)?;
+    if old != mb {
+        sqlx::query("UPDATE mandanten SET storage_limit_mb = ? WHERE id = ?")
+            .bind(mb)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        protokollieren(
+            &mut *tx,
+            id,
+            actor,
+            way,
+            "newsletter.storage_limit",
+            ("mandant", Some(id)),
+            &format!("{old} MB → {mb} MB"),
+            now,
+        )
+        .await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 

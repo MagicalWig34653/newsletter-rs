@@ -80,9 +80,9 @@ pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
         Ok(v) => v,
         Err(r) => return r,
     };
-    let (media, used_bytes, uses, appearance, fetches) = match tokio::try_join!(
+    let (media, storage, uses, appearance, fetches) = match tokio::try_join!(
         st.media(),
-        st.media_bytes(),
+        st.media_storage_use(),
         st.media_use_counts(),
         st.media_appearance_uses(),
         st.media_fetch_totals()
@@ -105,7 +105,8 @@ pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
                 v
             })
             .collect::<Vec<_>>(),
-        "used_bytes": used_bytes,
+        "used_bytes": storage.used_bytes,
+        "storage_limit_bytes": storage.limit_bytes,
         "own_address": own_address,
         "can_edit": s.zugriff.has("versand.bearbeiten"),
     }))

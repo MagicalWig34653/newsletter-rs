@@ -5,15 +5,16 @@
   import { Button } from '$lib/components/ui/button';
   import { Skeleton } from '$lib/components/ui/skeleton';
   import { anfrage, app, href, zahl } from '../api.svelte';
-  import { isPdf, size, usedFor, type ListedMedium } from '../media';
+  import { isPdf, isStorageFull, size, usedFor, type ListedMedium, type StorageUse } from '../media';
   import Kopf from '../Kopf.svelte';
   import Laden from '../Laden.svelte';
   import Ladefehler from '../Ladefehler.svelte';
   import Meldung from '../Meldung.svelte';
   import MediaUpload from '../MediaUpload.svelte';
   import StatusLabel from '../StatusLabel.svelte';
+  import StorageBar from '../StorageBar.svelte';
 
-  type List = { media: ListedMedium[]; used_bytes: number; own_address: boolean; can_edit: boolean };
+  type List = StorageUse & { media: ListedMedium[]; own_address: boolean; can_edit: boolean };
 
   let list = $state<List | null>(null);
   let error = $state<string | null>(null);
@@ -33,7 +34,7 @@
   {#snippet aktionen()}
     <!-- Without media the button stands below, at the explanation. -->
     {#if list?.can_edit && list.media.length}
-      <Button onclick={() => (uploading = true)}><Upload size={16} aria-hidden="true" />Hochladen</Button>
+      <Button disabled={isStorageFull(list)} onclick={() => (uploading = true)}><Upload size={16} aria-hidden="true" />Hochladen</Button>
     {/if}
   {/snippet}
 </Kopf>
@@ -55,6 +56,8 @@
   </div>
 {/if}
 
+{#if !error}<StorageBar storage={list} canEdit={list?.can_edit} />{/if}
+
 <div class="page-scroll">
   {#if error}
     <Ladefehler text="Die Medien konnten nicht geladen werden." erneut={load} />
@@ -75,12 +78,12 @@
       <p class="m-0 font-medium text-foreground">Noch keine Medien.</p>
       {#if list.can_edit}
         <p class="mt-1 mb-0">Laden Sie ein Bild oder PDF hoch und verlinken Sie es in einer Mail. Fotos, die Sie dem Assistenten im Chat schicken, erscheinen auch hier.</p>
-        <Button class="mt-3" onclick={() => (uploading = true)}><Upload size={16} aria-hidden="true" />Hochladen</Button>
+        <Button class="mt-3" disabled={isStorageFull(list)} onclick={() => (uploading = true)}><Upload size={16} aria-hidden="true" />Hochladen</Button>
       {/if}
     </div>
   {:else}
     <div class="inhalt-ein">
-      <p class="mt-0 mb-3 text-sm text-muted-foreground">{zahl(list.media.length)} {list.media.length === 1 ? 'Datei' : 'Dateien'} · {size(list.used_bytes)} belegt</p>
+      <p class="mt-0 mb-3 text-sm text-muted-foreground">{zahl(list.media.length)} {list.media.length === 1 ? 'Datei' : 'Dateien'}</p>
       <ul class="m-0 grid list-none grid-cols-2 gap-3 p-0 md:grid-cols-3 xl:grid-cols-4">
         {#each list.media as medium (medium.id)}
           <li class="min-w-0">
