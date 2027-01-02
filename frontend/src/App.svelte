@@ -295,7 +295,8 @@
       else vormerkFehler(r.status);
     } else if (pfad === '/subscribe' || seite) {
       const r = await einst;
-      if (seite && r.status === 404) zeige('unbekannt');
+      // A switched-off signup page is an unknown page like any other.
+      if (signupOff || (seite && r.status === 404)) zeige('unbekannt');
       else if (r.daten.paused === true || (Array.isArray(r.daten.liste) && !liste.length)) zeige('geschlossen');
       else zeige(signup ? 'anmelden' : 'stoerung');
     } else if (pfad === '/unsubscribe' && !token) {

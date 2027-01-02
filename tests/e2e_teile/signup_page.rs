@@ -95,14 +95,10 @@ async fn signup_page_texts_and_switch_apply_per_newsletter() {
     // A neutral page: status 404, no form, no name of the newsletter.
     let (status, html) = page(&app, "/subscribe").await;
     assert_eq!(status, 404);
-    assert!(html.contains("Diese Seite gibt es nicht"), "{html}");
+    // The very page of every unknown address, so its words, logo and footer are the edited ones (card 7B2A7130).
+    assert_eq!(html, page(&app, "/gibt-es-nicht").await.1);
     assert!(
-        !html.contains("<script") && !html.contains("<form"),
-        "{html}"
-    );
-    // Styled like the other reader pages (own style block, light and dark), not the bare browser default.
-    assert!(
-        html.contains("<style>") && html.contains("prefers-color-scheme:dark"),
+        !html.contains("Diese Seite gibt es nicht") && !html.contains("<form"),
         "{html}"
     );
     assert_eq!(page(&app, "/subscribe/newsletter-1").await.0, 404);

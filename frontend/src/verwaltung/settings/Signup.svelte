@@ -40,7 +40,7 @@
           title="Anmeldeseite"
           bind:an={f.signup_page}
           wenn_an="Unter der Adresse oben kann man sich anmelden."
-          wenn_aus="Die Adresse zeigt nur „Diese Seite gibt es nicht“. Anmelden kann man sich weiter über Ihre Formulare; Links zum Bestätigen und Abmelden in E-Mails funktionieren wie bisher. Prüfen Sie vorher, ob Ihre Website noch auf die Anmeldeseite verlinkt."
+          wenn_aus="Die Adresse zeigt die Seite „Seite nicht gefunden“, ohne Formular. Anmelden kann man sich weiter über Ihre Formulare; Links zum Bestätigen und Abmelden in E-Mails funktionieren wie bisher. Prüfen Sie vorher, ob Ihre Website noch auf die Anmeldeseite verlinkt."
         />
         <MailSchalter
           id="bestaetigungsmail"
@@ -73,7 +73,7 @@
     {:else}
       <dl class="m-0 grid gap-3 text-sm sm:grid-cols-[12rem_1fr] [&>dd]:m-0">
         <dt class="text-muted-foreground">Thema</dt><dd><span class="laden-wert">{oderStrich(d.texte.thema)}</span></dd>
-        <dt class="text-muted-foreground">Anmeldeseite</dt><dd><span class="laden-wert">{d.kunde.signup_page ? 'An: Unter der Adresse oben kann man sich anmelden.' : 'Aus: Die Adresse zeigt nur „Diese Seite gibt es nicht“.'}</span></dd>
+        <dt class="text-muted-foreground">Anmeldeseite</dt><dd><span class="laden-wert">{d.kunde.signup_page ? 'An: Unter der Adresse oben kann man sich anmelden.' : 'Aus: Die Adresse zeigt die Seite „Seite nicht gefunden“, ohne Formular.'}</span></dd>
         <dt class="text-muted-foreground">Bestätigungs-Mail</dt><dd><span class="laden-wert">{d.bestaetigungsmail ? 'An: Anmeldungen gelten erst nach dem Klick in der Mail.' : 'Aus: Anmeldungen gelten sofort, ohne Mail.'}</span>{#if mailLink} <a class="underline underline-offset-2" href={mailLink}>Text der Mail ansehen</a>{/if}</dd>
         <dt class="text-muted-foreground">Mail „Sie sind bereits angemeldet“</dt><dd><span class="laden-wert">{d.kunde.already_subscribed_mail ? 'An: Wer sich erneut einträgt, bekommt sie.' : 'Aus: Nur Formulare mit Tag schicken sie.'}</span></dd>
       </dl>
