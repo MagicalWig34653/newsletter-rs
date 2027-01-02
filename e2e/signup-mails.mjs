@@ -2054,8 +2054,10 @@ await p.locator('#block-controls-button').fill('Link an mich schicken');
 await pageFrame().getByRole('button', { name: 'Link an mich schicken' }).waitFor();
 HINTS['state-button-editor'] = 'Editor der Seite „Abmelde-Link anfordern“, Baustein „Knöpfe und Felder“ gewählt. Hier prüfen: Beschriftung des Knopfs geändert in „Link an mich schicken“.';
 await shoot(p, 'state-button-editor', { sizes: EVERY, full: false });
+// The sentence about the own text stands there since the first publish: wait for this publish itself.
+const buttonPublished = p.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/publish'));
 await p.getByRole('button', { name: 'Übernehmen' }).click();
-await p.getByText(/Leser sehen Ihren eigenen Text/).waitFor();
+assert.ok((await buttonPublished).ok(), 'the renamed button was not published');
 await visitor.goto(`${BASE}/unsubscribe`);
 await visitor.getByRole('button', { name: 'Link an mich schicken' }).waitFor();
 
