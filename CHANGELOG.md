@@ -23,6 +23,12 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 - Solange es eingeschaltet ist, nennt die Bestätigungs-Mail die Frist. In eigenen Texten steht dafür der Platzhalter
   „Löschhinweis“ bereit.
 
+### Mein Konto: Assistenten auf einen Blick
+- „Angemeldete Geräte“ nennt auch verbundene Assistenten. „Überall außer hier abmelden“, ein neues und ein entferntes
+  Passwort trennen sie; die Seite sagt das vorher und nachher. Danach lässt sich ein Assistent neu verbinden.
+- „Überall außer hier abmelden“ und „Sperren“ beenden auch offene Links zum Einrichten und für eine neue Anmelde-Adresse.
+  Nach dem Entsperren schicken Sie bei Bedarf eine neue Einladung.
+
 ### Abmelden, Löschen und Wiederanmelden
 - Mails an einen Tag haben unten zwei Links: nur diesen Tag beenden oder vom Newsletter abmelden. Der Abmelde-Knopf des
   Mail-Programms beendet beides.

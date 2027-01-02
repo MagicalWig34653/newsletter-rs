@@ -5325,3 +5325,16 @@ influenced; no exception was decided.
   neutral page that named no newsletter: it now looks like every other unknown address.
 - **The usual account notice is three plain lines on the canvas** (no heading, no button), because that is what goes
   out. **Reason:** canvas and sent mail must match; the sent mail stays as it was.
+
+## 2027-01-02 – Own access: assistants and open links belong to it (card AE1FEAE0)
+- **A new or removed password and „Überall außer hier abmelden“ disconnect connected assistants,** not only the way by link
+  (adds to the addendum of the sign-in entry, card CE6D8F74). **Reason:** whoever does this wants to be the only one with
+  access; connecting again takes a minute.
+- **„Überall außer hier abmelden“ and blocking end open setup links and a pending change of the sign-in address.** They do
+  not count again after unblocking; the person gets a new invitation. **Reason:** a link is access too.
+- **Remembered devices stay with „Überall außer hier abmelden“** (own list with „Entfernen“); a new password forgets them
+  as before. **Reason:** they only save the code, the password is still asked for.
+- **One place:** `anmeldung::passwort_speichern` disconnects by itself. Issuing tokens and disconnecting both hold the row
+  of the person, so a renewal that is already running ends too.
+- **„Mein Konto“ lists the assistants by name without a button of their own;** the one button covers them. **Reason:** not
+  asked for; a single „Trennen“ can follow if wanted.

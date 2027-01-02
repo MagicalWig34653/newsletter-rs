@@ -523,7 +523,14 @@ pub(super) async fn konto_passwort(State(a): St, h: HeaderMap, body: Bytes) -> R
     };
     let speichern = async {
         let mut tx = a.o.store.pool().begin().await?;
-        anmeldung::passwort_speichern(&mut tx, s.benutzer.id, Some(&hash), Some(s.id)).await?;
+        anmeldung::passwort_speichern(
+            &mut tx,
+            s.benutzer.id,
+            Some(&hash),
+            Some(s.id),
+            (a.o.clock)(),
+        )
+        .await?;
         tx.commit().await?;
         Ok::<_, StoreError>(())
     };
@@ -556,7 +563,8 @@ pub(super) async fn konto_passwort_entfernen(State(a): St, h: HeaderMap) -> Resp
     }
     let entfernen = async {
         let mut tx = a.o.store.pool().begin().await?;
-        anmeldung::passwort_speichern(&mut tx, s.benutzer.id, None, Some(s.id)).await?;
+        anmeldung::passwort_speichern(&mut tx, s.benutzer.id, None, Some(s.id), (a.o.clock)())
+            .await?;
         tx.commit().await?;
         Ok::<_, StoreError>(())
     };

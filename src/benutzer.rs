@@ -1045,6 +1045,7 @@ pub(crate) async fn sperren_als(
     }
     sitzungen_loeschen(&mut *tx, Sitzungen::alle(id)).await?;
     crate::anmeldung::alles_vergessen(&mut tx, id).await?;
+    crate::anmeldung::offene_wege_schliessen(&mut tx, id).await?;
     crate::anmeldung::assistenten_trennen(&mut tx, id, now).await?;
     protokollieren(
         &mut *tx,
@@ -1724,13 +1725,23 @@ pub async fn geraet_abmelden(st: &Store, user_id: u64, sid: u64) -> Result<(), S
     (n == 1).then_some(()).ok_or(StoreError::NotFound)
 }
 
-/// Signs out all sessions of the person except `behalten`.
-pub async fn andere_abmelden(st: &Store, user_id: u64, behalten: u64) -> Result<(), StoreError> {
+/// Signs out all sessions of the person except `behalten`, disconnects the assistants and voids open links.
+pub async fn andere_abmelden(
+    st: &Store,
+    user_id: u64,
+    behalten: u64,
+    now: DateTime<Utc>,
+) -> Result<(), StoreError> {
     let alle_anderen = Sitzungen::Person {
         user_id,
         behalten: Some(behalten),
     };
-    sitzungen_loeschen(st.pool(), alle_anderen).await?;
+    let mut tx = st.pool().begin().await?;
+    // First the row of the person, in the same order as a new password.
+    crate::anmeldung::assistenten_trennen(&mut tx, user_id, now).await?;
+    sitzungen_loeschen(&mut *tx, alle_anderen).await?;
+    crate::anmeldung::offene_wege_schliessen(&mut tx, user_id).await?;
+    tx.commit().await?;
     Ok(())
 }
 

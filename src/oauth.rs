@@ -1114,15 +1114,22 @@ async fn familie_sperren(
     Ok(())
 }
 
-/// Issues a new pair of access and refresh token in the same family.
+/// What a new pair of tokens comes from; it must still count when the pair is written.
+enum Source<'a> {
+    Code(&'a str),
+    Refresh(&'a str),
+}
+
+/// Issues a new pair of access and refresh token in the same family; `None` if the assistant was disconnected meanwhile.
 async fn ausstellen(
     a: &App,
+    source: Source<'_>,
     family: &str,
     client: &str,
     user: u64,
     scope: &str,
     now: DateTime<Utc>,
-) -> Result<Value, sqlx::Error> {
+) -> Result<Option<Value>, sqlx::Error> {
     let access = crate::links::new_token();
     let refresh = crate::links::new_token();
     let pool = a.o.store.pool();
@@ -1130,6 +1137,25 @@ async fn ausstellen(
         .bind((now - Duration::days(1)).naive_utc())
         .execute(pool)
         .await?;
+    // The row of the person first, as in `anmeldung::assistenten_trennen`: either the disconnect is done and the source
+    // is gone, or it comes later and finds this pair.
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT id FROM users WHERE id = ? FOR UPDATE")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    let source = match source {
+        Source::Code(hash) => {
+            sqlx::query("SELECT 1 FROM oauth_codes WHERE code_hash = ? FOR UPDATE").bind(hash)
+        }
+        Source::Refresh(hash) => sqlx::query(
+            "SELECT 1 FROM oauth_tokens WHERE token_hash = ? AND revoked_at IS NULL FOR UPDATE",
+        )
+        .bind(hash),
+    };
+    if source.fetch_optional(&mut *tx).await?.is_none() {
+        return Ok(None);
+    }
     for (t, kind, ende) in [
         (&access, "access", now + Duration::seconds(ACCESS_TTL_S)),
         (&refresh, "refresh", now + Duration::days(REFRESH_TTL_D)),
@@ -1147,21 +1173,22 @@ async fn ausstellen(
         .bind(scope)
         .bind(now.naive_utc())
         .bind(ende.naive_utc())
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
     }
+    tx.commit().await?;
     sqlx::query("UPDATE oauth_clients SET last_used_at = ? WHERE id = ?")
         .bind(now.naive_utc())
         .bind(client)
         .execute(pool)
         .await?;
-    Ok(json!({
+    Ok(Some(json!({
         "access_token": access,
         "token_type": "Bearer",
         "expires_in": ACCESS_TTL_S,
         "refresh_token": refresh,
         "scope": scope,
-    }))
+    })))
 }
 
 pub(crate) async fn token(State(a): St, body: Bytes) -> Response {
@@ -1263,7 +1290,11 @@ async fn code_tausch(a: &App, p: &HashMap<String, String>, now: DateTime<Utc>) -
     if scopes.is_empty() {
         return Ok(Err(("invalid_grant", "keine Berechtigung mehr")));
     }
-    let v = ausstellen(a, &family, get("client_id"), user, &scopes.join(" "), now).await?;
+    let scope = scopes.join(" ");
+    let client = get("client_id");
+    let Some(v) = ausstellen(a, Source::Code(&h), &family, client, user, &scope, now).await? else {
+        return Ok(Err(("invalid_grant", "Assistent getrennt")));
+    };
     tracing::info!(event = "oauth.token", user, "token issued");
     Ok(Ok(v))
 }
@@ -1336,7 +1367,11 @@ async fn erneuern(
         familie_sperren(store, &family, now).await?;
         return Ok(Err(("invalid_grant", "keine Berechtigung mehr")));
     }
-    let v = ausstellen(a, &family, client, user, &scopes.join(" "), now).await?;
+    let scope = scopes.join(" ");
+    let Some(v) = ausstellen(a, Source::Refresh(&h), &family, client, user, &scope, now).await?
+    else {
+        return Ok(Err(("invalid_grant", "Assistent getrennt")));
+    };
     tracing::info!(event = "oauth.token.refresh", user, "token refreshed");
     Ok(Ok(v))
 }
