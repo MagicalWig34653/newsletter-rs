@@ -645,3 +645,79 @@ async fn an_address_change_is_not_confirmed_when_the_new_address_was_blocked_mea
     );
     assert!(st.contact_by_email("frida@example.test").await.is_err());
 }
+
+/// A confirmed recipient of this customer with an open change to `new`; the id and the token of the link.
+async fn open_change(st: &Store, old: &str, new: &str) -> (u64, String) {
+    let id = signed_up(st, old).await;
+    for sql in [
+        "UPDATE contacts SET status = 'subscribed', confirm_token = NULL WHERE id = ?",
+        "UPDATE abos SET status = 'subscribed', confirm_token = NULL WHERE contact_id = ?",
+    ] {
+        run(st, sql, &[id]).await;
+    }
+    let token = st
+        .adresse_aendern(id, new, Utc::now())
+        .await
+        .unwrap()
+        .expect("confirmation token for the new address");
+    (id, token)
+}
+
+/// Two customers; the public confirmation link works on a store without a chosen customer.
+async fn two_customers() -> (Store, Store) {
+    let st = testdb::fresh().await;
+    for sql in [
+        "INSERT INTO mandanten (id, name, kennung) VALUES (2, 'Beispielverein', 'verein')",
+        "INSERT INTO newsletters (mandant_id, kennung, name, standard) VALUES (2, 'verein', 'Beispielverein', 1)",
+    ] {
+        run(&st, sql, &[]).await;
+    }
+    let second = st.fuer(2);
+    (st, second)
+}
+
+async fn confirm_link(st: &Store, token: &str) -> Result<u64, newsletter::store::StoreError> {
+    let by = newsletter::abos::ConfirmedBy::Button;
+    st.confirm_abo(token, Utc::now(), "198.51.100.7", by)
+        .await
+        .map(|(c, _)| c.id)
+}
+
+#[tokio::test]
+async fn an_address_change_at_the_second_customer_respects_its_own_block() {
+    let (st, second) = two_customers().await;
+    let (id, token) = open_change(&second, "emil@example.test", "frida@example.test").await;
+    let other = signed_up(&second, "frida@example.test").await;
+    let d = delete(&second, &[other], &Scope::All, true, true).await;
+    assert_eq!(d.blocked, 1);
+
+    let r = confirm_link(&st, &token).await;
+    assert!(
+        matches!(r, Err(newsletter::store::StoreError::NotFound)),
+        "{r:?}"
+    );
+    let kept = second.contact_by_email("emil@example.test").await.unwrap();
+    assert_eq!(kept.id, id);
+    assert!(second.contact_by_email("frida@example.test").await.is_err());
+}
+
+#[tokio::test]
+async fn an_address_change_at_the_second_customer_ignores_the_block_of_the_first() {
+    let (st, second) = two_customers().await;
+    let other = signed_up(&st, "frida@example.test").await;
+    let d = delete(&st, &[other], &Scope::All, true, true).await;
+    assert_eq!(d.blocked, 1);
+    let (id, token) = open_change(&second, "emil@example.test", "frida@example.test").await;
+
+    assert_eq!(confirm_link(&st, &token).await.unwrap(), id);
+    let changed = second.contact_by_email("frida@example.test").await.unwrap();
+    assert_eq!(changed.id, id);
+    // The block of the first customer stays in force there.
+    let mut c = st.pool().acquire().await.unwrap();
+    assert!(
+        removal::is_blocked(&mut c, 1, "frida@example.test")
+            .await
+            .unwrap()
+    );
+    assert!(st.contact_by_email("frida@example.test").await.is_err());
+}
