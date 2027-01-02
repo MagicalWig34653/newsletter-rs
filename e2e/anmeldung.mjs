@@ -187,14 +187,70 @@ await o.getByLabel('Code aus der E-Mail').fill(await mail(/Anmelde-Code: (\d{6})
 await kaesten(o, 6);
 await knopf(o, 'Anmelden und verbinden').click();
 await o.waitForURL(/\/callback\?.*code=/);
-assistent.close();
+
+/** Redeems the code of the answer and returns the access token. */
+async function redeem(page) {
+  const answer = await fetch(`${BASE}/oauth/token`, {
+    method: 'POST',
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: new URL(page.url()).searchParams.get('code'),
+      redirect_uri: RUECK,
+      client_id: reg.client_id,
+      code_verifier: 'v'.repeat(50),
+      resource: `${BASE}/mcp`,
+    }),
+  });
+  assert.equal(answer.status, 200);
+  return (await answer.json()).access_token;
+}
+/** Status of a tool list over /mcp. */
+const mcpStatus = async (access) =>
+  (
+    await fetch(`${BASE}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${access}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    })
+  ).status;
+let access = await redeem(o);
+assert.equal(await mcpStatus(access), 200);
 
 // ---------------------------------------------------------------- Account: devices, second factor
 await q.goto(`${BASE}/admin/account`);
 await h1(q, 'Mein Konto');
 const gemerkt = q.getByRole('list', { name: 'Gemerkte Geräte' });
 await gemerkt.getByRole('button', { name: /entfernen/ }).first().waitFor();
+const assistants = q.getByRole('list', { name: 'Verbundene Assistenten' });
+await assistants.getByText('Beispiel-Assistent').waitFor();
 await bild(q, '11-konto');
+
+// Only the assistant is connected besides this device: the button is there and disconnects it too.
+const devices = q.getByRole('list', { name: 'Angemeldete Geräte' });
+for (let n = await devices.getByRole('listitem').count(); n > 1; n--) {
+  await devices.getByRole('button', { name: /abmelden$/ }).first().click();
+  await q.waitForFunction((n) => document.querySelectorAll('ul[aria-label="Angemeldete Geräte"] li').length === n, n - 1);
+}
+await knopf(q, 'Überall außer hier abmelden').click();
+await q.getByText('Alle anderen Geräte sind abgemeldet, verbundene Assistenten sind getrennt.').waitFor();
+await q.getByText('Sie sind nur auf diesem Gerät angemeldet, kein Assistent ist verbunden.').waitFor();
+assert.equal(await assistants.count(), 0);
+assert.equal(await mcpStatus(access), 401);
+await bild(q, '23-konto-ueberall-abgemeldet');
+
+/** Connects the assistant again from this browser (a remembered device needs no code). */
+async function connectAgain() {
+  const c = await q.context().newPage();
+  await c.goto(`${BASE}/oauth/authorize?${anfrageOauth}`);
+  await c.getByLabel('E-Mail-Adresse').fill(WER);
+  await c.getByLabel('Passwort', { exact: true }).fill(passwort);
+  await knopf(c, 'Anmelden und verbinden').click();
+  await c.waitForURL(/\/callback\?.*code=/);
+  access = await redeem(c);
+  await c.close();
+  assert.equal(await mcpStatus(access), 200);
+}
+await connectAgain();
 await knopf(q, 'Zweite Stufe einschalten').click();
 const dialog = q.getByRole('dialog');
 await dialog.getByRole('img', { name: 'QR-Code für die Authenticator-App' }).waitFor();
@@ -228,7 +284,10 @@ execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_
   'UPDATE sessions SET confirmed_at = confirmed_at - INTERVAL 10 MINUTE']);
 await r.goto(`${BASE}/admin/account`);
 await h1(r, 'Mein Konto');
+await r.getByRole('list', { name: 'Verbundene Assistenten' }).getByText('Beispiel-Assistent').waitFor();
 await knopf(r, 'Passwort ändern').click();
+await r.getByRole('dialog').getByText('Verbundene Assistenten werden getrennt', { exact: false }).waitFor();
+await bild(r, '24-passwort-aendern');
 await r.getByRole('dialog').getByLabel('Neues Passwort').fill(`${passwort}-neu`);
 await knopf(r.getByRole('dialog'), 'Passwort speichern').click();
 const frage = r.getByRole('dialog').filter({ hasText: 'Bitte bestätigen Sie' });
@@ -238,7 +297,11 @@ await frage.getByLabel('Passwort', { exact: true }).fill(passwort);
 await frage.getByRole('button', { name: 'Wiederherstellungscode verwenden' }).click();
 await frage.getByLabel('Wiederherstellungscode').fill(codes[0]);
 await knopf(frage, 'Mit Passwort bestätigen').click();
-await r.getByText('Passwort gespeichert.').waitFor();
+await r.getByText('Passwort gespeichert. Auf anderen Geräten müssen Sie sich neu anmelden, verbundene Assistenten sind getrennt.').waitFor();
+await r.getByText('kein Assistent ist verbunden', { exact: false }).waitFor();
+assert.equal(await mcpStatus(access), 401);
+await bild(r, '25-passwort-gespeichert');
+assistent.close();
 
 // ---------------------------------------------------------------- Forgot password
 const s = await neueSeite();

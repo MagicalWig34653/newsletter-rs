@@ -1125,6 +1125,37 @@ async fn refresh_wiederverwendet_sperrt_die_familie() {
     );
 }
 
+/// A renewal that is already running when the access changes must not leave a fresh pair of tokens behind.
+#[tokio::test]
+async fn running_renewal_ends_with_the_disconnect() {
+    let e = env().await;
+    let (client, t) = e.tokens("w@example.test", ALLE, None).await;
+    // The change of the password holds the row of the person from its first statement on.
+    let mut change = e.st.pool().begin().await.unwrap();
+    let id: u64 = sqlx::query_scalar("SELECT id FROM users WHERE email = ? FOR UPDATE")
+        .bind("w@example.test")
+        .fetch_one(&mut *change)
+        .await
+        .unwrap();
+    let old = tok(&t, "refresh_token");
+    let (r, ()) = tokio::join!(e.refresh(&client, &old), async {
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        newsletter::anmeldung::assistenten_trennen(&mut change, id, chrono::Utc::now())
+            .await
+            .unwrap();
+        change.commit().await.unwrap();
+    });
+    assert_eq!(r.json()["error"], "invalid_grant", "{}", r.body);
+    let live: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM oauth_tokens WHERE user_id = ? AND revoked_at IS NULL",
+    )
+    .bind(id)
+    .fetch_one(e.st.pool())
+    .await
+    .unwrap();
+    assert_eq!(live, 0);
+}
+
 #[tokio::test]
 async fn widerruf() {
     let e = env().await;
