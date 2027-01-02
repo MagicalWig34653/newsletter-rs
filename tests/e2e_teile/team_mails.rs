@@ -258,11 +258,7 @@ async fn the_notice_about_an_existing_account_is_changed_and_goes_out_like_that(
         types.iter().all(|t| *t == "page" || *t == "text"),
         "{types:?}"
     );
-    let words = |s: &str| {
-        s.split_whitespace()
-            .map(str::to_string)
-            .collect::<Vec<_>>()
-    };
+    let words = |s: &str| s.split_whitespace().map(str::to_string).collect::<Vec<_>>();
     let sent = words(v["preview"]["text"].as_str().unwrap());
     let shown: Vec<_> = blocks
         .iter()
