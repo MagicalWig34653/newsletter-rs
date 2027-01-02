@@ -6,6 +6,7 @@
   import { Checkbox } from '$lib/components/ui/checkbox';
   import * as Dialog from '$lib/components/ui/dialog';
   import { anfrage, app, zahl } from './api.svelte';
+  import ColumnCue from './ColumnCue.svelte';
   import Ladefehler from './Ladefehler.svelte';
   import Laden from './Laden.svelte';
   import Meldung from './Meldung.svelte';
@@ -29,6 +30,7 @@
   let preview = $state<Outcome | null>(null);
   let error = $state<string | null>(null);
   let running = $state(false);
+  let scroller = $state<HTMLElement>();
   // Coming back needs the person's own request; the log keeps who confirmed that.
   let requested = $state(false);
 
@@ -81,8 +83,10 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
-    <form onsubmit={submit} novalidate class="grid gap-4">
+  <Dialog.Content class="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg">
+    <!-- The buttons stay in sight; on a small screen only what is above them scrolls. -->
+    <form onsubmit={submit} novalidate class="flex min-h-0 flex-col">
+      <div bind:this={scroller} class="relative -mx-4 -mt-4 grid min-h-0 gap-4 overflow-y-auto p-4">
       <Dialog.Header>
         <Dialog.Title class="[overflow-wrap:anywhere]">Wieder anmelden: {email ?? addresses(count)}</Dialog.Title>
         <Dialog.Description>Für Adressen, die sich abgemeldet haben. Wer sich nicht abgemeldet hat oder nicht erreichbar ist, wird übersprungen.</Dialog.Description>
@@ -143,7 +147,9 @@
         </label>
       {/if}
 
-      <Dialog.Footer>
+      </div>
+      <div class="-mx-4 shrink-0"><ColumnCue target={scroller} /></div>
+      <Dialog.Footer class="shrink-0">
         <Button type="button" variant="outline" onclick={() => (open = false)}>Abbrechen</Button>
         <Button type="submit" disabled={running || !preview?.eligible || !requested}>
           {confirmation === 'none' ? 'Ohne Mail wieder anmelden' : preview?.eligible === 1 ? '1 Mail senden' : preview?.eligible ? `${zahl(preview.eligible)} Mails senden` : 'Mails senden'}
