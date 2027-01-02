@@ -2197,7 +2197,12 @@ await visitor.getByRole('button', { name: 'Link an mich schicken' }).waitFor();
 
   await visitor.goto(`${BASE}/subscribe`);
   await visitor.locator('form button').last().click();
-  await visitor.getByText('Ihre E-Mail-Adresse fehlt noch.').waitFor();
+  await visitor.getByText('Ihre E-Mail-Adresse fehlt noch.').waitFor().catch(async (e) => {
+    // Say what the reader saw instead.
+    console.log('settings:', JSON.stringify((await (await fetch(`${BASE}/api/settings`)).json()).messages));
+    console.log('page:', (await visitor.locator('body').innerText()).slice(0, 1500));
+    throw e;
+  });
   await readerShot(visitor, 'fixed-reader-message');
 
   // Without JavaScript.
