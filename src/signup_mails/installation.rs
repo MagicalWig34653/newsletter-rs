@@ -242,13 +242,19 @@ pub async fn account_mail(
             let mut mail = render(&t, &values, &footer, customer.color(), to);
             // The link stands in the words here, not behind a button: on a phone it wraps instead of pushing the mail
             // wider than the screen.
-            mail.html = mail
-                .html
-                .map(|h| h.replacen("<body style=\"", "<body style=\"word-break:break-word;", 1));
+            mail.html = mail.html.map(wrap_long_words);
             mail
         }
         None => usual_mail(kind, sender, &values, to),
     }
+}
+
+fn wrap_long_words(html: String) -> String {
+    html.replacen(
+        "style=\"margin:0;padding:0;",
+        "style=\"word-break:break-word;margin:0;padding:0;",
+        1,
+    )
 }
 
 /// Nothing of any newsletter around an installation text: no contact or legal lines, no logo by itself.
@@ -430,4 +436,25 @@ pub fn page_body(page: &Page, sender: &str, form: &str) -> String {
         out.push_str(&w.after);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_link_in_an_edited_account_mail_wraps() {
+        let t = mail_template(Kind::SignInRecovery);
+        let mail = render(
+            &t,
+            &Values::default(),
+            &bare_footer(),
+            "#0054a3",
+            "a@example.test",
+        );
+        let html = wrap_long_words(mail.html.unwrap_or_default());
+        let body = &html[html.find("<body").unwrap_or_default()..];
+        let tag = body.split('>').next().unwrap_or_default();
+        assert!(tag.contains("word-break:break-word"), "{tag}");
+    }
 }
