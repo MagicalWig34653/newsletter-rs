@@ -25,8 +25,7 @@ pub mod states;
 pub use states::own_pages;
 
 /// Which mail or page (card 336C5489 added the system mail and the confirmation pages, "Mails an Leser").
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Confirm,
     Welcome,
@@ -69,6 +68,13 @@ pub enum Kind {
     Invitation,
     /// Report to the people of a newsletter after sending.
     SendReport,
+}
+
+/// Written out as its key, so lists, MCP and the database name a kind alike.
+impl Serialize for Kind {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.key())
+    }
 }
 
 impl Kind {

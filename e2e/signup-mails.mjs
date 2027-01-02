@@ -2002,6 +2002,8 @@ await shootMail('chef@example.test', `[Test] ${severalSubject}`, 'other-several-
 // ---------------------------------------------------------------- every state of a reader page (card 7B2A7130)
 const STATES = ['page_signed_up', 'page_confirm', 'page_already', 'page_unsub', 'page_unsub_request', 'page_unsub_sent', 'page_unsub_invalid', 'page_closed', 'page_busy', 'page_busy_unsub', 'page_error', 'page_not_found', 'page_tag_confirm', 'page_tag_confirmed', 'page_tag_leave', 'page_tag_left', 'page_tag_invalid'];
 const OWN_LINE = 'Fragen? Rufen Sie uns unter 030 123456 an.';
+// A new sign-in above ended the session the first calls used.
+const { post: statePost, get: stateGet } = await verwaltungsApi(p.context(), BASE);
 const keyOf = (kind) => confirmKey.replace(/confirm$/, kind);
 const phoneReader = await (await browser.newContext({ viewport: PHONE })).newPage();
 await phoneReader.context().addCookies(await p.context().cookies());
@@ -2017,12 +2019,12 @@ const stateEditor = [['rechner', DESKTOP]];
 await p.setViewportSize(DESKTOP);
 for (const kind of STATES) {
   const key = keyOf(kind);
-  const detail = await adminGet(`signup-mails/${key}`);
+  const detail = await stateGet(`signup-mails/${key}`);
   const blocks = structuredClone(detail.current.blocks);
   blocks.push({ type: 'text', text: OWN_LINE });
-  await adminPost(`signup-mails/${key}`, { subject: detail.current.subject, blocks, revision: detail.revision });
-  await adminPost(`signup-mails/${key}/test`, {});
-  await adminPost(`signup-mails/${key}/publish`, {});
+  await statePost(`signup-mails/${key}`, { subject: detail.current.subject, blocks, revision: detail.revision });
+  await statePost(`signup-mails/${key}/test`, {});
+  await statePost(`signup-mails/${key}/publish`, {});
   await p.goto(`${BASE}/admin/reader-mails/${key}`);
   const shown = p.getByTestId('mail-canvas');
   await shown.getByText(OWN_LINE).first().waitFor();
@@ -2060,10 +2062,10 @@ await visitor.getByRole('button', { name: 'Link an mich schicken' }).waitFor();
   const key = keyOf('access_notice');
   await p.goto(`${BASE}/admin/reader-mails/${key}`);
   await h1(p, 'Hinweis bei vorhandenem Konto');
-  const detail = await adminGet(`signup-mails/${key}`);
+  const detail = await stateGet(`signup-mails/${key}`);
   const blocks = structuredClone(detail.current.blocks);
   blocks.push({ type: 'text', text: OWN_LINE });
-  await adminPost(`signup-mails/${key}`, { ...detail.current, blocks, html: null, text_manual: false, revision: detail.revision });
+  await statePost(`signup-mails/${key}`, { ...detail.current, blocks, html: null, text_manual: false, revision: detail.revision });
   await p.reload();
   await p.getByTestId('mail-canvas').getByText(OWN_LINE).first().waitFor();
   HINTS['access-notice-editor'] = 'Editor der Mail „Hinweis bei vorhandenem Konto“. Hier prüfen: Text, Knopf und Fuß sind Bausteine; unten die ergänzte Zeile.';
