@@ -12,7 +12,8 @@ import { statusPictures } from './status-appearance.mjs';
 import { mkdirSync } from 'node:fs';
 import { foto, link, mailJa, passkeyEinrichten, verwaltungsApi, postfach } from '../scripts/browser-hilfen.mjs';
 
-const { BASE, MAILPIT_API: API, ADMIN_LINK, SIGNUP_MAIL_IMAGES: IMAGES } = process.env;
+const { BASE, MAILPIT_API: API, ADMIN_LINK, } = process.env;
+let IMAGES;
 assert.ok(BASE && API && ADMIN_LINK, 'environment incomplete');
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
@@ -2124,6 +2125,8 @@ await visitor.getByRole('button', { name: 'Link an mich schicken' }).waitFor();
 
 // ---------------------------------------------------------------- the texts that used to be fixed (card 7B2A7130)
 {
+  IMAGES = process.env.FIXED_IMAGES;
+  mkdirSync(IMAGES, { recursive: true });
   const own = async (key, title, line) => {
     const detail = await stateGet(`signup-mails/${key}`);
     const blocks = structuredClone(detail.current.blocks);

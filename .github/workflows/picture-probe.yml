@@ -1,0 +1,40 @@
+name: picture-probe
+on:
+  push:
+    branches: [probe/f-0374678f]
+permissions:
+  contents: read
+jobs:
+  pictures:
+    runs-on: ubuntu-24.04
+    services:
+      mariadb:
+        image: mariadb:11
+        env: { MARIADB_ROOT_PASSWORD: testpw, MARIADB_DATABASE: browser_signup_mails }
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+      mailpit:
+        image: axllent/mailpit
+        ports: ["1025:1025", "8025:8025"]
+    env:
+      E2E_EXTERN: "1"
+      TEST_DATABASE_URL: mysql://root:testpw@127.0.0.1:3306
+      E2E_SMTP_ADDR: 127.0.0.1:1025
+      E2E_MAILPIT_API: http://127.0.0.1:8025
+      PLAYWRIGHT_VERSION: 1.65.1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: e2e, save-if: false }
+      - run: npm ci --no-audit --no-fund && npm run build
+        working-directory: frontend
+      - run: npx -y playwright@"${PLAYWRIGHT_VERSION}" install --with-deps chromium
+      - run: E2E_ONLY_SIGNUP_MAILS=1 FIXED_IMAGES=$RUNNER_TEMP/p IMAGES_ONLY='^fixed-' scripts/e2e.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: pictures, path: "${{ runner.temp }}/p", retention-days: 3 }
