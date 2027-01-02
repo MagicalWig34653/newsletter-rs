@@ -488,7 +488,7 @@ pub const ACTIONS: &[(&str, Area, &str)] = &[
     (
         "anmeldung.andere_beendet",
         Area::Logins,
-        "Alle anderen Geräte abgemeldet",
+        "Alle anderen Geräte und Assistenten abgemeldet",
     ),
     ("kunde.anlegen", Area::Customers, "Newsletter angelegt"),
     ("kunde.umbenennen", Area::Customers, "Newsletter umbenannt"),

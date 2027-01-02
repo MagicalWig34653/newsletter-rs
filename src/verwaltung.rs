@@ -1881,8 +1881,15 @@ async fn adresse_bestaetigen(
 
 async fn konto_sitzungen(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, false, None);
-    match benutzer::angemeldete_geraete(&a.o.store, s.benutzer.id, s.id, (a.o.clock)()).await {
-        Ok(l) => ok(json!({"sitzungen": l})),
+    let (uid, now) = (s.benutzer.id, (a.o.clock)());
+    let read = async {
+        Ok::<_, StoreError>((
+            benutzer::angemeldete_geraete(&a.o.store, uid, s.id, now).await?,
+            crate::anmeldung::connected_assistants(&a.o.store, uid, now).await?,
+        ))
+    };
+    match read.await {
+        Ok((l, assistants)) => ok(json!({"sitzungen": l, "assistants": assistants})),
         Err(e) => failure("Read sessions", e),
     }
 }
@@ -1909,7 +1916,7 @@ async fn konto_sitzung_abmelden(State(a): St, h: HeaderMap, Path(id): Path<u64>)
 
 async fn konto_andere_abmelden(State(a): St, h: HeaderMap) -> Response {
     let s = tor!(a, h, true, None);
-    match benutzer::andere_abmelden(&a.o.store, s.benutzer.id, s.id).await {
+    match benutzer::andere_abmelden(&a.o.store, s.benutzer.id, s.id, (a.o.clock)()).await {
         Ok(()) => {
             log_login_event(&a, &s, "anmeldung.andere_beendet").await;
             ok(json!({"ergebnis": "abgemeldet"}))

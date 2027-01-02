@@ -189,7 +189,7 @@
     const name = person!.name;
     confirm = {
       title: `${name} sperren?`,
-      text: 'Die Person wird sofort abgemeldet und kann sich nicht mehr anmelden, auch nicht über den Assistenten. Zuordnung und Rollen bleiben gespeichert. Entsperren geht jederzeit.',
+      text: 'Die Person wird sofort abgemeldet und kann sich nicht mehr anmelden, auch nicht über den Assistenten. Offene Einrichtungslinks gelten nicht mehr. Zuordnung und Rollen bleiben gespeichert. Entsperren geht jederzeit.',
       label: 'Sperren',
       danger: true,
       run: () => account('block', `${name} ist gesperrt und sofort abgemeldet.`),

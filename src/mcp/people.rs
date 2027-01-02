@@ -64,7 +64,7 @@ pub(super) fn tools() -> Vec<Value> {
         json!({
             "name": "person_access",
             "title": "Lock, sign out, invite or reset a person",
-            "description": "Locks the access, signs the person out on all devices (sessions, remembered devices, \
+            "description": "Locks the access (open setup links end for good), signs the person out on all devices (sessions, remembered devices, \
                             assistants), mails the invitation again (send_setup_link, only while the access was never \
                             set up) or resets the access (reset_access: a link by mail; once used, the old password \
                             and passkeys are gone). Unlock with person_newsletters. Only on explicit request.",
