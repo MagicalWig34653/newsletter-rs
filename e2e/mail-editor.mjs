@@ -913,6 +913,30 @@ assert.match(changedFooter.HTML, /weil Sie sie bestellt haben/);
 assert.match(changedFooter.Text, /weil Sie sie bestellt haben/);
 assert.match(changedFooter.HTML, />Nicht mehr bekommen</);
 await mailImage(changedFooter, 'footer-changed-mail');
+// Canvas beside the sent mail in one picture: the footer stands and looks the same (card 7B2A7130).
+if (IMAGES && ONLY.test('footer-side-by-side')) {
+  for (const scheme of ['light', 'dark']) {
+    await p.setViewportSize({ width: 1280, height: 1100 });
+    await p.emulateMedia({ colorScheme: scheme });
+    const card = await canvas.locator('.mail-card').boundingBox();
+    const strip = await canvas.getByTestId('footer-strip').boundingBox();
+    const left = await p.screenshot({ fullPage: true, clip: { x: card.x, y: card.y, width: card.width, height: strip.y + strip.height - card.y } });
+    const view = await p.context().newPage();
+    await view.setViewportSize({ width: 640, height: 600 });
+    await view.emulateMedia({ colorScheme: scheme });
+    await view.goto(`${API}/view/${changedFooter.ID}.html`);
+    const right = await view.screenshot({ fullPage: true });
+    const colours = scheme === 'light' ? 'background:#fff;color:#111' : 'background:#111;color:#eee';
+    const column = (title, shot) => `<figure style="margin:0;width:620px"><figcaption style="margin:0 0 8px;font-weight:700">${title}</figcaption><img style="max-width:100%;border:1px solid #888" src="data:image/png;base64,${shot.toString('base64')}"></figure>`;
+    await view.setViewportSize({ width: 1300, height: 600 });
+    await view.setContent(`<body style="margin:0;padding:16px;font:16px system-ui;${colours}"><p style="margin:0 0 12px">Hier prüfen: Die Fußzeile steht in beiden unter der Mail, mit Abstand und Trennlinie.</p><div style="display:flex;gap:24px;align-items:flex-start">${column('Im Editor', left)}${column('Verschickte Test-Mail', right)}</div></body>`);
+    await view.locator('img').last().evaluate((i) => i.decode());
+    await view.screenshot({ path: `${IMAGES}/footer-side-by-side-rechner-${scheme === 'light' ? 'hell' : 'dunkel'}.png`, fullPage: true });
+    await view.close();
+  }
+  await p.emulateMedia({ colorScheme: 'light' });
+  await p.setViewportSize(DESKTOP);
+}
 
 // Own HTML: the usual footer is written out into it and then belongs to the person.
 const footerApi = await verwaltungsApi(p.context(), BASE);
