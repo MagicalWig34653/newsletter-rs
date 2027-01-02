@@ -5,7 +5,7 @@ docs: only texts. small: the checks of the touched areas (AREAS). full: everythi
 harmless is full (sign-in, rights, secrets, encryption, migrations, deleting, mail sending, sdk/php, updates and
 deploy, CI and test tools, dependencies, shared code, unknown files). Rule: docs/ci.md, "Test levels".
 
-    test_level.py select        write level/areas/e2e/jobs of the current GitHub event to GITHUB_OUTPUT
+    test_level.py select        write level/areas/e2e/jobs/base of the current GitHub event to GITHUB_OUTPUT
     test_level.py rust          Rust tests of the areas in env AREAS (small level)
     test_level.py e2e AREA      end-to-end tests of one area
     test_level.py links         fail on broken relative links in the Markdown files
@@ -14,6 +14,7 @@ deploy, CI and test tools, dependencies, shared code, unknown files). Rule: docs
     test_level.py latest        move the image tag `latest` to GITHUB_SHA if it has a green full run and an image
     test_level.py require-full  fail unless GITHUB_SHA has a green full run (release tags)
 """
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
@@ -22,7 +23,10 @@ import sys
 
 IMAGE = 'ghcr.io/magicalwig34653/newsletter-rs'
 JOBS = ('docs', 'gitleaks', 'test', 'scripts', 'e2e', 'site')
-PARTS = ('rust', 'browser-core', 'browser-admin', 'browser-content')
+LOCKS = {'Cargo.lock', 'frontend/package-lock.json'}
+MAIN = 'refs/heads/main'
+# Jobs of the end-to-end tests in a full run; the parts of one job run side by side (scripts/e2e-side-by-side.sh).
+PARTS = ('rust', 'browser-core browser-admin', 'browser-content browser-write')
 _UI = 'frontend/src/verwaltung/'
 
 
@@ -174,6 +178,11 @@ def select(paths, force=False):
             'jobs': [j for j in JOBS if j in needed]}
 
 
+def reused(selection, run):
+    """The same level, proven by the pull request run `run`; only the secret scan reads the new history."""
+    return {**selection, 'e2e': [], 'jobs': ['gitleaks'], 'reused': run}
+
+
 def outputs(selection):
     return {key: value if isinstance(value, str) else json.dumps(value) for key, value in selection.items()}
 
@@ -215,11 +224,70 @@ def changed_paths(event_name, event, ref):
     return [p for p in out.split('\0') if p]
 
 
+def _api(path):
+    return json.loads(_output('gh', 'api', f'repos/{os.environ["GITHUB_REPOSITORY"]}/{path}'))
+
+
+def _ancestors(sha):
+    return _output('git', 'rev-list', '--first-parent', '-n', '100', sha).split()
+
+
+def tested_base(before, ancestors=_ancestors, api=_api):
+    """The newest commit of main up to `before` that has a green run of its own, or None (= full).
+
+    A push that waits for its run is replaced by the next one (concurrency in ci.yml). Compared with `before` alone,
+    the changes of a replaced commit would never be tested.
+    """
+    runs = api('actions/workflows/ci.yml/runs?branch=main&status=success&per_page=100')['workflow_runs']
+    green = {run['head_sha'] for run in runs if run['event'] in ('push', 'workflow_dispatch')}
+    return next((sha for sha in ancestors(before) if sha in green), None)
+
+
+def proof(level, before, same_base, tree, repo, now, api=_api):
+    """Address of the pull request run that already tested exactly the files `tree` of this push, or None.
+
+    Only a run of this repository from the last day whose branch contained `before`: then the merge it tested is the
+    branch itself. A full run proves every level, a smaller one only the very same change (`same_base`). New lock files
+    always run on main, because only main stores the caches built from them.
+    """
+    for run in api('actions/workflows/ci.yml/runs?event=pull_request&status=success&per_page=50')['workflow_runs']:
+        if run['head_commit']['tree_id'] != tree or (run['head_repository'] or {}).get('full_name') != repo:
+            continue
+        if now - datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00')) > timedelta(hours=24):
+            continue
+        change = api(f'compare/{before}...{run["head_sha"]}')
+        files = {f['filename'] for f in change['files']}
+        if change['status'] != 'ahead' or len(files) >= 300 or files & LOCKS:  # GitHub lists at most 300 files
+            continue
+        jobs = api(f'actions/runs/{run["id"]}/jobs?per_page=100')['jobs']
+        green = {job['name'] for job in jobs if job['conclusion'] == 'success'}
+        if 'test-scope (full)' in green or same_base and f'test-scope ({level})' in green:
+            return run['html_url']
+    return None
+
+
+def select_main(event):
+    """Selection of a push to main; anything unclear about the earlier runs means more tests, never fewer."""
+    before = event['before']
+    try:
+        base = tested_base(before)
+        paths = changed_paths('push', {**event, 'before': base}, MAIN) if base else []
+        selection = {**select(paths), 'base': base or ''}
+        tree = _output('git', 'rev-parse', 'HEAD^{tree}').strip()
+        run = proof(selection['level'], before, base == before, tree, os.environ['GITHUB_REPOSITORY'],
+                    datetime.now(timezone.utc))
+    except (subprocess.CalledProcessError, KeyError, TypeError, ValueError) as error:
+        print(f'full run, the earlier runs could not be read: {error!r}')
+        return [], select([])
+    if run:
+        print(f'these files were already tested by {run}')
+        selection = reused(selection, run)
+    return paths, selection
+
+
 def _green_full(sha):
-    repo = os.environ['GITHUB_REPOSITORY']
-    runs = json.loads(_output('gh', 'api', f'repos/{repo}/actions/workflows/ci.yml/runs?head_sha={sha}&per_page=100'))
-    for run in runs['workflow_runs']:
-        jobs = json.loads(_output('gh', 'api', f'repos/{repo}/actions/runs/{run["id"]}/jobs?per_page=100'))['jobs']
+    for run in _api(f'actions/workflows/ci.yml/runs?head_sha={sha}&per_page=100')['workflow_runs']:
+        jobs = _api(f'actions/runs/{run["id"]}/jobs?per_page=100')['jobs']
         if any(j['name'] == 'test-scope (full)' and j['conclusion'] == 'success' for j in jobs):
             return run['html_url']
     return None
@@ -274,9 +342,13 @@ def main(argv):
         with open(os.environ['GITHUB_EVENT_PATH']) as handle:
             event = json.load(handle)
         name = os.environ['GITHUB_EVENT_NAME']
-        labels = [label['name'] for label in event.get('pull_request', {}).get('labels', [])]
-        paths = changed_paths(name, event, os.environ['GITHUB_REF'])
-        lines = ''.join(f'{k}={v}\n' for k, v in outputs(select(paths, force='full-tests' in labels)).items())
+        if name == 'push' and os.environ['GITHUB_REF'] == MAIN:
+            paths, selection = select_main(event)
+        else:
+            labels = [label['name'] for label in event.get('pull_request', {}).get('labels', [])]
+            paths = changed_paths(name, event, os.environ['GITHUB_REF'])
+            selection = select(paths, force='full-tests' in labels)
+        lines = ''.join(f'{k}={v}\n' for k, v in outputs(selection).items())
         print('\n'.join(paths), lines, sep='\n', end='')
         with open(os.environ['GITHUB_OUTPUT'], 'a') as handle:
             handle.write(lines)

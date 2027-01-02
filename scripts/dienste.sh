@@ -44,7 +44,9 @@ container_weg() {
 }
 
 # playwright_bereit: installs Playwright (without browser download) into scripts/node_modules.
+# E2E_PLAYWRIGHT_READY: already done by scripts/e2e-side-by-side.sh.
 playwright_bereit() {
+  [[ -z "${E2E_PLAYWRIGHT_READY:-}" ]] || return 0
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --silent --no-save --no-package-lock --no-audit --no-fund \
     --prefix "$ROOT/scripts" "playwright@${PLAYWRIGHT_VERSION:-1.65.1}" >/dev/null
 }

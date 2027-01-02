@@ -5357,3 +5357,18 @@ influenced; no exception was decided.
   cannot both slip through.
 - **Not checked:** media copied along when sends are assigned to another newsletter, and photos taken over from the old
   table at start. **Reason:** nothing new is uploaded there, and a move must not fail half way.
+
+## 2027-01-02 – Shorter CI without fewer tests (card DCDF05FC)
+
+- **On `main` only the newest waiting commit runs** (one concurrency group for pushes). Replaces “Every commit of `main`
+  gets its own run” (2026-12-26). **Reason:** every merge queued a full run although newer commits were waiting, and all
+  repositories share the same machines. The objection of that time, a lost full run, is settled by the comparison: the
+  level now looks at everything since the last green commit of `main`. **Consequence:** after several quick merges a red
+  run can have more than one cause.
+- **A pull request run counts for `main` when it tested exactly the same files** (same Git tree, same repository, at
+  most a day old, all jobs of its level green). **Reason:** the second run cannot find anything new. `latest` follows
+  the same proof, so it moves earlier, but still only to fully tested files.
+- **Two browser parts share one machine** (`scripts/e2e-side-by-side.sh`), the longest part is split in two, and
+  `ui-fixes` moves to `browser-admin`, so that each of the four parts takes about a quarter of an hour.
+  **Reason:** the suites mostly wait for the browser; one after the other they took an hour of machine time per full run.
+  Every part keeps its own databases, ports and Mailpit, because some suites read the newest mail. No retries.

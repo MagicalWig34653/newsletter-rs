@@ -4,7 +4,7 @@ Why it is like this: `docs/entscheidungen.md`, “Weniger CI-Läufe” (card 597
 
 | Workflow | Runs on | A new run cancels the older one |
 |---|---|---|
-| `ci.yml` | pull request, push to `main`, manually (= full) | yes, per PR or branch; on `main` every commit runs |
+| `ci.yml` | pull request, push to `main`, manually (= full) | yes, per PR or branch; on `main` see “Runs on main” |
 | `nightly.yml` | every night, manually | no |
 | `image.yml` (amd64 + arm64) | push to `main`, release tag, manually | yes, except on `main` |
 | `ui-check.yml` (click-through, three browsers) | branches `ui-check/**`, pull requests that change the check, manually | yes |
@@ -19,11 +19,21 @@ Why it is like this: `docs/entscheidungen.md`, “Weniger CI-Läufe” (card 597
 |---|---|---|
 | docs | only `docs/` and `*.md` outside the code folders | relative links, gitleaks |
 | small | only files listed in `AREAS` or `INTERFACE` (browser suites and pages of the interface), `docs/HANDBUCH.md`, `docs/BETRIEB.md`, `docs/deploy-anleitung.md`, `CHANGELOG.md`, `site/` | fmt, clippy, the tests of the touched areas, one job per area; at most 10 minutes |
-| full | everything else, unknown files included | all jobs, four end-to-end parts |
+| full | everything else, unknown files included | all jobs, three end-to-end jobs |
 
 Sign-in, rights, secrets, migrations, deleting, mail sending, `sdk/php`, updates and deploy, CI and test tools,
 dependencies and shared code are always full. The label `full-tests` forces full; there is no way down by hand.
 A new area is added to `AREAS` only if it needs no full run, together with its test in `scripts/test-test-level.py`.
+
+### Runs on `main`
+
+- **A started run always ends.** Of the pushes that wait behind it only the newest runs; the ones in between show
+  “cancelled” and have no result of their own. Manual and nightly runs are never replaced.
+- **No change is lost:** the level compares with the newest commit of `main` that has a green run, not with the commit
+  before. The changes of a replaced or red commit therefore belong to the next run. Nothing found = full.
+- **Files that the pull request just tested are not tested again:** if its run tested exactly these files at the same
+  or a higher level in the last 24 hours, only `gitleaks` runs, and the job `level` names that run. Changed lock files
+  always run again, because only `main` stores caches.
 
 ### Pages of the interface
 
@@ -64,7 +74,8 @@ finally the run publishes the draft (about 25 minutes). Never publish the releas
 ## Layout
 
 - `ci.yml`: `test` (Rust), `scripts` (operating scripts), `site`, `gitleaks` and `e2e`; a full run splits `e2e`
-  into four jobs side by side (`E2E_PART`: `rust`, `browser-core`, `browser-admin`, `browser-content`). Locally, everything runs without
+  into the jobs of `PARTS` in `scripts/test_level.py`: `rust`, and twice two browser parts that run at the same time on
+  one machine (`scripts/e2e-side-by-side.sh`, own databases, ports and Mailpit). Locally, everything runs without
   `E2E_PART`. A new browser suite belongs in exactly one part of `scripts/e2e.sh`; `scripts/test-e2e-parts.sh` checks
   that the parts together make up the full run.
 - `image.yml`: native per platform; the Swarm smoke runs in two halves side by side (`SMOKE_PART=install` and

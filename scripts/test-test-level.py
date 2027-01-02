@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests for the selection of the three test levels (scripts/test_level.py). No Docker, no build."""
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import re
 import sys
@@ -217,6 +218,62 @@ class Gate(unittest.TestCase):
         self.assertTrue(tl.gate(needs))
 
 
+class MainRuns(unittest.TestCase):
+    """What a push to main is compared with, and when the run of its pull request already tested the same files."""
+
+    NOW = datetime(2027, 1, 2, 12, tzinfo=timezone.utc)
+
+    def base(self, *runs):
+        answer = {'workflow_runs': [{'head_sha': sha, 'event': event} for sha, event in runs]}
+        return tl.tested_base('c3', ancestors=lambda sha: ['c3', 'c2', 'c1'], api=lambda path: answer)
+
+    def test_compares_with_the_newest_commit_that_was_tested(self):
+        self.assertEqual(self.base(('c3', 'push'), ('c1', 'push')), 'c3')
+        # c3 and c2 were replaced while they waited: their changes belong to this run.
+        self.assertEqual(self.base(('c1', 'push')), 'c1')
+        self.assertEqual(self.base(('c2', 'workflow_dispatch'), ('c1', 'push')), 'c2')
+        # A pull request run is no run of main, and nothing tested means a full run.
+        self.assertIsNone(self.base(('c3', 'pull_request')))
+        self.assertIsNone(self.base())
+
+    def proof(self, level='full', same_base=True, **change):
+        facts = {'tree': 'tree', 'repo': 'o/r', 'age': timedelta(hours=1), 'status': 'ahead', 'files': ['src/a.rs'],
+                 'job': 'test-scope (full)', 'conclusion': 'success', **change}
+        answers = {
+            'actions/workflows/ci.yml/runs?event=pull_request&status=success&per_page=50': {'workflow_runs': [{
+                'id': 7, 'html_url': 'https://example.test/7', 'head_sha': 'head', 'head_commit': {'tree_id': facts['tree']},
+                'head_repository': facts['repo'] and {'full_name': facts['repo']},
+                'updated_at': (self.NOW - facts['age']).isoformat()}]},
+            'compare/before...head': {'status': facts['status'], 'files': [{'filename': f} for f in facts['files']]},
+            'actions/runs/7/jobs?per_page=100': {'jobs': [{'name': facts['job'], 'conclusion': facts['conclusion']}]},
+        }
+        return tl.proof(level, 'before', same_base, 'tree', 'o/r', now=self.NOW, api=answers.__getitem__)
+
+    def test_a_full_run_of_the_same_files_counts(self):
+        self.assertEqual(self.proof(), 'https://example.test/7')
+        self.assertEqual(self.proof('small', same_base=False), 'https://example.test/7')
+
+    def test_a_smaller_run_counts_only_for_the_same_change(self):
+        self.assertEqual(self.proof('small', job='test-scope (small)'), 'https://example.test/7')
+        self.assertIsNone(self.proof('small', same_base=False, job='test-scope (small)'))
+        self.assertIsNone(self.proof('full', job='test-scope (small)'))
+
+    def test_anything_unclear_is_no_proof(self):
+        for change in ({'tree': 'other'}, {'repo': 'fork/r'}, {'repo': None}, {'age': timedelta(hours=25)},
+                       {'status': 'diverged'}, {'files': ['Cargo.lock']}, {'files': ['frontend/package-lock.json']},
+                       {'files': [str(n) for n in range(300)]}, {'conclusion': 'failure'}, {'job': 'e2e (rust)'}):
+            self.assertIsNone(self.proof(**change), change)
+
+    def test_a_proven_commit_keeps_its_level_and_the_secret_scan(self):
+        got = tl.reused(tl.select(['Cargo.toml']), 'https://example.test/7')
+        self.assertEqual((got['level'], got['jobs'], got['e2e']), ('full', ['gitleaks'], []))
+        needs = {job: {'result': 'success' if job == 'gitleaks' else 'skipped'} for job in tl.JOBS}
+        needs['level'] = {'result': 'success', 'outputs': tl.outputs(got)}
+        self.assertEqual(tl.gate(needs), [])
+        needs['gitleaks'] = {'result': 'skipped'}
+        self.assertTrue(tl.gate(needs))
+
+
 class Latest(unittest.TestCase):
     """`latest` only for a commit with a green full run and an image, and never backwards."""
 
@@ -254,9 +311,13 @@ class Workflows(unittest.TestCase):
         # A small run skips the job `scripts`: the level job checks the mapping against the pages of this change.
         self.assertIn('test-test-level.py', re.split(r'(?m)^  level:$', ci)[1].split('\n\n  ')[0])
 
-    def test_every_main_commit_has_its_own_queue(self):
-        # A shared group keeps one waiting run only: the next push would drop a full run of main.
-        self.assertIn("github.ref == 'refs/heads/main' && github.sha", workflow('ci.yml'))
+    def test_only_the_newest_waiting_push_to_main_runs(self):
+        ci = workflow('ci.yml').split('\nconcurrency:')[1].split('\n\n')[0]
+        # Pushes to main share one group and never cancel: a started run ends, of the waiting ones the newest stays.
+        # Manual and nightly runs of main have their own group, so no push replaces them.
+        self.assertIn("group: ci-${{ github.event.pull_request.number || (github.event_name == 'push' || "
+                      "github.ref != 'refs/heads/main') && github.ref || github.run_id }}", ci)
+        self.assertIn("cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}", ci)
 
     def test_image_never_tags_latest_by_itself(self):
         image = workflow('image.yml')
