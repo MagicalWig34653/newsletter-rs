@@ -5,6 +5,15 @@ before every update; it is in the image at `/usr/share/newsletter/CHANGELOG.md`.
 
 ## [Unveröffentlicht]
 
+### Auch die letzten festen Texte ändern
+- Die Mails rund um die Anmeldung in der Verwaltung (Zugangslink, Code, neues Gerät, Sperre, Adresswechsel, Löschcode,
+  Test-Mails) und die Seiten ohne Newsletter stehen unter „Mails an Leser“ in der Gruppe „Für die ganze Installation“.
+- Wer ohne JavaScript bestätigt oder sich abmeldet, sieht die geänderten Seiten.
+- „Mails an Leser“ → „Meldungen im Formular“: jede Meldung der Formulare und der Bot-Prüfung lässt sich umformulieren,
+  auch über den Assistenten.
+- Unverändert bleibt alles wie bisher. Meldungen, die das Formular selbst zeigt, wirken auf Websites erst, wenn der
+  Code dort neu kopiert wird.
+
 ### Neu: Speicher für Bilder und PDFs
 - „Medien“ zeigt oben, wie viel Speicher belegt ist. Ab 90 % steht dort ein Hinweis; ist er voll, ist Hochladen
   gesperrt, auch für Assistenten, mit einem Satz, was man löschen kann.

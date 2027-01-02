@@ -5357,3 +5357,41 @@ influenced; no exception was decided.
   cannot both slip through.
 - **Not checked:** media copied along when sends are assigned to another newsletter, and photos taken over from the old
   table at start. **Reason:** nothing new is uploaded there, and a move must not fail half way.
+
+## 2027-01-02 – The last fixed texts are editable (card 7B2A7130)
+
+Replaces the „Still fixed“ point of the entry „Every state of a reader page …“ above. **Reason:** Lino 29.12.: „Es geht
+nicht dass elemente existieren die man nicht beeinflussen kann“.
+
+- **Texts without a newsletter count for the whole installation** and stand once: „Mails an Leser“, group „Für die ganze
+  Installation“ (keys `installation-<kind>`, MCP `signup_mail_*` without a newsletter). Only a superadmin reads and
+  changes them; they are stored with the first newsletter of the first customer (no new table).
+- **Unchanged, everything goes out and looks as before.** Only a published own text replaces it.
+- **Pages without JavaScript use the same reader page as with it** (confirm, confirmed, already, link expired,
+  unsubscribed, preregistration) – no second version. **Own pages** only where there is none: answers to a form sent
+  without the script, link from a test mail, deleted list.
+- **Messages of the forms and the bot check** are one line each per newsletter („Mails an Leser“ → „Meldungen im
+  Formular“, MCP `reader_messages`, `reader_message_save`, table `reader_messages`, migration 0111). They apply at once,
+  without a test step. Replaced in one place: the answers to readers are searched for the program's words, so a new
+  message belongs into the list in `src/reader_messages.rs`.
+- **Words a form shows by itself** (missing or wrong address, missing tick, not sent) travel with the form code
+  (`data-nl-…`). Code already on a website keeps the old words until it is copied again; the page says so. The thanks
+  come with the server's answer and change at once (except PHP code).
+
+Checked places and where each is changed:
+
+| Text | Where to change |
+|---|---|
+| Mails: setup link after a reset, „Passwort vergessen“, sign-in code, new device, account locked, confirm new address, address changed, delete code, sender probe, mail server test | installation group |
+| Invitation, send report, account notice, signup, welcome, unsubscribe link, already subscribed | as before (per newsletter) |
+| No-JS: confirm, confirmed, already, link expired, unsubscribed, invalid unsubscribe link, paused, error, preregistration (confirm, confirmed, left, invalid) | the reader page of that state |
+| No-JS: form gone, not sent, test mail link, deleted list | installation group |
+| No-JS: too many attempts, form sent but not yet arrived | „Weitere Seiten“ of the newsletter |
+| Form and bot check messages, domain hint, thanks | „Meldungen im Formular“ |
+| Reader app states, footer lines, signup page | as before |
+
+Not reader or team texts, stay with the program: administration pages and their messages, OAuth consent pages, the banner
+of the form preview, technical answers of the SDK and MCP, the „Zum Newsletter anmelden“ link and the loading sentence
+inside the copied embed code of system forms (replaced by the form as soon as it loads), placeholder and label of the
+field in the code of forms with own fields (that HTML is the website's to change).
+
