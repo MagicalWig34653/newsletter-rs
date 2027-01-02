@@ -238,8 +238,9 @@ impl Server {
         )
         .await
         .map_err(message)?;
+        let probe = crate::senders::probe_mail(&self.store, &s, &to).await;
         self.mailer
-            .send(&server, crate::senders::probe_mail(&s, &to))
+            .send(&server, probe)
             .await
             .map_err(|e| crate::mailserver::fehler_einfach(&e.to_string()))?;
         self.record_sender(user, self.store.mandant(), "sender.test", s.id)

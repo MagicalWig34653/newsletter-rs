@@ -33,8 +33,24 @@ export type Kind =
   | 'page_tag_invalid'
   | 'access_notice'
   | 'invitation'
-  | 'send_report';
-export type Section = 'signup' | 'system' | 'pages' | 'states' | 'team';
+  | 'send_report'
+  | 'signin_reset'
+  | 'signin_recovery'
+  | 'signin_code'
+  | 'new_device'
+  | 'account_locked'
+  | 'address_confirm'
+  | 'address_changed'
+  | 'delete_code'
+  | 'sender_probe'
+  | 'server_test'
+  | 'page_list_gone'
+  | 'page_form_gone'
+  | 'page_form_failed'
+  | 'page_test_mail'
+  | 'page_form_limit'
+  | 'page_form_partial';
+export type Section = 'signup' | 'system' | 'pages' | 'states' | 'team' | 'account' | 'installation';
 
 export type MailSummary = {
   key: string;
@@ -108,6 +124,8 @@ export const sections: { id: Section; title: string; hint: string }[] = [
   { id: 'pages', title: 'Seiten', hint: 'Die Anmeldeseite und was Leser im Browser sehen, nachdem sie sich eingetragen, bestätigt oder abgemeldet haben.' },
   { id: 'team', title: 'Mails ans Team', hint: 'Mails an Personen, die in der Verwaltung mitarbeiten, nicht an Leser.' },
   { id: 'states', title: 'Weitere Seiten', hint: 'Bestätigen, Abmelden, Vormerkung und was Leser sehen, wenn etwas nicht geht. Gilt für alle Newsletter.' },
+  { id: 'account', title: 'Anmeldung und Zugang', hint: 'Mails zum Anmelden in der Verwaltung und Test-Mails zum Versand.' },
+  { id: 'installation', title: 'Seiten ohne Newsletter', hint: 'Was Leser sehen, wenn ein Link oder Formular zu keinem Newsletter mehr gehört.' },
 ];
 
 export function stateLabel(state: MailState): string {

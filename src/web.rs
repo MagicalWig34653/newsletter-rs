@@ -303,6 +303,9 @@ impl App {
         } else {
             customer::by_key(&self.o.store, kennung).await
         };
+        if let Ok(c) = &gefunden {
+            crate::reader_messages::note(c.id);
+        }
         gefunden.map_err(|e| match e {
             StoreError::NotFound => (StatusCode::NOT_FOUND, "Nicht gefunden").into_response(),
             e => failure("read newsletter", e),
@@ -401,10 +404,7 @@ pub fn router(o: Options) -> Router {
         .route("/subscribe", get(first_signup_spa))
         .route("/subscribe/{newsletter}", get(newsletter_spa))
         .route("/confirm", get(first_spa).post(confirm_without_script))
-        .route(
-            crate::signup_mails::TEST_PAGE,
-            get(crate::signup_mails::test_page),
-        )
+        .route(crate::signup_mails::TEST_PAGE, get(test_page))
         .route("/test-mail.css", get(crate::signup_mails::test_page_css))
         // POST on the unsubscribe link: one-click unsubscribe of mail programs (RFC 8058), without JavaScript.
         .route("/unsubscribe", get(first_spa).post(one_click))
@@ -469,6 +469,10 @@ pub fn router(o: Options) -> Router {
         .layer(axum::middleware::from_fn_with_state(
             app.clone(),
             crate::reader_symbol::head_links,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            crate::reader_messages::layer,
         ))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(axum::middleware::map_response(security_headers))
@@ -747,7 +751,7 @@ async fn page_with_preview(
         .filter(|p| p.is_empty() || p.starts_with('/'));
     let st = a.o.store.fuer(m.id);
     let sender = a.absender_name(m.id).await;
-    let html = button_without_script(path, &sender, html);
+    let html = button_without_script(a, m, path, &sender, html).await;
     let public = &a.o.public_url;
     let preview = crate::link_preview::of(&st, m, public, &sender, below.is_none()).await;
     let url = below.map(|p| format!("{}{p}", m.signup_url(public)));
@@ -772,24 +776,75 @@ async fn customer_signup_spa(
 }
 
 /// Without JavaScript the app shows nothing; the confirmation pages then offer their button as a plain form that posts
-/// to the address of the page (card 8C22F95F). The classes are those of the app's own page and button.
-fn button_without_script(path: &str, sender: &str, html: String) -> String {
-    let (title, button) = match path {
-        "/confirm" => ("Anmeldung bestätigen", "Anmeldung bestätigen"),
-        "/preregistration/confirm" => ("Eintrag bestätigen", "Bestätigen"),
+/// to the address of the page (card 8C22F95F). The classes are those of the app's own page and button. Published own
+/// words of the page „Anmeldung bestätigen“ or „Vormerkung bestätigen“ stand there too (card 7B2A7130).
+async fn button_without_script(
+    a: &App,
+    m: &Customer,
+    path: &str,
+    sender: &str,
+    html: String,
+) -> String {
+    use crate::signup_mails::Kind;
+    let (kind, title, button) = match path {
+        "/confirm" => (
+            Kind::PageConfirm,
+            "Anmeldung bestätigen",
+            "Anmeldung bestätigen",
+        ),
+        "/preregistration/confirm" => (Kind::PageTagConfirm, "Eintrag bestätigen", "Bestätigen"),
         _ => return html,
     };
-    let sender = crate::util::html_escape(sender);
+    let form = |words: &str| {
+        format!(
+            "<form method=\"post\"><button type=\"submit\" class=\"min-h-[54px] w-full cursor-pointer rounded-md \
+             bg-primary px-6 py-3 text-[1.0625rem] font-semibold text-primary-foreground\">{}</button></form>",
+            crate::util::html_escape(words)
+        )
+    };
+    let signup = m.signup_url(&a.o.public_url);
+    let input = crate::signup_mails::PageInput {
+        customer: m,
+        newsletter: None,
+        sender,
+        signup_url: &signup,
+        tag: "",
+    };
+    let own = crate::signup_mails::installation::published_page(&a.o.store, kind, &input).await;
+    let inner = match own {
+        Some(page) => {
+            let words = page.controls.clone().unwrap_or_default();
+            let prompt = words.prompt.map_or_else(String::new, |p| {
+                format!(
+                    "<p class=\"page-text\">{}</p>",
+                    crate::util::html_escape(&p)
+                )
+            });
+            let button = words.button.unwrap_or_else(|| button.into());
+            format!(
+                "<div class=\"reader-page\">{}</div>",
+                crate::signup_mails::installation::page_body(
+                    &page,
+                    sender,
+                    &format!("{prompt}{}", form(&button))
+                )
+                // The app's styles take the size from a bare heading; the app writes its own with these classes.
+                .replacen("<h1>", "<h1 class=\"mb-5 text-2xl font-semibold\">", 1)
+            )
+        }
+        None => format!(
+            "<p class=\"mb-7 text-lg font-bold text-primary\">{}</p>\
+             <h1 class=\"mb-5 text-2xl font-semibold\">{title}</h1>{}",
+            crate::util::html_escape(sender),
+            form(button)
+        ),
+    };
     html.replace(
         "</body>",
         &format!(
             "<noscript><main class=\"flex min-h-screen justify-center px-4 py-[clamp(16px,6vh,72px)]\">\
              <div class=\"h-fit w-full max-w-xl rounded-xl border border-border bg-card p-[clamp(24px,6vw,48px)] shadow-(--schatten)\">\
-             <p class=\"mb-7 text-lg font-bold text-primary\">{sender}</p>\
-             <h1 class=\"mb-5 text-2xl font-semibold\">{title}</h1>\
-             <form method=\"post\"><button type=\"submit\" class=\"min-h-[54px] w-full cursor-pointer rounded-md \
-             bg-primary px-6 py-3 text-[1.0625rem] font-semibold text-primary-foreground\">{button}</button></form>\
-             </div></main></noscript></body>"
+             {inner}</div></main></noscript></body>"
         ),
     )
 }
@@ -804,23 +859,118 @@ fn form_answer(status: StatusCode, title: &str, text: &str) -> Response {
     plain_page(status, title, text, "")
 }
 
-fn already_page() -> Response {
-    form_answer(
+/// Which newsletter a link belongs to: the one of its token, else the one in the address, else the installation's.
+async fn link_customer(a: &App, uri: &axum::http::Uri, token: &str) -> u64 {
+    if let Ok(Some(id)) = crate::link_address::token_customer(&a.o.store, token).await {
+        return id;
+    }
+    let key = uri
+        .path()
+        .strip_prefix("/c/")
+        .and_then(|p| p.split('/').next());
+    match key {
+        Some(key) => match a.kunde(key).await {
+            Ok(c) => c.id,
+            Err(_) => crate::mailserver::MANDANT,
+        },
+        None => crate::mailserver::MANDANT,
+    }
+}
+
+/// The published own words of a page as the answer to a request without JavaScript; `None`: nobody changed it. `tag`
+/// fills the page about a preregistration.
+async fn own_answer(
+    a: &App,
+    status: StatusCode,
+    customer_id: u64,
+    newsletter: Option<u64>,
+    kind: crate::signup_mails::Kind,
+    tag: &str,
+) -> Option<Response> {
+    let customer = a.o.store.fuer(customer_id).customer().await.ok()?;
+    let sender = a.absender_name(customer_id).await;
+    let n = match newsletter {
+        Some(id) => a.o.store.newsletter(id).await.ok(),
+        None => None,
+    };
+    let signup = customer.signup_url(&a.o.public_url);
+    let input = crate::signup_mails::PageInput {
+        customer: &customer,
+        newsletter: n.as_ref(),
+        sender: &sender,
+        signup_url: &signup,
+        tag,
+    };
+    let page = crate::signup_mails::installation::published_page(&a.o.store, kind, &input).await?;
+    let body = crate::signup_mails::installation::page_body(&page, &sender, "");
+    let html = crate::signup_mails::installation::document(&page.title, &body, customer.color());
+    Some(plain_response(status, html))
+}
+
+/// Published own words where there are some, otherwise the usual answer.
+async fn answer_page(
+    a: &App,
+    status: StatusCode,
+    customer_id: u64,
+    newsletter: Option<u64>,
+    kind: crate::signup_mails::Kind,
+    title: &str,
+    text: &str,
+) -> Response {
+    match own_answer(a, status, customer_id, newsletter, kind, "").await {
+        Some(r) => r,
+        None => form_answer(status, title, text),
+    }
+}
+
+async fn already_page(a: &App, customer_id: u64) -> Response {
+    answer_page(
+        a,
         StatusCode::OK,
+        customer_id,
+        None,
+        crate::signup_mails::Kind::PageAlready,
         "Sie sind schon angemeldet",
         "Ihre Anmeldung ist bereits bestätigt, Sie müssen nichts weiter tun.",
     )
+    .await
 }
 
 /// A link that is not known here, as the answer to a button pressed without JavaScript.
-pub(crate) fn dead_link_page() -> Response {
-    form_answer(StatusCode::NOT_FOUND, LINK_DEAD.0, LINK_DEAD.1)
+pub(crate) async fn dead_link_page(a: &App, customer_id: u64) -> Response {
+    dead_link(a, StatusCode::NOT_FOUND, customer_id).await
 }
 
-fn form_error_page(e: StoreError) -> Response {
+async fn dead_link(a: &App, status: StatusCode, customer_id: u64) -> Response {
+    answer_page(
+        a,
+        status,
+        customer_id,
+        None,
+        crate::signup_mails::Kind::PageLinkExpired,
+        LINK_DEAD.0,
+        LINK_DEAD.1,
+    )
+    .await
+}
+
+async fn paused_page(a: &App, customer_id: u64) -> Response {
+    answer_page(
+        a,
+        StatusCode::SERVICE_UNAVAILABLE,
+        customer_id,
+        None,
+        crate::signup_mails::Kind::PageClosed,
+        "Zurzeit keine Anmeldung",
+        PAUSED,
+    )
+    .await
+}
+
+async fn form_error_page(a: &App, customer_id: u64, e: StoreError) -> Response {
     match e {
-        StoreError::NotFound => form_answer(StatusCode::NOT_FOUND, LINK_DEAD.0, LINK_DEAD.1),
-        StoreError::Expired => form_answer(StatusCode::GONE, LINK_DEAD.0, LINK_DEAD.1),
+        StoreError::NotFound => dead_link(a, StatusCode::NOT_FOUND, customer_id).await,
+        StoreError::Expired => dead_link(a, StatusCode::GONE, customer_id).await,
         e => failure("Confirm without script", e),
     }
 }
@@ -828,15 +978,13 @@ fn form_error_page(e: StoreError) -> Response {
 async fn confirm_without_script(
     State(a): St,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    uri: axum::http::Uri,
     headers: HeaderMap,
     Query(q): Query<TokenParam>,
 ) -> Response {
+    let owner = link_customer(&a, &uri, &q.token).await;
     if paused_token(&a, &q.token).await.is_some() {
-        return form_answer(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Zurzeit keine Anmeldung",
-            PAUSED,
-        );
+        return paused_page(&a, owner).await;
     }
     let ip = client_ip(&headers, peer, &a.o.installation.proxys());
     let confirmed =
@@ -845,48 +993,71 @@ async fn confirm_without_script(
             .await;
     match confirmed {
         Ok((c, id)) => match welcome(&a, &c, id).await {
-            Ok(_) => form_answer(
-                StatusCode::OK,
-                "Sie sind angemeldet",
-                "Sie können diese Seite schließen.",
-            ),
+            Ok(_) => {
+                answer_page(
+                    &a,
+                    StatusCode::OK,
+                    c.mandant_id,
+                    id,
+                    crate::signup_mails::Kind::PageConfirmed,
+                    "Sie sind angemeldet",
+                    "Sie können diese Seite schließen.",
+                )
+                .await
+            }
             Err(r) => r,
         },
-        Err(StoreError::NotFound) if already(&a, &q.token).await => already_page(),
-        Err(e) => form_error_page(e),
+        Err(StoreError::NotFound) if already(&a, &q.token).await => already_page(&a, owner).await,
+        Err(e) => form_error_page(&a, owner, e).await,
     }
 }
 
 async fn preregister_without_script(
     State(a): St,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    uri: axum::http::Uri,
     headers: HeaderMap,
     Query(q): Query<TokenParam>,
 ) -> Response {
+    let owner = link_customer(&a, &uri, &q.token).await;
     if paused_token(&a, &q.token).await.is_some() {
-        return form_answer(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Zurzeit keine Anmeldung",
-            PAUSED,
-        );
+        return paused_page(&a, owner).await;
     }
     match a.o.store.preregistration_confirmed(&q.token).await {
-        Ok(true) => return already_page(),
+        Ok(true) => return already_page(&a, owner).await,
         Ok(false) => {}
         Err(e) => return failure("Confirm without script", e),
     }
     let ip = client_ip(&headers, peer, &a.o.installation.proxys());
+    // The name of the tag is read before the link is used up.
+    let tag =
+        a.o.store
+            .vormerkung_pruefen(&q.token, (a.o.clock)())
+            .await
+            .unwrap_or_default();
     let done =
         a.o.store
             .vormerkung_bestaetigen(&q.token, (a.o.clock)(), &ip, ConfirmedBy::Button)
             .await;
     match done {
-        Ok(()) => form_answer(
+        Ok(()) => match own_answer(
+            &a,
             StatusCode::OK,
-            "Ihr Eintrag ist bestätigt",
-            "Sie können diese Seite schließen.",
-        ),
-        Err(e) => form_error_page(e),
+            owner,
+            None,
+            crate::signup_mails::Kind::PageTagConfirmed,
+            &tag,
+        )
+        .await
+        {
+            Some(r) => r,
+            None => form_answer(
+                StatusCode::OK,
+                "Ihr Eintrag ist bestätigt",
+                "Sie können diese Seite schließen.",
+            ),
+        },
+        Err(e) => form_error_page(&a, owner, e).await,
     }
 }
 
@@ -967,18 +1138,40 @@ pub(crate) async fn deleted_link(a: &App, key: &str, uri: &axum::http::Uri) -> O
         Ok(Some(m)) => {
             Redirect::to(&format!("{}{page}?{query}", m.base_url(&a.o.public_url))).into_response()
         }
-        Ok(None) => gone_page(),
+        Ok(None) => gone_page(a).await,
         Err(e) => failure("Read customer of link", e),
     })
 }
 
-pub(crate) fn gone_page() -> Response {
-    plain_page(
+pub(crate) async fn gone_page(a: &App) -> Response {
+    installation_answer(
+        a,
         StatusCode::OK,
+        crate::signup_mails::Kind::PageListGone,
         "Diese Liste gibt es nicht mehr, Sie bekommen keine Mails mehr.",
         "Den Newsletter, aus dem dieser Link stammt, gibt es nicht mehr. Sie müssen nichts tun.",
-        "",
     )
+    .await
+}
+
+/// A page of the installation: published own words where there are some.
+pub(crate) async fn installation_answer(
+    a: &App,
+    status: StatusCode,
+    kind: crate::signup_mails::Kind,
+    title: &str,
+    text: &str,
+) -> Response {
+    answer_page(
+        a,
+        status,
+        crate::mailserver::MANDANT,
+        None,
+        kind,
+        title,
+        text,
+    )
+    .await
 }
 
 /// The page of a newsletter; non-public and unknown ones do not exist.
@@ -1184,6 +1377,7 @@ async fn settings(
             newsletter: None,
             sender: &sender,
             signup_url: &signup_url,
+            tag: "",
         },
     )
     .await;
@@ -1221,6 +1415,12 @@ async fn settings(
     // Confirmation and unsubscribe pages use this too; they must not lead to a page that is switched off.
     if !m.signup_page {
         v["signup_page"] = json!(false);
+    }
+    // Own words for what the form says by itself.
+    match a.o.store.fuer(m.id).reader_messages().await {
+        Ok(own) if !own.in_form().is_empty() => v["messages"] = json!(own.in_form()),
+        Ok(_) => {}
+        Err(e) => return failure("Read own messages", e),
     }
     // The page shows "no sign-up at the moment" instead of the form.
     if m.archived_at.is_some() {
@@ -1264,6 +1464,7 @@ async fn signup_form(
         newsletter,
         sender: &sender,
         signup_url: &signup_url,
+        tag: "",
     };
     crate::signup_mails::signup_page(&a.o.store.fuer(customer.id), &input).await
 }
@@ -1949,6 +2150,7 @@ async fn reader_page(
         newsletter,
         sender: &sender,
         signup_url: &signup_url,
+        tag: "",
     };
     json!(crate::signup_mails::reader_page(&a.o.store.fuer(kunde.id), kind, &input).await)
 }
@@ -1968,6 +2170,7 @@ async fn pending_page(a: &App, kunde: &Customer, wahl: &[Newsletter]) -> Value {
                         newsletter: None,
                         sender: &sender,
                         signup_url: &signup_url,
+                        tag: "",
                     }
                 )
                 .await
@@ -2795,32 +2998,44 @@ async fn form_without_script(
 ) -> Response {
     let ip = client_ip(headers, peer, &a.o.installation.proxys());
     if !a.allow(&limit_key(&ip), (a.o.clock)()) {
-        return plain_page(
+        let customer = match a.o.store.way_public(public_id).await {
+            Ok((id, _)) => id,
+            Err(_) => crate::mailserver::MANDANT,
+        };
+        return answer_page(
+            a,
             StatusCode::TOO_MANY_REQUESTS,
+            customer,
+            None,
+            crate::signup_mails::Kind::PageFormLimit,
             "Das waren zu viele Versuche",
             "Ihre Anmeldung ist nicht angekommen, es wurde nichts gespeichert. Bitte warten Sie kurz.",
-            "",
-        );
+        )
+        .await;
     }
     let customer_id = match a.o.store.way_public(public_id).await {
         Ok((id, _)) => id,
         Err(StoreError::NotFound) => {
-            return plain_page(
+            return installation_answer(
+                a,
                 StatusCode::NOT_FOUND,
+                crate::signup_mails::Kind::PageFormGone,
                 "Dieses Formular gibt es nicht mehr",
                 "Ihre Anmeldung ist nicht angekommen, es wurde nichts gespeichert.",
-                "",
-            );
+            )
+            .await;
         }
         Err(e) => {
             tracing::error!("Read opt-in form: {e}");
-            return plain_page(
+            return installation_answer(
+                a,
                 StatusCode::SERVICE_UNAVAILABLE,
+                crate::signup_mails::Kind::PageFormFailed,
                 "Das hat gerade nicht geklappt",
                 "Ihre Anmeldung ist nicht angekommen, es wurde nichts gespeichert. Bitte versuchen Sie es später \
                  noch einmal.",
-                "",
-            );
+            )
+            .await;
         }
     };
     let signup = match a.o.store.fuer(customer_id).customer().await {
@@ -2836,6 +3051,18 @@ async fn form_without_script(
             crate::util::html_escape(&url)
         )
     });
+    if let Some(r) = own_answer(
+        a,
+        StatusCode::BAD_REQUEST,
+        customer_id,
+        None,
+        crate::signup_mails::Kind::PageFormPartial,
+        "",
+    )
+    .await
+    {
+        return r;
+    }
     plain_page(
         StatusCode::BAD_REQUEST,
         "Ihre Anmeldung ist noch nicht angekommen",
@@ -3861,25 +4088,29 @@ fn one_click_page(signup: Option<&str>, status: StatusCode, title: &str, text: &
 
 /// Page without script, styled like the reader pages: calm, centred, light or dark by the visitor's setting.
 fn plain_page(status: StatusCode, title: &str, text: &str, more: &str) -> Response {
-    const STYLE: &str = "html{color-scheme:light dark}\
-        body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1.5rem;box-sizing:border-box;\
-        font:16px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:#f6f7f9;color:#1b1f24}\
-        main{box-sizing:border-box;max-width:30rem;width:100%;background:#fff;border:1px solid #d9dde3;border-radius:.75rem;padding:1.75rem}\
-        h1{font-size:1.4rem;line-height:1.25;margin:0 0 .75rem}p{margin:0 0 .75rem}p:last-child{margin-bottom:0}\
-        a{color:#0054a3}\
-        @media(prefers-color-scheme:dark){body{background:#14171b;color:#e8eaed}\
-        main{background:#1d2126;border-color:#343a42}a{color:#7db4f0}}";
-    let html = format!(
-        "<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">\
-         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <meta name=\"color-scheme\" content=\"light dark\"><title>{title}</title>\
-         <style>{STYLE}</style></head>\
-         <body><main><h1>{title}</h1><p>{text}</p>{more}</main></body></html>"
-    );
+    let main = format!("<h1>{title}</h1><p>{text}</p>{more}");
+    plain_response(
+        status,
+        crate::signup_mails::installation::document(title, &main, crate::customer::DEFAULT_COLOR),
+    )
+}
+
+/// Where the links of a test mail and of the preview lead.
+async fn test_page(State(a): St) -> Response {
+    let kind = crate::signup_mails::Kind::PageTestMail;
+    let id = crate::mailserver::MANDANT;
+    match own_answer(&a, StatusCode::OK, id, None, kind, "").await {
+        Some(r) => r,
+        None => crate::signup_mails::test_page().await.into_response(),
+    }
+}
+
+/// A page the server built, with the policy for a page without script.
+fn plain_response(status: StatusCode, html: String) -> Response {
     let mut r = (status, Html(html)).into_response();
     let h = r.headers_mut();
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    // Only fixed text and no script: the inline style of this one page may be allowed.
+    // Only what the program built and no script: the inline style of this one page may be allowed.
     h.insert(
         "content-security-policy",
         HeaderValue::from_static(
@@ -3900,35 +4131,60 @@ async fn one_click_preregistration(
 ) -> Response {
     let signup = signup_path(&a, &uri, host.as_ref(), "/preregistration/unsubscribe").await;
     let now = (a.o.clock)();
+    let owner = link_customer(&a, &uri, &q.token).await;
+    use crate::signup_mails::Kind;
     let done = match a.o.store.abmelden(&q.token, now, false).await {
-        Ok(r) if r.weitere.is_empty() => Ok(NOTHING_MORE.to_string()),
-        Ok(r) => Ok(unsubscribed_text(&a, r.newsletter).await),
+        Ok(r) if r.weitere.is_empty() => Ok((
+            NOTHING_MORE.to_string(),
+            Kind::PageUnsubscribed,
+            None,
+            String::new(),
+        )),
+        Ok(r) => Ok((
+            unsubscribed_text(&a, r.newsletter).await,
+            Kind::PageUnsubscribed,
+            r.newsletter,
+            String::new(),
+        )),
         // An entry that never became a person: only the entry itself.
         Err(StoreError::NotFound) => {
+            let tag =
+                a.o.store
+                    .austragen_pruefen(&q.token)
+                    .await
+                    .unwrap_or_default();
             let left = a.o.store.austragen(&q.token, now).await;
-            left.map(|()| NOTHING_MORE.to_string())
+            left.map(|()| (NOTHING_MORE.to_string(), Kind::PageTagLeft, None, tag))
         }
         Err(e) => Err(e),
     };
     match done {
-        Ok(text) => one_click_page(
-            signup.as_deref(),
-            StatusCode::OK,
-            "Sie sind abgemeldet",
-            &text,
-        ),
+        Ok((text, kind, newsletter, tag)) => {
+            match own_answer(&a, StatusCode::OK, owner, newsletter, kind, &tag).await {
+                Some(r) => r,
+                None => one_click_page(
+                    signup.as_deref(),
+                    StatusCode::OK,
+                    "Sie sind abgemeldet",
+                    &text,
+                ),
+            }
+        }
         Err(e) => {
             tracing::warn!("one-click removal: {e}");
-            let status = match e {
-                crate::store::StoreError::NotFound => StatusCode::NOT_FOUND,
-                _ => StatusCode::SERVICE_UNAVAILABLE,
+            let (status, kind) = match e {
+                crate::store::StoreError::NotFound => (StatusCode::NOT_FOUND, Kind::PageTagInvalid),
+                _ => (StatusCode::SERVICE_UNAVAILABLE, Kind::PageError),
             };
-            one_click_page(
-                signup.as_deref(),
-                status,
-                "Das hat leider nicht geklappt",
-                "Wir konnten den Eintrag mit diesem Link nicht löschen.",
-            )
+            match own_answer(&a, status, owner, None, kind, "").await {
+                Some(r) => r,
+                None => one_click_page(
+                    signup.as_deref(),
+                    status,
+                    "Das hat leider nicht geklappt",
+                    "Wir konnten den Eintrag mit diesem Link nicht löschen.",
+                ),
+            }
         }
     }
 }
@@ -3961,10 +4217,26 @@ async fn one_click(
 ) -> Response {
     let signup = signup_path(&a, &uri, host.as_ref(), "/unsubscribe").await;
     let page = |status, title, text| one_click_page(signup.as_deref(), status, title, text);
+    let owner = link_customer(&a, &uri, &q.token).await;
+    use crate::signup_mails::Kind;
     match a.o.store.abmelden(&q.token, (a.o.clock)(), false).await {
         Ok(r) => {
-            let text = unsubscribed_text(&a, r.newsletter).await;
-            page(StatusCode::OK, "Sie sind abgemeldet", &text)
+            let done = own_answer(
+                &a,
+                StatusCode::OK,
+                owner,
+                r.newsletter,
+                Kind::PageUnsubscribed,
+                "",
+            )
+            .await;
+            match done {
+                Some(r) => r,
+                None => {
+                    let text = unsubscribed_text(&a, r.newsletter).await;
+                    page(StatusCode::OK, "Sie sind abgemeldet", &text)
+                }
+            }
         }
         Err(e @ (StoreError::NotFound | StoreError::Expired)) => {
             // A mail program unsubscribing from a deleted customer: nothing comes any more, so this succeeded.
@@ -3979,21 +4251,29 @@ async fn one_click(
                     Ok(true)
                 )
             {
-                return gone_page();
+                return gone_page(&a).await;
             }
-            page(
-                StatusCode::NOT_FOUND,
-                "Dieser Link ist nicht mehr gültig",
-                "Wir können diesen Abmelde-Link leider nicht zuordnen.",
-            )
+            let kind = Kind::PageUnsubscribeInvalid;
+            match own_answer(&a, StatusCode::NOT_FOUND, owner, None, kind, "").await {
+                Some(r) => r,
+                None => page(
+                    StatusCode::NOT_FOUND,
+                    "Dieser Link ist nicht mehr gültig",
+                    "Wir können diesen Abmelde-Link leider nicht zuordnen.",
+                ),
+            }
         }
         Err(e @ (StoreError::Db(_) | StoreError::State(_) | StoreError::Forbidden(_))) => {
             tracing::error!("One-click unsubscribe: {e}");
-            page(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Das hat leider nicht geklappt",
-                "Bitte versuchen Sie es später noch einmal.",
-            )
+            let status = StatusCode::SERVICE_UNAVAILABLE;
+            match own_answer(&a, status, owner, None, Kind::PageError, "").await {
+                Some(r) => r,
+                None => page(
+                    status,
+                    "Das hat leider nicht geklappt",
+                    "Bitte versuchen Sie es später noch einmal.",
+                ),
+            }
         }
     }
 }

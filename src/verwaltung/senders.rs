@@ -253,7 +253,7 @@ pub(super) async fn test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         Err(e) => return store_fehler("Read mail server", e),
     };
     let recipient = s.benutzer.email.clone();
-    let mail = crate::senders::probe_mail(&sender, &recipient);
+    let mail = crate::senders::probe_mail(&a.o.store, &sender, &recipient).await;
     let click = mail_prompt!(
         a,
         s,

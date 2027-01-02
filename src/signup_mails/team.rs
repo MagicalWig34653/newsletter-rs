@@ -5,7 +5,7 @@
 use super::*;
 use crate::mail_blocks::or_usual;
 
-pub(super) const SETUP_LINK: Placeholder = Placeholder {
+pub const SETUP_LINK: Placeholder = Placeholder {
     code: "{{setup_link}}",
     label: "Einrichtungslink",
     required: true,
@@ -15,7 +15,7 @@ pub(super) const ADMIN_LINK: Placeholder = Placeholder {
     label: "Link zur Verwaltung",
     required: true,
 };
-pub(super) const VALID_FOR: Placeholder = Placeholder {
+pub const VALID_FOR: Placeholder = Placeholder {
     code: "{{valid_for}}",
     label: "Gültigkeit",
     required: false,
@@ -59,6 +59,13 @@ pub struct TeamValues {
 }
 
 impl TeamValues {
+    pub(super) fn of(values: Vec<(&'static str, String)>) -> TeamValues {
+        TeamValues {
+            values,
+            advice: None,
+        }
+    }
+
     pub fn invitation(link: &str, valid_for: &str) -> TeamValues {
         TeamValues {
             values: vec![

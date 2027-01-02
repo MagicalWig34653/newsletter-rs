@@ -539,21 +539,13 @@ pub fn outgoing(mut server: Mailserver, sender: &Sender) -> Mailserver {
 }
 
 /// The test mail of the page „Absender“: its original is handed back to check the signature.
-pub fn probe_mail(sender: &Sender, to: &str) -> crate::mailer::Mail {
-    crate::mailer::Mail {
-        to: to.to_string(),
-        subject: format!("Test-Mail von „{}“", sender.name),
-        body: format!(
-            "Guten Tag,\n\ndiese Test-Mail prüft die Unterschrift des Absenders {} <{}>.\n\n\
-             So geht es weiter: Wählen Sie bei dieser Mail „Original anzeigen“ (heißt auch „Nachrichtenquelle“ \
-             oder „Original herunterladen“) und speichern Sie sie als Datei oder kopieren Sie den ganzen Text. Geben Sie ihn in der Verwaltung unter „Absender“ zur Prüfung \
-             zurück.\n",
-            sender.name, sender.address
-        ),
-        headers: vec![],
-        html: None,
-        inline: vec![],
-    }
+pub async fn probe_mail(store: &Store, sender: &Sender, to: &str) -> crate::mailer::Mail {
+    let values = vec![(
+        crate::signup_mails::installation::SENDER_ADDRESS.code,
+        sender.address.clone(),
+    )];
+    let kind = crate::signup_mails::Kind::SenderProbe;
+    crate::signup_mails::account_mail(store, kind, &sender.name, values, to).await
 }
 
 /// The DNS check of a sender: the records and the resulting state, stored for lists and the send warning.

@@ -18,6 +18,7 @@
   import Tags from './seiten/Tags.svelte';
   import Forms from './seiten/Forms.svelte';
   import SignupMails from './seiten/SignupMails.svelte';
+  import ReaderMessages from './seiten/ReaderMessages.svelte';
   import SignupMail from './seiten/SignupMail.svelte';
   import Entwuerfe from './seiten/Entwuerfe.svelte';
   import DraftEditor from './seiten/DraftEditor.svelte';
@@ -97,7 +98,7 @@
       {:else if bereich.id === 'forms'}
         <Forms />
       {:else if bereich.id === 'signup-mails'}
-        {#if teile[1]}<SignupMail mailKey={teile[1]} />{:else}<SignupMails />{/if}
+        {#if teile[1] === 'messages'}<ReaderMessages />{:else if teile[1]}<SignupMail mailKey={teile[1]} />{:else}<SignupMails />{/if}
       {:else if bereich.id === 'entwuerfe'}
         {#if teile[1]}<DraftEditor id={teile[1]} />{:else}<Entwuerfe />{/if}
       {:else if bereich.id === 'vorlagen'}

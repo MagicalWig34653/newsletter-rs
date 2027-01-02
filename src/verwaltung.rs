@@ -200,6 +200,11 @@ pub(crate) fn routes() -> Router<Arc<App>> {
             "/admin/api/contact-groups/{id}/members",
             post(contact_groups::members),
         )
+        .route("/admin/api/reader-messages", get(signup_mails::messages))
+        .route(
+            "/admin/api/reader-messages/{key}",
+            post(signup_mails::save_message),
+        )
         .route("/admin/api/signup-mails", get(signup_mails::list))
         .route(
             "/admin/api/signup-mails/{key}",
@@ -1141,21 +1146,14 @@ async fn konto_sperre_melden(a: &App, user_id: u64) {
         return;
     };
     for to in an {
-        let sender = &ms.absender_name;
-        let mail = crate::mailer::Mail {
-            to,
-            subject: format!("Anmeldung gesperrt: {wer} ({sender})"),
-            body: format!(
-                "Guten Tag,\n\nfür den Zugang von {wer} zur Newsletter-Verwaltung gab es sehr viele \
-                 gescheiterte Anmeldungen. Die Anmeldung ist deshalb für 60 Minuten gesperrt.\n\n\
-                 Die Sperre endet von selbst. Wenn {wer} dringend hinein muss, hilft „Link per E-Mail \
-                 anfordern“ auf der Anmeldeseite. Ist ein Gerät verloren gegangen, sperren Sie den Zugang \
-                 in der Verwaltung.\n\nFreundliche Grüße\n{sender}\n"
-            ),
-            headers: vec![],
-            html: None,
-            inline: vec![],
-        };
+        let mail = crate::signup_mails::account_mail(
+            &a.o.store,
+            crate::signup_mails::Kind::AccountLocked,
+            &ms.absender_name,
+            vec![(crate::signup_mails::installation::PERSON.code, wer.clone())],
+            &to,
+        )
+        .await;
         a.outbox.send("Account lock notice", ms.clone(), mail);
     }
 }
@@ -1357,16 +1355,6 @@ pub(crate) enum LinkArt {
 }
 
 /// Subject of a link mail; the prompt before sending names it, too.
-fn link_betreff(sender: &str, art: LinkArt) -> String {
-    match art {
-        LinkArt::Einladung => zugang_betreff(sender),
-        LinkArt::Reset => format!("Neuer Zugangslink für die Newsletter-Verwaltung von {sender}"),
-        LinkArt::Wiederherstellung => {
-            format!("Zugang zur Newsletter-Verwaltung von {sender}")
-        }
-    }
-}
-
 /// The usual invitation, as it goes out while nobody changed it under "Mails an Leser".
 pub(crate) fn invitation_mail(
     sender: &str,
@@ -1374,7 +1362,22 @@ pub(crate) fn invitation_mail(
     to: &str,
     link: &str,
 ) -> crate::mailer::Mail {
-    link_mail(sender, accent, to, link, LinkArt::Einladung)
+    let dauer = "48 Stunden";
+    let ignore = crate::admin_mail::INVITATION_UNEXPECTED;
+    crate::mailer::Mail {
+        to: to.to_string(),
+        subject: zugang_betreff(sender),
+        body: format!(
+            "Guten Tag,\n\nfür Sie wurde ein Zugang zur Newsletter-Verwaltung angelegt. Über diesen Link wählen Sie, \
+             wie Sie sich künftig anmelden: mit einem Passwort oder mit einem Passkey (Fingerabdruck, \
+             Gesichtserkennung oder Geräte-PIN):\n{link}\n\n\
+             Der Link ist {dauer} gültig und nur einmal verwendbar. {ignore}\n\n\
+             Freundliche Grüße\n{sender}\n"
+        ),
+        headers: vec![],
+        html: Some(crate::admin_mail::invitation(sender, accent, link, dauer)),
+        inline: vec![],
+    }
 }
 
 /// The mail for a setup link of this customer: an invitation in its own words where somebody published some.
@@ -1386,67 +1389,28 @@ pub(crate) async fn setup_mail(
     art: LinkArt,
 ) -> crate::mailer::Mail {
     use crate::signup_mails::{Kind, TeamValues, team};
-    if matches!(art, LinkArt::Einladung) {
-        let values = TeamValues::invitation(link, &stunden_text(benutzer::einladung_ttl()));
-        if let Some(mail) = team::own_mail(st, Kind::Invitation, None, sender, values, to).await {
-            return mail;
+    let (kind, valid_for) = match art {
+        LinkArt::Einladung => {
+            let values = TeamValues::invitation(link, &stunden_text(benutzer::einladung_ttl()));
+            let own = team::own_mail(st, Kind::Invitation, None, sender, values, to).await;
+            return match own {
+                Some(mail) => mail,
+                None => invitation_mail(sender, &accent_of(st).await, to, link),
+            };
         }
-    }
-    link_mail(sender, &accent_of(st).await, to, link, art)
+        LinkArt::Reset => (Kind::SignInReset, "48 Stunden"),
+        LinkArt::Wiederherstellung => (Kind::SignInRecovery, "60 Minuten"),
+    };
+    let values = vec![
+        (team::SETUP_LINK.code, link.to_string()),
+        (team::VALID_FOR.code, valid_for.to_string()),
+    ];
+    crate::signup_mails::account_mail(st, kind, sender, values, to).await
 }
 
 /// Subject of that mail, for the prompt before sending.
 async fn setup_subject(st: &crate::store::Store, sender: &str, art: LinkArt) -> String {
     setup_mail(st, sender, "", "", art).await.subject
-}
-
-pub(crate) fn link_mail(
-    sender: &str,
-    accent: &str,
-    to: &str,
-    link: &str,
-    art: LinkArt,
-) -> crate::mailer::Mail {
-    let betreff = link_betreff(sender, art);
-    let (einleitung, dauer) = match art {
-        LinkArt::Einladung => (
-            "für Sie wurde ein Zugang zur Newsletter-Verwaltung angelegt. Über diesen Link wählen Sie, wie Sie \
-             sich künftig anmelden: mit einem Passwort oder mit einem Passkey (Fingerabdruck, \
-             Gesichtserkennung oder Geräte-PIN):",
-            "48 Stunden",
-        ),
-        LinkArt::Reset => (
-            "die Verwaltung setzt Ihren Zugang zurück. Über diesen Link richten Sie ein neues Passwort oder einen \
-             neuen Passkey ein. Bis dahin gilt der alte Zugang, danach nicht mehr:",
-            "48 Stunden",
-        ),
-        LinkArt::Wiederherstellung => (
-            "Sie (oder jemand mit Ihrer Adresse) haben „Passwort vergessen“ gewählt oder keinen Passkey zur \
-             Hand. Über diesen Link richten Sie die Anmeldung neu ein:",
-            "60 Minuten",
-        ),
-    };
-    let ignore = match art {
-        LinkArt::Einladung => crate::admin_mail::INVITATION_UNEXPECTED,
-        _ => {
-            "Wenn Sie nichts angefordert haben, können Sie diese E-Mail ignorieren; Ihre Anmeldung bleibt dann, \
-              wie sie ist."
-        }
-    };
-    crate::mailer::Mail {
-        to: to.to_string(),
-        subject: betreff,
-        body: format!(
-            "Guten Tag,\n\n{einleitung}\n{link}\n\n\
-             Der Link ist {dauer} gültig und nur einmal verwendbar. {ignore}\n\n\
-             Freundliche Grüße\n{sender}\n"
-        ),
-        headers: vec![],
-        // Only the invitation is designed so far; the others follow once the draft is approved.
-        html: matches!(art, LinkArt::Einladung)
-            .then(|| crate::admin_mail::invitation(sender, accent, link, dauer)),
-        inline: vec![],
-    }
 }
 
 /// Mail server for mails about the account (see [`benutzer::konto_mandant`]); if the customer has none, that of the
@@ -1501,13 +1465,14 @@ async fn link_anfordern(
         Ok(Some((u, token))) => {
             let link = links::setup_link(&a.o.public_url, &token);
             if let Some(ms) = konto_mailserver(&a, u.id).await {
-                let mail = link_mail(
+                let mail = setup_mail(
+                    &a.o.store,
                     &ms.absender_name,
-                    crate::customer::DEFAULT_COLOR,
                     &u.email,
                     &link,
                     LinkArt::Wiederherstellung,
-                );
+                )
+                .await;
                 a.outbox.send("Sign-in link", ms, mail);
             }
         }
@@ -1765,6 +1730,7 @@ async fn konto_adresse(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     let Some(ms) = konto_mailserver(&a, s.benutzer.id).await else {
         return kein_mailserver();
     };
+    let prompt_subject = anmeldeadresse_betreff(&a.o.store, &ms.absender_name).await;
     let klick = mail_prompt!(
         a,
         s,
@@ -1776,7 +1742,7 @@ async fn konto_adresse(State(a): St, h: HeaderMap, body: Bytes) -> Response {
             content: "Ein Link, mit dem Sie bestätigen, dass die neue Adresse künftig zur Anmeldung gilt."
                 .into(),
             to: email.clone(),
-            subject: anmeldeadresse_betreff(&ms.absender_name),
+            subject: prompt_subject,
             sender: MailPrompt::sender_of(&ms),
             valid_for: Some("60 Minuten".into()),
             note: Some(format!(
@@ -1800,21 +1766,20 @@ async fn konto_adresse(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     match benutzer::adresswechsel_anfordern(&a.o.store, s.benutzer.id, &email, now).await {
         Ok(Some(token)) => {
             let link = links::sign_in_address_link(&a.o.public_url, &token);
-            let (name, sender) = (&s.benutzer.name, ms.absender_name.clone());
-            let mail = crate::mailer::Mail {
-                to: email,
-                subject: anmeldeadresse_betreff(&sender),
-                body: format!(
-                    "Guten Tag {name},\n\nfür Ihren Zugang zur Newsletter-Verwaltung soll künftig diese \
-                     Adresse gelten. Bitte bestätigen Sie das über diesen Link:\n{link}\n\n\
-                     Der Link ist 60 Minuten gültig und nur einmal verwendbar. Bis dahin bleibt alles beim \
-                     Alten. Wenn Sie nichts geändert haben, können Sie diese E-Mail ignorieren.\n\n\
-                     Freundliche Grüße\n{sender}\n"
-                ),
-                headers: vec![],
-                html: None,
-                inline: vec![],
-            };
+            let mail = crate::signup_mails::account_mail(
+                &a.o.store,
+                crate::signup_mails::Kind::AddressConfirm,
+                &ms.absender_name,
+                vec![
+                    (
+                        crate::signup_mails::installation::PERSON.code,
+                        s.benutzer.name.clone(),
+                    ),
+                    (crate::signup_mails::installation::ADDRESS_LINK.code, link),
+                ],
+                &email,
+            )
+            .await;
             klick.done();
             a.outbox.send("Mail to the new sign-in address", ms, mail);
         }
@@ -1825,28 +1790,33 @@ async fn konto_adresse(State(a): St, h: HeaderMap, body: Bytes) -> Response {
     ok(json!({"ergebnis": "gesendet"}))
 }
 
-fn anmeldeadresse_betreff(sender: &str) -> String {
-    format!("Bitte bestätigen: Ihre neue Anmelde-Adresse ({sender})")
+async fn anmeldeadresse_betreff(st: &crate::store::Store, sender: &str) -> String {
+    let kind = crate::signup_mails::Kind::AddressConfirm;
+    crate::signup_mails::account_mail(st, kind, sender, vec![], "")
+        .await
+        .subject
 }
 
-fn address_changed_subject(sender: &str) -> String {
-    format!("Ihre Anmelde-Adresse wurde geändert ({sender})")
+pub(crate) async fn address_changed_subject(st: &crate::store::Store, sender: &str) -> String {
+    let kind = crate::signup_mails::Kind::AddressChanged;
+    crate::signup_mails::account_mail(st, kind, sender, vec![], "")
+        .await
+        .subject
 }
 
 /// The notice to the old address after a change, by the person or by the administration.
-pub(crate) fn address_changed_mail(sender: &str, to: &str, new: &str) -> crate::mailer::Mail {
-    crate::mailer::Mail {
-        to: to.to_string(),
-        subject: address_changed_subject(sender),
-        body: format!(
-            "Guten Tag,\n\nfür Ihren Zugang zur Newsletter-Verwaltung gilt ab jetzt die Adresse \
-             {new}.\n\nWenn Sie das nicht waren, melden Sie sich bitte sofort bei Ihrer \
-             Verwaltung.\n\nFreundliche Grüße\n{sender}\n"
-        ),
-        headers: vec![],
-        html: None,
-        inline: vec![],
-    }
+pub(crate) async fn address_changed_mail(
+    st: &crate::store::Store,
+    sender: &str,
+    to: &str,
+    new: &str,
+) -> crate::mailer::Mail {
+    let values = vec![(
+        crate::signup_mails::installation::NEW_ADDRESS.code,
+        new.to_string(),
+    )];
+    let kind = crate::signup_mails::Kind::AddressChanged;
+    crate::signup_mails::account_mail(st, kind, sender, values, to).await
 }
 
 /// Shows which address the link confirms (changes nothing: mail scanners open links).
@@ -1873,7 +1843,7 @@ async fn adresse_bestaetigen(
         };
     if let Some(ms) = konto_mailserver(&a, uid).await {
         let sender = ms.absender_name.clone();
-        let mail = address_changed_mail(&sender, &alt, &neu);
+        let mail = address_changed_mail(&a.o.store, &sender, &alt, &neu).await;
         a.outbox.send("Notice to the old sign-in address", ms, mail);
     }
     ok(json!({"ergebnis": "geaendert", "email": neu}))
@@ -6509,7 +6479,8 @@ async fn mailserver_aendern(
     // A used server is switched only after the new settings delivered a test mail to the person changing it.
     let tested = async {
         let configs = a.o.store.untested_configs(id, &b, &a.o.schluessel).await?;
-        crate::mailserver::test_configs(&*a.o.mailer, &configs, &s.benutzer.email).await?;
+        crate::mailserver::test_configs(&a.o.store, &*a.o.mailer, &configs, &s.benutzer.email)
+            .await?;
         Ok::<_, StoreError>(!configs.is_empty())
     };
     let test_to = match tested.await {
@@ -6610,6 +6581,9 @@ async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
         );
     }
     let an = s.benutzer.email.clone();
+    let prompt_subject = crate::mailserver::test_mail(&a.o.store, &m, &an)
+        .await
+        .subject;
     let klick = mail_prompt!(
         a,
         s,
@@ -6621,7 +6595,7 @@ async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
             kind: "Test-Mail",
             content: "Eine Probe, ob dieser Mailserver Mails annimmt. Sie geht nur an Sie.".into(),
             to: an.clone(),
-            subject: crate::mailserver::test_mail(&m, &an).subject,
+            subject: prompt_subject,
             sender: MailPrompt::sender_of(&m),
             valid_for: None,
             note: None,
@@ -6632,12 +6606,8 @@ async fn mailserver_test(State(a): St, h: HeaderMap, Path(id): Path<u64>) -> Res
     if let Err(e) = a.o.ziel_pruefen(&m.host, m.port.into()).await {
         return mailserver_fehler("Test mail", e);
     }
-    match a
-        .o
-        .mailer
-        .send(&m, crate::mailserver::test_mail(&m, &an))
-        .await
-    {
+    let probe = crate::mailserver::test_mail(&a.o.store, &m, &an).await;
+    match a.o.mailer.send(&m, probe).await {
         Ok(()) => {
             klick.done();
             log(&a, &s, "mailserver.test", ("mailserver", Some(id)), "").await;

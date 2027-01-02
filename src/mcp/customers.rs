@@ -202,18 +202,20 @@ impl Server {
         let code = lifecycle::new_delete_code(&self.store, id, user, chrono::Utc::now())
             .await
             .map_err(message)?;
-        let mail = crate::mailer::Mail {
-            to: to.clone(),
-            subject: "Code zum endgültigen Löschen".into(),
-            body: format!(
-                "Guten Tag,\n\nder Assistent soll den Newsletter „{name}“ endgültig löschen. Das lässt sich nicht \
-                 rückgängig machen.\n\nCode: {code}\n\nNennen Sie den Code nur, wenn Sie das wirklich wollen. \
-                 Er gilt 30 Minuten.\n"
-            ),
-            headers: vec![],
-            html: None,
-            inline: vec![],
-        };
+        use crate::signup_mails::installation::{CODE, LIST_NAME};
+        let values = vec![
+            (LIST_NAME.code, name.to_string()),
+            (CODE.code, code.to_string()),
+        ];
+        let kind = crate::signup_mails::Kind::DeleteCode;
+        let mail = crate::signup_mails::account_mail(
+            &self.store,
+            kind,
+            &server.absender_name,
+            values,
+            &to,
+        )
+        .await;
         self.mailer
             .send(&server, mail)
             .await

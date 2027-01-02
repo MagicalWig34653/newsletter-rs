@@ -168,6 +168,8 @@
   type Page = { title: string; html: string; whole?: Whole | null; controls?: Controls; after?: string; newsletter?: string };
   // Pages somebody published for a state (card 7B2A7130), by kind; every other state has the words written here.
   let texts = $state<Record<string, Page>>({});
+  // Own words of the newsletter for what the form says by itself.
+  let messages = $state<Record<string, string>>({});
   let page = $state<Page | null>(null);
   function takePage(daten: Record<string, unknown>) {
     const p = daten.page as Page | undefined;
@@ -270,6 +272,7 @@
       if (typeof r.daten.absender === 'string') absender = r.daten.absender;
       signup = (r.daten.signup as Signup | undefined) ?? null;
       texts = (r.daten.texts as Record<string, Page> | undefined) ?? {};
+      messages = (r.daten.messages as Record<string, string> | undefined) ?? {};
       if (typeof r.daten.thema === 'string') topic = r.daten.thema;
       if (Array.isArray(r.daten.liste)) liste = r.daten.liste as Newsletter[];
       if (r.daten.several) several = r.daten.several as typeof several;
@@ -387,10 +390,12 @@
     errorField = '';
     const field = document.getElementById('email') as HTMLInputElement;
     if (!field.checkValidity()) {
-      errorText = field.value ? 'Bitte prüfen Sie Ihre E-Mail-Adresse.' : 'Bitte geben Sie Ihre E-Mail-Adresse ein.';
+      errorText = field.value
+        ? (messages.email_check ?? 'Bitte prüfen Sie Ihre E-Mail-Adresse.')
+        : (messages.email_missing ?? 'Bitte geben Sie Ihre E-Mail-Adresse ein.');
       errorField = 'email';
     } else if (withConsent && !einwilligung) {
-      errorText = 'Bitte setzen Sie das Häkchen.';
+      errorText = messages.checkbox_missing ?? 'Bitte setzen Sie das Häkchen.';
       errorField = 'einwilligung';
     } else return true;
     await tick();
@@ -420,7 +425,7 @@
     await schutzBereit();
     if (loadCheckAgain) {
       sendet = false;
-      await showError({ fehler: 'Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal.', feld: '' });
+      await showError({ fehler: messages.not_sent ?? 'Das hat nicht geklappt. Bitte versuchen Sie es später noch einmal.', feld: '' });
       return;
     }
     const antwort = schutzToken;
@@ -451,7 +456,7 @@
   }
 
   async function showError(daten: Record<string, unknown>) {
-    errorText = String(daten.fehler ?? 'Bitte versuchen Sie es noch einmal.');
+    errorText = String(daten.fehler ?? messages.not_sent ?? 'Bitte versuchen Sie es noch einmal.');
     errorField = String(daten.feld ?? 'email');
     await tick();
     // A wrong address is corrected right there; the field is marked and described by the message.

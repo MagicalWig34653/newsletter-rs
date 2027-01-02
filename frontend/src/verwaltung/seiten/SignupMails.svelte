@@ -25,8 +25,10 @@
   const groups = $derived.by(() => {
     const out: { id: number; name: string; mails: MailSummary[] }[] = [];
     for (const m of mails ?? []) {
-      let g = out.find((x) => x.id === m.newsletter_id);
-      if (!g) out.push((g = { id: m.newsletter_id, name: m.name, mails: [] }));
+      // The texts of the whole installation belong to no newsletter: a group of their own.
+      const id = m.key.startsWith('installation-') ? 0 : m.newsletter_id;
+      let g = out.find((x) => x.id === id);
+      if (!g) out.push((g = { id, name: id ? m.name : 'Für die ganze Installation', mails: [] }));
       g.mails.push(m);
     }
     return out;
@@ -81,5 +83,12 @@
         {/each}
       </section>
     {/each}
+    <section class="flex flex-col gap-2" aria-labelledby="messages-title">
+      <h2 id="messages-title" class="m-0 text-base">Meldungen im Formular</h2>
+      <a class="list-row flex items-center gap-4 rounded-xl border px-4 py-3 no-underline" href={href('/reader-mails/messages')}>
+        <span class="min-w-0 flex-1 text-sm text-muted-foreground">Was Leser beim Eintragen lesen, etwa bei einer falschen Adresse oder wenn die Bot-Prüfung nicht klappt.</span>
+        <span class="flex shrink-0 items-center gap-1 text-sm text-foreground">Bearbeiten<ChevronRight size={16} aria-hidden="true" /></span>
+      </a>
+    </section>
   </div>
 {/if}

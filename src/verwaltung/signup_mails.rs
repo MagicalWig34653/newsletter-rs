@@ -7,6 +7,7 @@ use super::{fehler, kein_mailserver, koerper, log, ok, store_fehler, tor};
 use crate::benutzer::Sitzung;
 use crate::signup_mails::Kind;
 use crate::signup_mails::service::{self, Ctx, Error, Input};
+use crate::store::{Store, StoreError};
 use crate::web::{App, St, api, failure};
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -49,24 +50,80 @@ fn parse(key: &str) -> Result<(u64, Kind), Response> {
         .ok_or_else(|| fehler(StatusCode::NOT_FOUND, "Diese Mail gibt es nicht."))
 }
 
-/// Sets up session, the person's newsletters and the mail from the address.
+/// Where a mail from the address lives. The texts of the whole installation (`installation-<kind>`) are kept with the
+/// first customer and only a superadmin reads or changes them.
+struct Place {
+    store: Store,
+    newsletters: Vec<u64>,
+    installation: bool,
+    newsletter: u64,
+    kind: Kind,
+}
+
+impl Place {
+    fn ctx<'a>(&'a self, public_url: &'a str) -> Ctx<'a> {
+        Ctx {
+            store: &self.store,
+            public_url,
+            newsletters: &self.newsletters,
+            installation: self.installation,
+        }
+    }
+
+    /// What the audit log names: the newsletter, for the installation none.
+    fn object(&self) -> (&'static str, Option<u64>) {
+        if self.installation {
+            ("installation", None)
+        } else {
+            ("newsletter", Some(self.newsletter))
+        }
+    }
+
+    async fn installation(a: &App, kind: Kind) -> Result<Place, Response> {
+        let store = a.o.store.fuer(crate::mailserver::MANDANT);
+        let first = service::first_newsletter(&store)
+            .await
+            .map_err(|e| store_fehler("Read newsletter", e))?
+            .ok_or_else(|| fehler(StatusCode::NOT_FOUND, "Diese Mail gibt es nicht."))?;
+        Ok(Place {
+            store,
+            newsletters: vec![first],
+            installation: true,
+            newsletter: first,
+            kind,
+        })
+    }
+}
+
+async fn place(a: &App, s: &Sitzung, key: &str) -> Result<Place, Response> {
+    let (newsletter, kind) = parse(key)?;
+    if newsletter == 0 {
+        if !s.benutzer.superadmin {
+            return Err(fehler(
+                StatusCode::FORBIDDEN,
+                "Texte für die ganze Installation ändert nur die Verwaltung der Installation.",
+            ));
+        }
+        return Place::installation(a, kind).await;
+    }
+    Ok(Place {
+        store: a.o.store.fuer(s.mandant),
+        newsletters: newsletters(a, s).await?,
+        installation: false,
+        newsletter,
+        kind,
+    })
+}
+
+/// Sets up session and the place of the mail from the address.
 macro_rules! setup {
     ($a:expr, $h:expr, $write:expr, $key:expr) => {{
         let s = tor!($a, $h, $write, Some(RIGHT));
-        let n = match newsletters(&$a, &s).await {
-            Ok(n) => n,
+        match place(&$a, &s, &$key).await {
+            Ok(p) => (s, p),
             Err(r) => return r,
-        };
-        let target = match parse(&$key) {
-            Ok(t) => t,
-            Err(r) => return r,
-        };
-        (s, n, target)
+        }
     }};
-}
-
-fn object(newsletter: u64) -> (&'static str, Option<u64>) {
-    ("newsletter", Some(newsletter))
 }
 
 pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
@@ -80,24 +137,31 @@ pub(super) async fn list(State(a): St, h: HeaderMap) -> Response {
         store: &store,
         public_url: &a.o.public_url,
         newsletters: &n,
+        installation: false,
     };
-    answer(
-        "Mails an Leser lesen",
-        service::list(&ctx).await.map(|l| json!({"mails": l})),
-    )
+    let mut mails = match service::list(&ctx).await {
+        Ok(l) => l,
+        Err(e) => return answer("Mails an Leser lesen", Err(e)),
+    };
+    if s.benutzer.superadmin {
+        let all = match Place::installation(&a, Kind::ServerTest).await {
+            Ok(p) => p,
+            Err(r) => return r,
+        };
+        match service::list(&all.ctx(&a.o.public_url)).await {
+            Ok(l) => mails.extend(l),
+            Err(e) => return answer("Mails an Leser lesen", Err(e)),
+        }
+    }
+    ok(json!({"mails": mails}))
 }
 
 pub(super) async fn read(State(a): St, h: HeaderMap, Path(key): Path<String>) -> Response {
-    let (s, n, (newsletter, kind)) = setup!(a, h, false, key);
-    let store = a.o.store.fuer(s.mandant);
-    let ctx = Ctx {
-        store: &store,
-        public_url: &a.o.public_url,
-        newsletters: &n,
-    };
+    let (_, p) = setup!(a, h, false, key);
+    let ctx = p.ctx(&a.o.public_url);
     answer(
         "Anmelde-Mail lesen",
-        service::read(&ctx, newsletter, kind).await,
+        service::read(&ctx, p.newsletter, p.kind).await,
     )
 }
 
@@ -107,19 +171,14 @@ pub(super) async fn save(
     Path(key): Path<String>,
     body: Bytes,
 ) -> Response {
-    let (s, n, (newsletter, kind)) = setup!(a, h, true, key);
+    let (s, p) = setup!(a, h, true, key);
     let b: Input = koerper!(body);
-    let store = a.o.store.fuer(s.mandant);
-    let ctx = Ctx {
-        store: &store,
-        public_url: &a.o.public_url,
-        newsletters: &n,
-    };
+    let ctx = p.ctx(&a.o.public_url);
     let revision = b.revision.clone();
     let r = service::save(
         &ctx,
-        newsletter,
-        kind,
+        p.newsletter,
+        p.kind,
         b,
         revision.as_deref(),
         &s.benutzer.name,
@@ -127,7 +186,7 @@ pub(super) async fn save(
     )
     .await;
     if r.is_ok() {
-        log(&a, &s, "signup_mail.save", object(newsletter), &key).await;
+        log(&a, &s, "signup_mail.save", p.object(), &key).await;
     }
     answer("Anmelde-Mail speichern", r)
 }
@@ -139,23 +198,18 @@ pub(super) async fn preview(
     Path(key): Path<String>,
     body: Bytes,
 ) -> Response {
-    let (s, n, (newsletter, kind)) = setup!(a, h, false, key);
+    let (s, p) = setup!(a, h, false, key);
     let b: Input = koerper!(body);
-    let store = a.o.store.fuer(s.mandant);
-    let ctx = Ctx {
-        store: &store,
-        public_url: &a.o.public_url,
-        newsletters: &n,
-    };
-    if kind.is_page() {
-        return page_preview(&a, &s, &ctx, newsletter, kind, b).await;
+    let ctx = p.ctx(&a.o.public_url);
+    if p.kind.is_page() {
+        return page_preview(&a, &s, &ctx, p.newsletter, p.kind, b).await;
     }
-    let (mail, sender) = match service::preview(&ctx, newsletter, kind, b).await {
+    let (mail, sender) = match service::preview(&ctx, p.newsletter, p.kind, b).await {
         Ok(r) => r,
         Err(e) => return answer("Vorschau", Err(e)),
     };
     let url = match mail.html.as_deref() {
-        Some(html) => match mail_url(&a, &s, html).await {
+        Some(html) => match mail_url(&a, &s, p.store.mandant(), html).await {
             Ok(u) => Some(u),
             Err(r) => return r,
         },
@@ -171,24 +225,19 @@ pub(super) async fn preview(
 }
 
 pub(super) async fn test(State(a): St, h: HeaderMap, Path(key): Path<String>) -> Response {
-    let (s, n, (newsletter, kind)) = setup!(a, h, true, key);
-    let store = a.o.store.fuer(s.mandant);
-    let ctx = Ctx {
-        store: &store,
-        public_url: &a.o.public_url,
-        newsletters: &n,
-    };
+    let (s, p) = setup!(a, h, true, key);
+    let ctx = p.ctx(&a.o.public_url);
     let r = service::test(
         &ctx,
         &*a.o.mailer,
-        newsletter,
-        kind,
+        p.newsletter,
+        p.kind,
         &s.benutzer.email,
         (a.o.clock)(),
     )
     .await;
     if r.is_ok() {
-        log(&a, &s, "signup_mail.test", object(newsletter), &key).await;
+        log(&a, &s, "signup_mail.test", p.object(), &key).await;
     }
     answer(
         "Test-Mail senden",
@@ -201,31 +250,21 @@ pub(super) async fn test(State(a): St, h: HeaderMap, Path(key): Path<String>) ->
 }
 
 pub(super) async fn publish(State(a): St, h: HeaderMap, Path(key): Path<String>) -> Response {
-    let (s, n, (newsletter, kind)) = setup!(a, h, true, key);
-    let store = a.o.store.fuer(s.mandant);
-    let ctx = Ctx {
-        store: &store,
-        public_url: &a.o.public_url,
-        newsletters: &n,
-    };
-    let r = service::publish(&ctx, newsletter, kind, &s.benutzer.name, (a.o.clock)()).await;
+    let (s, p) = setup!(a, h, true, key);
+    let ctx = p.ctx(&a.o.public_url);
+    let r = service::publish(&ctx, p.newsletter, p.kind, &s.benutzer.name, (a.o.clock)()).await;
     if r.is_ok() {
-        log(&a, &s, "signup_mail.publish", object(newsletter), &key).await;
+        log(&a, &s, "signup_mail.publish", p.object(), &key).await;
     }
     answer("Anmelde-Mail übernehmen", r)
 }
 
 pub(super) async fn reset(State(a): St, h: HeaderMap, Path(key): Path<String>) -> Response {
-    let (s, n, (newsletter, kind)) = setup!(a, h, true, key);
-    let store = a.o.store.fuer(s.mandant);
-    let ctx = Ctx {
-        store: &store,
-        public_url: &a.o.public_url,
-        newsletters: &n,
-    };
-    let r = service::reset(&ctx, newsletter, kind, (a.o.clock)()).await;
+    let (s, p) = setup!(a, h, true, key);
+    let ctx = p.ctx(&a.o.public_url);
+    let r = service::reset(&ctx, p.newsletter, p.kind, (a.o.clock)()).await;
     if r.is_ok() {
-        log(&a, &s, "signup_mail.reset", object(newsletter), &key).await;
+        log(&a, &s, "signup_mail.reset", p.object(), &key).await;
     }
     answer("Anmelde-Mail zurücksetzen", r)
 }
@@ -243,25 +282,20 @@ pub(super) async fn restore(
     Path(key): Path<String>,
     body: Bytes,
 ) -> Response {
-    let (s, n, (newsletter, kind)) = setup!(a, h, true, key);
+    let (s, p) = setup!(a, h, true, key);
     let b: RestoreBody = koerper!(body);
-    let store = a.o.store.fuer(s.mandant);
-    let ctx = Ctx {
-        store: &store,
-        public_url: &a.o.public_url,
-        newsletters: &n,
-    };
+    let ctx = p.ctx(&a.o.public_url);
     let r = service::restore(
         &ctx,
-        newsletter,
-        kind,
+        p.newsletter,
+        p.kind,
         b.version,
         &s.benutzer.name,
         (a.o.clock)(),
     )
     .await;
     if r.is_ok() {
-        log(&a, &s, "signup_mail.restore", object(newsletter), &key).await;
+        log(&a, &s, "signup_mail.restore", p.object(), &key).await;
     }
     answer("Frühere Fassung zurückholen", r)
 }
@@ -284,25 +318,20 @@ pub(super) async fn enabled(
     Path(key): Path<String>,
     body: Bytes,
 ) -> Response {
-    let (s, n, (newsletter, kind)) = setup!(a, h, true, key);
+    let (s, p) = setup!(a, h, true, key);
     let b: EnabledBody = koerper!(body);
-    if kind != Kind::Welcome {
+    if p.kind != Kind::Welcome {
         return fehler(StatusCode::NOT_FOUND, "Diese Mail gibt es nicht.");
     }
-    let store = a.o.store.fuer(s.mandant);
-    let ctx = Ctx {
-        store: &store,
-        public_url: &a.o.public_url,
-        newsletters: &n,
-    };
-    let r = service::enable(&ctx, newsletter, b.enabled).await;
+    let ctx = p.ctx(&a.o.public_url);
+    let r = service::enable(&ctx, p.newsletter, b.enabled).await;
     if r.is_ok() {
         let what = if b.enabled { "an" } else { "aus" };
         log(
             &a,
             &s,
             "signup_mail.enabled",
-            object(newsletter),
+            p.object(),
             &format!("{key}: {what}"),
         )
         .await;
@@ -352,16 +381,42 @@ async fn page_preview(
         Ok(r) => r,
         Err(e) => return answer("Vorschau", Err(e)),
     };
-    match page_url(a, s, kind, &page, frame, None).await {
+    let url = if kind.is_plain_page() {
+        plain_page_url(a, s, ctx, &page, &frame.sender).await
+    } else {
+        page_url(a, s, kind, &page, frame, None).await
+    };
+    match url {
         Ok(url) => ok(json!({"betreff": page.title, "hat_html": true, "url": url})),
         Err(r) => r,
     }
 }
 
-async fn mail_url(a: &App, s: &Sitzung, html: &str) -> Result<String, Response> {
+/// Preview of a page that readers get without the reader app, exactly as the server builds it.
+async fn plain_page_url(
+    a: &App,
+    s: &Sitzung,
+    ctx: &Ctx<'_>,
+    page: &crate::signup_mails::Page,
+    sender: &str,
+) -> Result<String, Response> {
+    use crate::signup_mails::installation::{document, page_body};
+    let customer = ctx
+        .store
+        .customer()
+        .await
+        .map_err(|e| store_fehler("Read customer", e))?;
+    let html = document(&page.title, &page_body(page, sender, ""), customer.color());
+    super::vorschau_merken(&a.o.store, s.benutzer.id, &html, (a.o.clock)())
+        .await
+        .map(|token| format!("/admin/preview/{token}"))
+        .map_err(|e| failure("Save preview", e))
+}
+
+async fn mail_url(a: &App, s: &Sitzung, mandant: u64, html: &str) -> Result<String, Response> {
     // The preview is a page: the logo inside the mail loads by its link there.
     let html =
-        crate::mail_blocks::embedded_as_links(a.o.store.pool(), s.mandant, &a.o.public_url, html)
+        crate::mail_blocks::embedded_as_links(a.o.store.pool(), mandant, &a.o.public_url, html)
             .await
             .map_err(|e| failure("Read media", e))?;
     let html = crate::versand::vorschau_html(&html);
@@ -482,10 +537,11 @@ pub(super) async fn branding_preview(State(a): St, h: HeaderMap, body: Bytes) ->
         store: &store,
         public_url: &a.o.public_url,
         newsletters: &[newsletter],
+        installation: false,
     };
     let url = if b.view == "mail" {
         match service::branding_mail(&ctx, newsletter, look).await {
-            Ok(mail) => mail_url(&a, &s, mail.html.as_deref().unwrap_or_default()).await,
+            Ok(mail) => mail_url(&a, &s, s.mandant, mail.html.as_deref().unwrap_or_default()).await,
             Err(e) => return answer("Vorschau", Err(e)),
         }
     } else {
@@ -509,5 +565,44 @@ pub(super) async fn branding_preview(State(a): St, h: HeaderMap, body: Bytes) ->
     match url {
         Ok(url) => ok(json!({"url": url})),
         Err(r) => r,
+    }
+}
+
+/// The messages of the forms and the bot check, in the words of this newsletter (card 7B2A7130).
+pub(super) async fn messages(State(a): St, h: HeaderMap) -> Response {
+    let s = tor!(a, h, false, Some(RIGHT));
+    match a.o.store.fuer(s.mandant).reader_message_list().await {
+        Ok(l) => ok(json!({"messages": l})),
+        Err(e) => store_fehler("Read messages", e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct MessageBody {
+    text: String,
+}
+
+/// Saves own words for a message; empty: the program's words again. Takes effect at once.
+pub(super) async fn save_message(
+    State(a): St,
+    h: HeaderMap,
+    Path(key): Path<String>,
+    body: Bytes,
+) -> Response {
+    let s = tor!(a, h, true, Some(RIGHT));
+    let b: MessageBody = koerper!(body);
+    let store = a.o.store.fuer(s.mandant);
+    match store
+        .save_reader_message(&key, &b.text, &s.benutzer.name, (a.o.clock)())
+        .await
+    {
+        Ok(()) => {
+            log(&a, &s, "reader_message.save", ("newsletter", None), &key).await;
+            ok(json!({"result": "saved"}))
+        }
+        Err(StoreError::NotFound) => fehler(StatusCode::NOT_FOUND, "Diese Meldung gibt es nicht."),
+        Err(StoreError::State(t)) => fehler(StatusCode::UNPROCESSABLE_ENTITY, &t),
+        Err(e) => store_fehler("Save message", e),
     }
 }

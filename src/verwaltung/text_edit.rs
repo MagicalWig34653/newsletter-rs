@@ -90,6 +90,7 @@ async fn reader_mail(
         store: &store,
         public_url: &a.o.public_url,
         newsletters: &own,
+        installation: false,
     };
     service::typing(&ctx, newsletter, kind, blocks)
         .await

@@ -54,6 +54,8 @@ mod draft_footer;
 mod draft_list;
 #[path = "e2e_teile/editability.rs"]
 mod editability;
+#[path = "e2e_teile/fixed_texts.rs"]
+mod fixed_texts;
 #[path = "e2e_teile/former_paths.rs"]
 mod former_paths;
 #[path = "e2e_teile/german_time.rs"]

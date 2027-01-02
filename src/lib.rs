@@ -57,6 +57,7 @@ pub mod passkey;
 pub mod people;
 pub mod permissions;
 pub mod proxy;
+pub mod reader_messages;
 pub mod reader_symbol;
 pub mod removal;
 pub mod retention;

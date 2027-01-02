@@ -83,6 +83,22 @@ async fn reader_pages_are_lists_with_sections_and_default_pages_reach_readers() 
             ("invitation", "team"),
             ("access_notice", "team"),
             ("send_report", "team"),
+            ("page_form_limit", "states"),
+            ("page_form_partial", "states"),
+            ("signin_reset", "account"),
+            ("signin_recovery", "account"),
+            ("signin_code", "account"),
+            ("new_device", "account"),
+            ("account_locked", "account"),
+            ("address_confirm", "account"),
+            ("address_changed", "account"),
+            ("delete_code", "account"),
+            ("sender_probe", "account"),
+            ("server_test", "account"),
+            ("page_list_gone", "installation"),
+            ("page_form_gone", "installation"),
+            ("page_form_failed", "installation"),
+            ("page_test_mail", "installation"),
         ],
         "{v}"
     );
@@ -375,7 +391,7 @@ async fn reader_pages_the_assistant_takes_the_new_kinds() {
     let mut mcp = app.mcp(&[]);
     let (err, text, list) = mcp.werkzeug("signup_mails", json!({}));
     assert!(!err, "{text}");
-    assert_eq!(list["mails"].as_array().unwrap().len(), 29, "{list}");
+    assert_eq!(list["mails"].as_array().unwrap().len(), 45, "{list}");
     assert!(text.contains("Anmeldung bestätigt"), "{text}");
 
     let (err, text, _) = mcp.werkzeug(

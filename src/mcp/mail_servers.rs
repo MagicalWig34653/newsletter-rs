@@ -208,7 +208,7 @@ impl Server {
             return Ok(());
         }
         let to = self.test_address(user).await?;
-        crate::mailserver::test_configs(&*self.mailer, &configs, &to)
+        crate::mailserver::test_configs(&self.store, &*self.mailer, &configs, &to)
             .await
             .map_err(message)
     }
@@ -256,8 +256,9 @@ impl Server {
         crate::mailserver::ziel_pruefen(&m.host, m.port.into(), self.installation.interne_ziele())
             .await
             .map_err(message)?;
+        let probe = crate::mailserver::test_mail(&self.store, &m, &to).await;
         self.mailer
-            .send(&m, crate::mailserver::test_mail(&m, &to))
+            .send(&m, probe)
             .await
             .map_err(|e| crate::mailserver::fehler_einfach(&e.to_string()))?;
         self.record(user, self.store.mandant(), "mailserver.test", m.id)

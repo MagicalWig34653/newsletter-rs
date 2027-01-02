@@ -27,6 +27,19 @@ const ONLY = new RegExp(process.env.IMAGES_ONLY ?? '');
 if (IMAGES) mkdirSync(IMAGES, { recursive: true });
 
 const HINTS = {
+  'fixed-list': 'Liste „Mails an Leser“, ganz unten. Hier prüfen: neu sind die Karte „Meldungen im Formular“ und die Abschnitte „Für die ganze Installation“.',
+  'fixed-mail-editor': 'Editor der Mail „Passwort vergessen“. Hier prüfen: die ergänzte Zeile „Fragen? Telefon 030 000000“ unten in der Mail.',
+  'fixed-mail-tested': 'Die Test-Mail dazu im Postfach. Hier prüfen: die ergänzte Zeile kommt an.',
+  'fixed-mail-sent': 'Die echte Mail „Passwort vergessen“ nach „Übernehmen“. Hier prüfen: die ergänzte Zeile kommt an.',
+  'fixed-messages': 'Neue Seite „Meldungen im Formular“ unter „Mails an Leser“. Hier prüfen: jede Meldung steht als Zeile zum Ändern da.',
+  'fixed-messages-saved': 'Eine Meldung geändert. Hier prüfen (rosa umrandet): neuer Text, Marke „Eigener Text“ und Bestätigung.',
+  'fixed-messages-error': 'Meldung mit unerlaubten Zeichen. Hier prüfen (rosa umrandet): Die Seite sagt am Feld, was nicht geht.',
+  'fixed-messages-loading': '„Meldungen im Formular“ beim Laden. Hier prüfen: Platzhalter statt leerer Seite.',
+  'fixed-messages-load-error': '„Meldungen im Formular“ lädt nicht. Hier prüfen: Die Meldung sagt das und bietet „Erneut versuchen“ an.',
+  'fixed-reader-message': 'Anmeldeseite beim Leser, ohne Adresse abgeschickt. Hier prüfen: die geänderte Meldung „Ihre E-Mail-Adresse fehlt noch.“',
+  'fixed-noscript-button': 'Bestätigungs-Link im Browser ohne JavaScript. Hier prüfen: die Seite mit dem Knopf, mit Logo und Fuß.',
+  'fixed-noscript-done': 'Nach dem Knopfdruck ohne JavaScript. Hier prüfen: die geänderte Überschrift „Schön, dass Sie dabei sind“.',
+  'fixed-noscript-gone': 'Formular ohne JavaScript an einen gelöschten Newsletter gesendet. Hier prüfen: die geänderte Überschrift „Dieses Formular ist umgezogen“.',
   'team-invitation-default': '„Mails an Leser“, Abschnitt „Mails ans Team“, Mail „Einladung“ unverändert. Hier prüfen: Jede Zeile der bisherigen Einladung steht als Baustein da.',
   'team-invitation-editor': 'Editor der Mail „Einladung“. Hier prüfen: Überschrift, Knopf und die kleine Zeile ganz oben sind geändert.',
   'team-invitation-mail': 'Die Einladung, wie sie im Postfach ankommt. Hier prüfen: dieselbe Überschrift, derselbe Knopf und dieselbe kleine Zeile oben wie im Editor.',
@@ -2109,6 +2122,117 @@ await visitor.getByRole('button', { name: 'Link an mich schicken' }).waitFor();
   await shootMail('chef@example.test', sent.Subject, 'access-notice-test-mail');
 }
 
+// ---------------------------------------------------------------- the texts that used to be fixed (card 7B2A7130)
+{
+  const own = async (key, title, line) => {
+    const detail = await stateGet(`signup-mails/${key}`);
+    const blocks = structuredClone(detail.current.blocks);
+    blocks.push({ type: 'text', text: line });
+    await statePost(`signup-mails/${key}`, { ...detail.current, subject: title, blocks, html: null, text_manual: false, revision: detail.revision });
+  };
+  const publish = async (key) => {
+    await statePost(`signup-mails/${key}/test`, {});
+    await statePost(`signup-mails/${key}/publish`, {});
+  };
+  /** A page as a reader without or with JavaScript sees it, on a phone. */
+  const readerShot = async (page, name) => {
+    assert.ok(HINTS[name], `${name} has no caption in HINTS`);
+    if (!IMAGES || !ONLY.test(name)) return;
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForTimeout(300);
+      await foto(page, `${IMAGES}/${name}-handy-${scheme === 'light' ? 'hell' : 'dunkel'}.png`, { voll: true, handy: true, caption: HINTS[name] });
+    }
+  };
+
+  await p.goto(`${BASE}/admin/reader-mails`);
+  const card = p.getByRole('region', { name: 'Meldungen im Formular' }).getByRole('link');
+  await card.waitFor();
+  await p.getByText('Für die ganze Installation').first().waitFor();
+  await shoot(p, 'fixed-list', { sizes: EVERY });
+
+  // A mail about the sign-in: changed in the editor, the test mail and the mail that goes out carry the change.
+  const key = 'installation-signin_recovery';
+  const line = 'Fragen? Telefon 030 000000';
+  const subject = `Ihr neuer Zugang ${run}`;
+  await own(key, subject, line);
+  await p.goto(`${BASE}/admin/reader-mails/${key}`);
+  await p.getByTestId('mail-canvas').getByText(line).first().waitFor();
+  await shoot(p, 'fixed-mail-editor', { sizes: EVERY });
+  await p.getByRole('button', { name: 'Test-Mail an mich' }).click();
+  await p.getByText(/Test-Mail an chef@example\.test geschickt/).waitFor();
+  assert.match(await mail('chef@example.test', `[Test] ${subject}`), /030 000000/);
+  await shootMail('chef@example.test', `[Test] ${subject}`, 'fixed-mail-tested');
+  const published = p.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/publish'));
+  await p.getByRole('button', { name: 'Übernehmen' }).click();
+  assert.ok((await published).ok(), 'the account mail was not published');
+  const before = await knownMessages('chef@example.test', subject);
+  await statePost('request-link', { email: 'chef@example.test' });
+  assert.match(await mail('chef@example.test', subject, before), /030 000000/);
+  await shootMail('chef@example.test', subject, 'fixed-mail-sent');
+  // The delivered mail fits a phone: its long link wraps.
+  const [sentId] = await knownMessages('chef@example.test', subject).then((ids) => [...ids].filter((id) => !before.has(id)));
+  const onPhone = await newPage(PHONE);
+  await onPhone.setContent((await (await fetch(`${API}/api/v1/message/${sentId}`)).json()).HTML);
+  assert.equal(await onPhone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 0, 'the account mail is wider than a phone');
+  await onPhone.context().close();
+
+  // The messages of the forms: one line each.
+  let release;
+  const held = new Promise((r) => { release = r; });
+  await p.route('**/admin/api/reader-messages', async (route) => { await held; await route.fulfill({ status: 422, json: { error: 'x' } }); });
+  await p.goto(`${BASE}/admin/reader-mails/messages`);
+  await p.getByText('Meldungen werden geladen …').first().waitFor({ state: 'attached' });
+  await shoot(p, 'fixed-messages-loading');
+  release();
+  await p.getByText('Die Meldungen konnten nicht geladen werden.').waitFor();
+  await shoot(p, 'fixed-messages-load-error');
+  await p.unroute('**/admin/api/reader-messages');
+  await p.getByRole('button', { name: 'Erneut versuchen' }).click();
+  const form = (id) => p.locator('form').filter({ has: p.locator(`#message-${id}`) });
+  await form('email_missing').waitFor();
+  await shoot(p, 'fixed-messages', { sizes: EVERY });
+  await p.locator('#message-email_missing').fill('Ihre E-Mail-Adresse fehlt noch.');
+  await form('email_missing').getByRole('button', { name: 'Speichern' }).click();
+  await form('email_missing').getByText('Gespeichert.', { exact: false }).waitFor();
+  await shoot(p, 'fixed-messages-saved', { mark: form('email_missing'), show: form('email_missing') });
+  await p.locator('#message-invalid_email').fill('<b>fett</b>');
+  await form('invalid_email').getByRole('button', { name: 'Speichern' }).click();
+  await form('invalid_email').getByText('ohne < und >', { exact: false }).waitFor();
+  await shoot(p, 'fixed-messages-error', { mark: form('invalid_email'), show: form('invalid_email') });
+
+  // With several newsletters and none ticked the server answers, not the form: back to one newsletter.
+  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e', "DELETE FROM newsletters WHERE kennung='kurse'"]);
+  await visitor.goto(`${BASE}/subscribe`);
+  await visitor.locator('form button').last().click();
+  await visitor.getByText('Ihre E-Mail-Adresse fehlt noch.').waitFor();
+  await readerShot(visitor, 'fixed-reader-message');
+
+  // Without JavaScript.
+  await own(keyOf('page_confirmed'), 'Schön, dass Sie dabei sind', 'Ihre Beispielpraxis');
+  await publish(keyOf('page_confirmed'));
+  const plain = await (await browser.newContext({ viewport: PHONE, javaScriptEnabled: false })).newPage();
+  const address = `ohne-skript-${run}@example.test`;
+  const subscribed = await fetch(`${BASE}/api/subscribe`, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body: JSON.stringify({ email: address, einwilligung: true }) });
+  assert.ok(subscribed.ok, `subscribe: ${subscribed.status}`);
+  await plain.goto(link(await mail(address, ''), '/confirm'));
+  await plain.locator('form button').first().waitFor();
+  const heading = await plain.locator('h1').first().evaluate((h) => parseFloat(getComputedStyle(h).fontSize));
+  assert.ok(heading >= 22, `the heading without JavaScript is ${heading} px`);
+  await readerShot(plain, 'fixed-noscript-button');
+  await plain.locator('form button').first().click();
+  await plain.getByRole('heading', { name: 'Schön, dass Sie dabei sind' }).waitFor();
+  await readerShot(plain, 'fixed-noscript-done');
+  await own('installation-page_form_gone', 'Dieses Formular ist umgezogen', 'Ihre Beispielpraxis');
+  await publish('installation-page_form_gone');
+  // A website's own page: a new tab, so the rules of the reader page above do not hold for its form.
+  const website = await plain.context().newPage();
+  await website.setContent(`<form method="post" action="${BASE}/api/ways/abcdefghijklmnopqrstuv"><button>Senden</button></form>`);
+  await website.getByRole('button', { name: 'Senden' }).click();
+  await website.getByRole('heading', { name: 'Dieses Formular ist umgezogen' }).waitFor();
+  await readerShot(website, 'fixed-noscript-gone');
+  await plain.context().close();
+}
 assert.deepEqual(errors, [], `browser errors: ${errors.join('\n')}`);
 await browser.close();
 console.log('Browser E2E signup mails green.');
