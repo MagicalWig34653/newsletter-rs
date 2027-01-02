@@ -55,6 +55,8 @@ async function images(name, s = p, desktop = DESKTOP) {
     const open = (await dialog(s).count()) > 0;
     if (open) assert.ok(await dialog(s).evaluate((d) => d.scrollWidth <= d.clientWidth + 1), `${name}: dialog scrolls sideways on ${device}`);
     if (open) {
+      // The dialog takes its new height in a short transition.
+      await s.waitForTimeout(300);
       const hidden = await dialog(s).locator('[data-slot=dialog-footer] button').evaluateAll((all) => all.filter((b) => {
         const r = b.getBoundingClientRect();
         const box = b.closest('[role=dialog]').getBoundingClientRect();

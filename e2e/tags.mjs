@@ -1444,6 +1444,8 @@ const api = await verwaltungsApi(p.context(), BASE);
 const reader = 'tags-sommer@example.test';
 await nav(p, 'Tags');
 await anlegen('Sommerkurs');
+await dialog(p).waitFor({ state: 'hidden' });
+await zeile('Sommerkurs').waitFor();
 await vormerken('sommerkurs', reader);
 await newsletterBestaetigen(leser, reader);
 const course = (await api.get('tags')).find((t) => t.name === 'Sommerkurs');
