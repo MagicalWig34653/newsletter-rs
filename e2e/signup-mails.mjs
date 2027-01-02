@@ -2035,7 +2035,7 @@ for (const kind of STATES) {
   HINTS[`state-${kind}-editor`] = `Editor unter „Mails an Leser“, ${label}. Hier prüfen: die neu ergänzte Zeile „${OWN_LINE}“ auf der Fläche.`;
   HINTS[`state-${kind}-reader`] = `Handy, Ansicht der Leser: ${label}. Hier prüfen: die Zeile „${OWN_LINE}“ steht auf der Seite.`;
   const line = shown.getByText(OWN_LINE).first();
-  await shoot(p, `state-${kind}-editor`, { sizes: stateEditor, full: false, height: 900 });
+  await shoot(p, `state-${kind}-editor`, { sizes: stateEditor, full: false, height: 900, show: line });
   // The picture shows what its caption asks to check: the line is on screen and nothing lies over it.
   assert.ok(await line.evaluate((el) => {
     const r = el.getBoundingClientRect();
