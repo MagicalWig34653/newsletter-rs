@@ -951,7 +951,7 @@ fn pdf_of(bytes: usize) -> Vec<u8> {
 /// Card 18296090: storage per newsletter with a limit; only who manages all newsletters changes it.
 #[tokio::test(flavor = "multi_thread")]
 async fn md_storage_limit_blocks_uploads_and_only_the_operator_changes_it() {
-    let app = start().await;
+    let app = start_with(None, None, &[("NEWSLETTER_MCP_HTTP", "an")]).await;
     let chef = app.verwalter(&["Verwaltung"]).await;
     let (s, list) = app.customer_get(&chef, 1, "media").await;
     assert_eq!(s, 200, "{list}");
