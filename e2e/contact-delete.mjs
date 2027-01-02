@@ -330,6 +330,18 @@ async function confirmInBrowser(url, title) {
   await reader.getByRole('heading', { level: 1, name: title, exact: true }).waitFor();
   return reader;
 }
+/** Reader pages follow the system alone; only the administration has its own theme class. */
+async function readerImages(name, s, caption) {
+  for (const [device, viewport] of [['desktop', DESKTOP], ['phone', PHONE]]) {
+    await s.setViewportSize(viewport);
+    assert.ok(await s.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} scrolls sideways on ${device}`);
+    if (!IMAGES) continue;
+    for (const mode of ['light', 'dark']) {
+      await s.emulateMedia({ colorScheme: mode });
+      await foto(s, `${IMAGES}/${name}-${device}-${mode}.png`, { handy: device === 'phone', caption });
+    }
+  }
+}
 const emailOf = (id) => sql(`SELECT email FROM contacts WHERE id = ${id}`);
 
 // Blocked by the own customer after the change was asked for: refused, the old address stays.
@@ -338,13 +350,13 @@ const refusedLink = await openChange(nina, 'nina.winter@example.test');
 await post('contacts/delete', { contacts: [clubReader('nina.winter@example.test')], block: true, confirm: true }, atClub);
 const refused = await confirmInBrowser(refusedLink, 'Dieser Link ist nicht mehr gültig');
 assert.equal(emailOf(nina), 'nina.sommer@example.test');
-await images('address-change-refused', refused);
+await readerImages('address-change-refused', refused, 'Neue Adresse ist beim eigenen Newsletter gesperrt. Hier prüfen: Der Link wird abgelehnt.');
 
 // Blocked only by the first customer: the change goes through.
 const otto = clubReader('otto.lang@example.test');
 const accepted = await confirmInBrowser(await openChange(otto, anna), 'Sie sind angemeldet');
 assert.equal(emailOf(otto), anna);
-await images('address-change-accepted', accepted);
+await readerImages('address-change-accepted', accepted, 'Nur ein anderer Newsletter hat die Adresse gesperrt. Hier prüfen: Die Änderung klappt.');
 
 assert.deepEqual(errors, [], 'console errors');
 await browser.close();
