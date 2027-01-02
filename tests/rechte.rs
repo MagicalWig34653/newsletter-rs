@@ -2376,6 +2376,16 @@ const CHAT_RIGHTS: &[(&str, &str, Option<&str>)] = &[
         Some("versand.bearbeiten"),
     ),
     (
+        "reader_messages",
+        "assistent.lesen",
+        Some("newsletter.verwalten"),
+    ),
+    (
+        "reader_message_save",
+        "assistent.versenden",
+        Some("newsletter.verwalten"),
+    ),
+    (
         "signup_mails",
         "assistent.lesen",
         Some("newsletter.verwalten"),

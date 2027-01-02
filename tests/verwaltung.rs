@@ -717,6 +717,8 @@ async fn jede_route_genau_ein_recht() {
         ("GET", "/admin/api/customers", 0, "newsletter.bearbeiten", leer.clone(), OK),
         ("POST", "/admin/api/customers/{id}", 1, "newsletter.bearbeiten", json!({"name": "Umbenannt"}), OK),
         // `{key}` becomes the mail of newsletter `{id}`: confirm, for `/enabled` the welcome mail. Saved, tested, then published.
+        ("GET", "/admin/api/reader-messages", 0, "newsletter.verwalten", leer.clone(), OK),
+        ("POST", "/admin/api/reader-messages/{key}", 0, "newsletter.verwalten", json!({"text": ""}), OK),
         ("GET", "/admin/api/signup-mails", 0, "newsletter.verwalten", leer.clone(), OK),
         ("GET", "/admin/api/signup-mails/{key}", nl, "newsletter.verwalten", leer.clone(), OK),
         ("POST", "/admin/api/signup-mails/{key}", nl, "newsletter.verwalten", json!({"subject": "Bitte bestätigen", "text": "Hier klicken: {{confirm_link}}"}), OK),
@@ -850,6 +852,7 @@ async fn jede_route_genau_ein_recht() {
                     id.to_string()
                 },
             )
+            .replace("reader-messages/{key}", "reader-messages/invalid_email")
             .replace("{key}", &format!("newsletter-{id}-{kind}"));
         // The list of saved views says which list it is about.
         let pfad = if (m, p) == ("GET", "/admin/api/saved-views") {
