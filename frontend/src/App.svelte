@@ -456,7 +456,7 @@
   }
 
   async function showError(daten: Record<string, unknown>) {
-    errorText = String(daten.fehler ?? 'Bitte versuchen Sie es noch einmal.');
+    errorText = String(daten.fehler ?? messages.not_sent ?? 'Bitte versuchen Sie es noch einmal.');
     errorField = String(daten.feld ?? 'email');
     await tick();
     // A wrong address is corrected right there; the field is marked and described by the message.

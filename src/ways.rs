@@ -980,6 +980,11 @@ pub(crate) fn honeypot() -> Part {
 /// A height in `rem`, in halves.
 pub type Rem = f64;
 
+/// What the code of a form with fields from the system shows until the form is there.
+pub(crate) const LOADING_TEXT: &str =
+    "Das Anmeldeformular wird geladen. Erscheint es nicht, laden Sie die Seite bitte neu.";
+pub(crate) const SIGNUP_LINK_TEXT: &str = "Zum Newsletter anmelden";
+
 /// Embed code of a form whose fields come from the newsletter system: a place that keeps its height, with a way to
 /// sign up in it for readers without the script, and the script line. It never changes again.
 /// `signup`: address of the signup page; `None` when it is switched off. `room`: height of the published fields on
@@ -992,14 +997,8 @@ pub fn system_snippet(
 ) -> String {
     let base = html_escape(public_url.trim_end_matches('/'));
     let inside = match signup {
-        Some(url) => format!(
-            "<a href=\"{}\">Zum Newsletter anmelden</a>",
-            html_escape(url)
-        ),
-        None => {
-            "Das Anmeldeformular wird geladen. Erscheint es nicht, laden Sie die Seite bitte neu."
-                .into()
-        }
+        Some(url) => format!("<a href=\"{}\">{SIGNUP_LINK_TEXT}</a>", html_escape(url)),
+        None => LOADING_TEXT.into(),
     };
     // One declaration for both: below 640 px of page width the middle value is huge, above it is negative.
     let height = if narrow == wide {

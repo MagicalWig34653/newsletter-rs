@@ -2195,14 +2195,11 @@ await visitor.getByRole('button', { name: 'Link an mich schicken' }).waitFor();
   await form('invalid_email').getByText('ohne < und >', { exact: false }).waitFor();
   await shoot(p, 'fixed-messages-error', { mark: form('invalid_email'), show: form('invalid_email') });
 
+  // With several newsletters and none ticked the server answers, not the form: back to one newsletter.
+  execFileSync('docker', ['exec', DB_CONTAINER, 'mariadb', '-uroot', `-p${DB_ROOT_PW}`, DB_NAME, '-e', "DELETE FROM newsletters WHERE kennung='kurse'"]);
   await visitor.goto(`${BASE}/subscribe`);
   await visitor.locator('form button').last().click();
-  await visitor.getByText('Ihre E-Mail-Adresse fehlt noch.').waitFor().catch(async (e) => {
-    // Say what the reader saw instead.
-    console.log('settings:', JSON.stringify((await (await fetch(`${BASE}/api/settings`)).json()).messages));
-    console.log('page:', (await visitor.locator('body').innerText()).slice(0, 1500));
-    throw e;
-  });
+  await visitor.getByText('Ihre E-Mail-Adresse fehlt noch.').waitFor();
   await readerShot(visitor, 'fixed-reader-message');
 
   // Without JavaScript.

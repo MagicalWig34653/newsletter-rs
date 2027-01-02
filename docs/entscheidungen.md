@@ -5391,11 +5391,11 @@ Checked places and where each is changed:
 | No-JS: confirm, confirmed, already, link expired, unsubscribed, invalid unsubscribe link, paused, error, preregistration (confirm, confirmed, left, invalid) | the reader page of that state |
 | No-JS: form gone, not sent, test mail link, deleted list | installation group |
 | No-JS: too many attempts, form sent but not yet arrived | „Weitere Seiten“ of the newsletter |
-| Form and bot check messages, domain hint, thanks | „Meldungen im Formular“ |
+| Form and bot check messages, domain hint, thanks, no newsletter ticked, newsletter no longer offered | „Meldungen im Formular“ |
+| Loading sentence and signup link in the copied code of forms with fields from the system (copy the code again) | „Meldungen im Formular“ |
 | Reader app states, footer lines, signup page | as before |
 
 Not reader or team texts, stay with the program: administration pages and their messages, OAuth consent pages, the banner
-of the form preview, technical answers of the SDK and MCP, the „Zum Newsletter anmelden“ link and the loading sentence
-inside the copied embed code of system forms (replaced by the form as soon as it loads), placeholder and label of the
-field in the code of forms with own fields (that HTML is the website's to change).
+of the form preview, technical answers of the SDK and MCP, placeholder and label of the field in the code of forms with
+own fields (that HTML is the website's to change).
 

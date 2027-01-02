@@ -48,7 +48,7 @@ const fn form(key: &'static str, label: &'static str, usual: &'static str) -> Me
 
 const DOMAIN: &str = "{{domain}}";
 
-pub const ALL: [Message; 23] = [
+pub const ALL: [Message; 27] = [
     form(
         "email_missing",
         "Das Feld für die E-Mail-Adresse ist leer",
@@ -79,6 +79,16 @@ pub const ALL: [Message; 23] = [
         "Abgeschickt und sofort eingetragen",
         "Danke, Sie sind eingetragen.",
     ),
+    form(
+        "code_loading",
+        "Im Website-Code, bis das Formular da ist",
+        crate::ways::LOADING_TEXT,
+    ),
+    form(
+        "code_signup_link",
+        "Im Website-Code, Link zur Anmeldeseite",
+        crate::ways::SIGNUP_LINK_TEXT,
+    ),
     server(
         "invalid_email",
         "Die Adresse ist keine gültige E-Mail-Adresse",
@@ -93,6 +103,16 @@ pub const ALL: [Message; 23] = [
         "domain_no_mail",
         "Die Domain der Adresse nimmt keine Mails an",
         "Die Domain {{domain}} nimmt keine E-Mails an.",
+    ),
+    server(
+        "newsletter_missing",
+        "Kein Newsletter angekreuzt",
+        "Bitte wählen Sie mindestens einen Newsletter.",
+    ),
+    server(
+        "newsletter_unavailable",
+        "Der Newsletter steht nicht mehr zur Wahl",
+        "Dieser Newsletter steht nicht zur Auswahl. Bitte laden Sie die Seite neu.",
     ),
     server(
         "consent_missing",
@@ -188,16 +208,19 @@ impl Own {
 
     /// `said` is a message of the program: the own words for it.
     fn replacement(&self, said: &str) -> Option<String> {
-        ALL.iter().find_map(|m| {
-            let own = self.changed(m.key)?;
-            match m.usual.split_once(DOMAIN) {
-                None => (said == m.usual).then(|| own.to_string()),
-                Some((before, after)) => said
-                    .strip_prefix(before)?
-                    .strip_suffix(after)
-                    .map(|domain| own.replace(DOMAIN, domain)),
-            }
-        })
+        // The lines of the website code are no answers; a button may well carry the same words.
+        ALL.iter()
+            .filter(|m| !m.key.starts_with("code_"))
+            .find_map(|m| {
+                let own = self.changed(m.key)?;
+                match m.usual.split_once(DOMAIN) {
+                    None => (said == m.usual).then(|| own.to_string()),
+                    Some((before, after)) => said
+                        .strip_prefix(before)?
+                        .strip_suffix(after)
+                        .map(|domain| own.replace(DOMAIN, domain)),
+                }
+            })
     }
 
     /// Puts the own words into every text of an answer. An accepted entry also carries the thanks for the form.
@@ -265,6 +288,14 @@ impl Own {
     /// words it has to be copied again.
     pub fn in_code(&self, code: &str) -> String {
         let mut code = self.mark_forms(code);
+        // The lines a form with fields from the system shows until it has loaded.
+        for (key, before, after) in [("code_loading", "", ""), ("code_signup_link", ">", "</a>")] {
+            if let (Some(own), Some(m)) = (self.changed(key), by_key(key)) {
+                let own = crate::util::html_escape(own);
+                let usual = format!("{before}{}{after}", m.usual);
+                code = code.replace(&usual, &format!("{before}{own}{after}"));
+            }
+        }
         // The PHP code answers by itself.
         if code.starts_with("<?php") {
             use crate::ways::{IMMEDIATE_TEXT, PENDING_TEXT, RETRY_TEXT};
@@ -438,6 +469,31 @@ pub(crate) async fn layer(State(a): St, req: Request, next: Next) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn choosing_a_newsletter_and_the_lines_of_the_website_code_are_changed_too() {
+        let own = Own(HashMap::from([
+            (
+                "newsletter_missing".into(),
+                "Bitte kreuzen Sie etwas an.".into(),
+            ),
+            ("code_loading".into(), "Moment <bitte>".into()),
+            ("code_signup_link".into(), "Hier eintragen".into()),
+        ]));
+        let mut answer = json!({"fehler": "Bitte wählen Sie mindestens einen Newsletter."});
+        own.apply(&mut answer);
+        assert_eq!(answer["fehler"], "Bitte kreuzen Sie etwas an.");
+        let code = own.in_code("<a href=\"x\">Zum Newsletter anmelden</a>");
+        assert_eq!(code, "<a href=\"x\">Hier eintragen</a>");
+        let code = own.in_code(
+            "<p>Das Anmeldeformular wird geladen. Erscheint es nicht, laden Sie die Seite bitte neu.</p>",
+        );
+        assert_eq!(code, "<p>Moment &lt;bitte&gt;</p>");
+        // The line of the code is not a message of an answer: a button with the same words stays.
+        let mut answer = json!({"button": "Zum Newsletter anmelden"});
+        own.apply(&mut answer);
+        assert_eq!(answer["button"], "Zum Newsletter anmelden");
+    }
 
     #[test]
     fn own_words_replace_the_usual_ones_also_around_a_domain() {

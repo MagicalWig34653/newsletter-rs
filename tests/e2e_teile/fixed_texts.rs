@@ -248,6 +248,25 @@ async fn the_messages_of_the_forms_are_changed_in_the_administration() {
         "{list}"
     );
 
+    // With several newsletters: nothing ticked.
+    app.ok_post(
+        &chef,
+        "reader-messages/newsletter_missing",
+        json!({"text": "Bitte kreuzen Sie etwas an."}),
+    )
+    .await;
+    let r = app
+        .post_json(
+            "/api/subscribe",
+            json!({"email": unique("none"), "einwilligung": true, "newsletters": []}),
+        )
+        .await;
+    assert_eq!(r.status(), 422);
+    assert_eq!(
+        r.json::<Value>().await.unwrap()["fehler"],
+        "Bitte kreuzen Sie etwas an."
+    );
+
     // Empty: the program's words again.
     app.ok_post(&chef, "reader-messages/invalid_email", json!({"text": ""}))
         .await;

@@ -138,7 +138,12 @@ pub(crate) fn way_with_snippet(context: &CodeContext, w: &Way) -> Value {
     v["snippet"] = json!(match w.field_source {
         FieldSource::System => {
             let height = context.heights.get(&w.id).copied().unwrap_or((22.0, 22.0));
-            crate::ways::system_snippet(public_url, w, context.signup.as_deref(), height)
+            context.words.in_code(&crate::ways::system_snippet(
+                public_url,
+                w,
+                context.signup.as_deref(),
+                height,
+            ))
         }
         FieldSource::Website => context
             .words
