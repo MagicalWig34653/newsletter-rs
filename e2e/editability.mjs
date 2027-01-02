@@ -218,6 +218,12 @@ await images('edit-paused-conflict', null, m);
 assert.equal(await (await plainVersion(m)).inputValue(), 'Ab Dienstag ist geöffnet.');
 // The test mail cannot get past it: it stays locked while the own text is not stored.
 assert.ok(await button('Test-Mail an mich', m.getByRole('region', { name: 'Test und Fortsetzen' })).isDisabled(), 'test mail offered over a conflict');
+// On a phone „Speichern“ and the test mail are both bars at the lower edge: neither may cover the other.
+await m.setViewportSize(PHONE);
+await button('Speichern', m).click({ timeout: 10000 });
+await conflict(m).waitFor();
+assert.equal(await stored(), 'Ab Montag ist geöffnet.', 'the first correction was overwritten from the phone');
+await m.setViewportSize(DESKTOP);
 // Keeping the own version is a decision of the person.
 await button('Meine Fassung behalten', m).click();
 await message('Gespeichert. Vor dem Fortsetzen bitte eine neue Test-Mail schicken.', m);
